@@ -295,31 +295,16 @@ function shortcut(props: Props, id: string, key: string) {
     props.onDispatch([{ op: "update-component", id, patch: { side } }], "Flip component");
   }
 }
-function wheelStep(e: WheelEvent) {
-  return "wheelDeltaY" in e && typeof e.wheelDeltaY === "number" ? Math.abs(e.wheelDeltaY) : 0;
-}
-function isTrackpad(e: WheelEvent) {
-  if (e.deltaMode !== 0) {
-    return false;
-  }
-  if (e.deltaX !== 0 || !Number.isInteger(e.deltaY)) {
-    return true;
-  }
-  const step = wheelStep(e);
-  return step >= 120 && step % 120 === 0 ? false : Math.abs(e.deltaY) < 40;
-}
 function wheelCamera(e: WheelEvent, cam: Camera, pos: Point2D, z: number) {
-  if (e.ctrlKey || e.metaKey) {
-    return zoomCameraAtPointer(cam, pos.x, pos.y, Math.exp(-e.deltaY * 0.01), z);
-  }
   if (e.shiftKey) {
     return panCamera(cam, -e.deltaX, -e.deltaY);
   }
-  if (e.altKey || isTrackpad(e)) {
+  if (e.altKey) {
     return orbitCamera(cam, -e.deltaX, e.deltaY);
   }
+  const rate = e.ctrlKey ? 0.01 : 0.002;
   const delta = e.deltaMode === 0 ? e.deltaY : e.deltaY * 16;
-  return zoomCameraAtPointer(cam, pos.x, pos.y, Math.exp(-delta * 0.002), z);
+  return zoomCameraAtPointer(cam, pos.x, pos.y, Math.exp(-delta * rate), z);
 }
 function navigationCamera(g: Gesture, p: Point2D) {
   const d = offset(p, g.screen, -1);

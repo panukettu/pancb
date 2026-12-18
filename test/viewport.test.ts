@@ -1189,7 +1189,7 @@ test("hiding 3D parts reveals the bare board and skips hidden body raycasts", as
   });
 });
 
-test("Shapr3D navigation orbits on right-drag/trackpad, pans with Shift/middle, and zooms on mouse wheel", async () => {
+test("Shapr3D navigation orbits on right-drag, pans with Shift/middle, and zooms on any mouse wheel", async () => {
   using view = new Bun.WebView({ width: 960, height: 720 });
   await loadViewport(view);
   const result = await view.evaluate(`(() => {
@@ -1207,25 +1207,24 @@ test("Shapr3D navigation orbits on right-drag/trackpad, pans with Shift/middle, 
     flushSync(() => canvas.dispatchEvent(new PointerEvent("pointermove", {pointerId: 2, clientX: 460, clientY: 300, button: 2, shiftKey: true})));
     flushSync(() => canvas.dispatchEvent(new PointerEvent("pointerup", {pointerId: 2, clientX: 460, clientY: 300, button: 2, shiftKey: true})));
     const shiftRightPanned = pinX() > startX + 30 && angle() === rightOrbit;
-    // Two-finger trackpad scroll orbits; Shift + trackpad scroll pans
-    flushSync(() => canvas.dispatchEvent(new WheelEvent("wheel", {deltaX: -20, deltaY: 15})));
-    const trackpadOrbited = angle() !== rightOrbit;
+    // Shift + wheel pans without changing orbit angle
     const beforeShiftPan = pinX();
-    const beforeShiftAngle = angle();
     flushSync(() => canvas.dispatchEvent(new WheelEvent("wheel", {shiftKey: true, deltaX: -50, deltaY: 0})));
-    const shiftTrackpadPanned = pinX() > beforeShiftPan + 20 && angle() === beforeShiftAngle;
-    // Discrete mouse wheel zooms without changing orbit angle
-    const beforeWheelAngle = angle();
-    const beforeWheelX = pinX();
+    const shiftWheelPanned = pinX() > beforeShiftPan + 20 && angle() === rightOrbit;
+    // Small fractional macOS scroll wheel tick AND large tick both zoom without orbiting
+    const beforeSmallX = pinX();
+    flushSync(() => canvas.dispatchEvent(new WheelEvent("wheel", {clientX: 480, clientY: 360, deltaY: -12.5})));
+    const smallWheelZoomed = angle() === rightOrbit && Math.abs(pinX() - beforeSmallX) > 0.5;
+    const beforeLargeX = pinX();
     flushSync(() => canvas.dispatchEvent(new WheelEvent("wheel", {clientX: 480, clientY: 360, deltaY: -120})));
-    const wheelZoomed = angle() === beforeWheelAngle && Math.abs(pinX() - beforeWheelX) > 1;
-    return {rightOrbit, shiftRightPanned, trackpadOrbited, shiftTrackpadPanned, wheelZoomed};
+    const largeWheelZoomed = angle() === rightOrbit && Math.abs(pinX() - beforeLargeX) > 1;
+    return {rightOrbit, shiftRightPanned, shiftWheelPanned, smallWheelZoomed, largeWheelZoomed};
   })()`);
   expect(result).toMatchObject({
     rightOrbit: expect.stringMatching(/rotateX\([1-9].*rotateZ\(-/u),
     shiftRightPanned: true,
-    trackpadOrbited: true,
-    shiftTrackpadPanned: true,
-    wheelZoomed: true,
+    shiftWheelPanned: true,
+    smallWheelZoomed: true,
+    largeWheelZoomed: true,
   });
 });
