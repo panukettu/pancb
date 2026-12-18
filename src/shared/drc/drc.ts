@@ -1,0 +1,746 @@
+import { area, difference, intersect, type Paths64 } from "clipper2-ts";
+
+import type {
+  ArtGeometry,
+  BoardDocument,
+  ComponentInstance,
+  CopperLayer,
+  DrcReport,
+  DrcSeverity,
+  DrcViolation,
+  FootprintGraphic,
+  Point2D,
+} from "../../types.ts";
+import { resolveAnchoredArt } from "../art/motifs.ts";
+import {
+  ANALYTICAL_SAFETY_MM,
+  GAP_BOX_PAD_NM,
+  SpatialIndex,
+  TOUCH_MM,
+  TOUCH_NM,
+  arcPoints,
+  boardAreaIndex,
+  boxesOverlap,
+  circle,
+  commonLayer,
+  copperBounds,
+  createHasher,
+  mixInt,
+  mixStr,
+  distance,
+  drillBounds,
+  getBoardCopper,
+  isInsideBoardArea,
+  keepoutCopper,
+  netClearanceMap,
+  nm,
+  offset,
+  overlaps,
+  pathsBounds,
+  pointToPrimitiveGap,
+  polygon,
+  primitiveSurfaceGap,
+  rectangle,
+  resolvePadPosition,
+  rule,
+  stroke,
+  toMm,
+  toNm,
+  transform,
+  type BoardAreaIndex,
+  type BoardCopperCache,
+  type Box64,
+  type Copper,
+  type Hasher,
+} from "../routing/connectivity.ts";
+
+export interface DrcOptions {
+  autoClipSilk?: boolean;
+}
+
+interface Location {
+  id: string;
+  point: Point2D;
+  layers: CopperLayer[];
+}
+
+function issue(
+  code: string,
+  message: string,
+  a: Location,
+  b?: Location,
+  severity: DrcSeverity = "error",
+  point = a.point,
+): DrcViolation {
+  const itemIds = b ? [a.id, b.id] : [a.id];
+  const layer = b ? a.layers.find((l) => b.layers.includes(l)) : a.layers[0];
+  const id = [code, ...itemIds, layer, nm(point.x), nm(point.y)].join(":");
+  return { id, code, message, severity, itemIds, layer, x: point.x, y: point.y };
+}
+
+function ticks(g: Extract<ArtGeometry, { kind: "linear-ruler" | "radial-ticks" }>, i: number) {
+  const t = i / Math.max(1, g.count - 1);
+  const major = i % g.majorEvery === 0;
+  if (g.kind === "linear-ruler") {
+    const x = g.lengthMm * t;
+    return [0, g.tickHeightMm * (major ? 1 : 0.6)].map((y) => transform(g, { x, y }, g.rotDeg));
+  }
+  const angle = g.startAngleDeg + t * (g.endAngleDeg - g.startAngleDeg);
+  const inner = major ? g.outerRadiusMm - g.majorLengthMm : g.innerRadiusMm;
+  return [inner, g.outerRadiusMm].map((x) => transform({ x: g.cx, y: g.cy }, { x, y: 0 }, angle));
+}
+
+function textBounds(center: Point2D, size: number, text: string, rotation: number): Paths64 {
+  const w = size * text.length * 0.65;
+  if (w === 0 || size === 0) {
+    return [];
+  }
+  return [rectangle(-w / 2, -size / 2, w, size).map((p) => toNm(transform(center, p, rotation)))];
+}
+
+function artPaths(g: ArtGeometry): Paths64 {
+  switch (g.kind) {
+    case "polygon": {
+      return difference(polygon(g.points), g.holes?.flatMap(polygon) ?? [], rule);
+    }
+    case "polyline": {
+      return stroke(g.points, g.widthMm, g.closed);
+    }
+    case "text": {
+      return textBounds(g, g.fontSizeMm, g.text, g.rotDeg);
+    }
+    case "halftone": {
+      return g.dots.flatMap((d) => circle(d, d.r));
+    }
+    default: {
+      return Array.from({ length: g.count }, (_, i) => stroke(ticks(g, i), g.strokeWidthMm)).flat();
+    }
+  }
+}
+
+function artCopper(doc: BoardDocument): Copper[] {
+  return doc.art
+    .filter((a) => a.finishRecipe === "enig-gold" || a.finishRecipe === "raised-mask")
+    .map((a) => {
+      const paths = artPaths(resolveAnchoredArt(doc, a).geometry);
+      return {
+        kind: "art",
+        netId: a.netId ?? "",
+        id: a.id,
+        layers: [a.side === "top" ? "F.Cu" : "B.Cu"],
+        paths,
+        point: toMm(paths[0]?.[0] ?? { x: 0, y: 0 }),
+      };
+    });
+}
+
+interface Surface extends Location {
+  paths: Paths64;
+  width?: number;
+  axisAligned?: boolean;
+}
+
+function courtyard(doc: BoardDocument, c: ComponentInstance): Surface[] {
+  const box = doc.footprints[c.footprintId]?.courtyard;
+  if (!box) {
+    return [];
+  }
+  const { minX, minY, maxX, maxY } = box;
+  const shape = rectangle(minX, minY, maxX - minX, maxY - minY);
+  const pts = shape.map((p) => toNm(resolvePadPosition(c, p)));
+  const path = c.side === "bottom" ? pts.toReversed() : pts;
+  return [
+    {
+      id: c.id,
+      point: c,
+      layers: [c.side === "top" ? "F.Cu" : "B.Cu"],
+      paths: [path],
+      axisAligned: c.rotDeg % 90 === 0,
+    },
+  ];
+}
+
+function strictBoxOverlap(a: Box64, b: Box64): boolean {
+  return a.right > b.left && b.right > a.left && a.bottom > b.top && b.bottom > a.top;
+}
+
+function courtyardsOverlap(a: Surface, b: Surface): boolean {
+  if (a.axisAligned && b.axisAligned) {
+    return strictBoxOverlap(pathsBounds(a.paths), pathsBounds(b.paths));
+  }
+  return overlaps(a.paths, b.paths);
+}
+
+function courtyardChecks(doc: BoardDocument) {
+  const boxes = doc.components.flatMap((c) => courtyard(doc, c));
+  const index = new SpatialIndex(boxes);
+  return boxes.flatMap((a) =>
+    index
+      .nearBox(pathsBounds(a.paths))
+      .filter((b) => a.id < b.id && a.layers[0] === b.layers[0] && courtyardsOverlap(a, b))
+      .map((b) => issue("courtyard-overlap", "Component courtyards overlap", a, b)),
+  );
+}
+
+function graphicPoints(g: FootprintGraphic, points = g.points ?? []) {
+  const [a, b, c] = points;
+  if (!a || !b) {
+    return points;
+  }
+  if (g.kind === "rect") {
+    return rectangle(a.x, a.y, b.x - a.x, b.y - a.y);
+  }
+  if (g.kind === "arc" && c) {
+    return arcPoints(a, b, c);
+  }
+  return points;
+}
+
+function centeredGraphic(g: FootprintGraphic, center: Point2D, rotation: number) {
+  if (g.kind === "circle") {
+    const r = g.radiusMm ?? 0;
+    const disk = circle(center, r + g.widthMm / 2);
+    return g.fill || r <= g.widthMm / 2
+      ? disk
+      : difference(disk, circle(center, r - g.widthMm / 2), rule);
+  }
+  return textBounds(center, g.fontSizeMm ?? 1, g.text ?? "", rotation);
+}
+
+function graphicPaths(c: ComponentInstance, g: FootprintGraphic) {
+  const center = resolvePadPosition(c, g.center ?? g.points?.[0] ?? { x: 0, y: 0 });
+  if (g.kind === "circle" || g.kind === "text") {
+    return centeredGraphic(g, center, c.rotDeg);
+  }
+  const points = graphicPoints(g).map((p) => resolvePadPosition(c, p));
+  return g.fill
+    ? polygon(points)
+    : stroke(points, g.widthMm, g.kind === "rect" || g.kind === "polygon");
+}
+
+function silks(doc: BoardDocument): Surface[] {
+  const surfaces: Surface[] = doc.art
+    .filter((a) => a.finishRecipe === "silkscreen")
+    .map((a) => {
+      const paths = artPaths(resolveAnchoredArt(doc, a).geometry);
+      return {
+        id: a.id,
+        point: toMm(paths[0]?.[0] ?? { x: 0, y: 0 }),
+        paths,
+        layers: [a.side === "top" ? "F.Cu" : "B.Cu"],
+        width: a.geometry.kind === "polyline" ? a.geometry.widthMm : undefined,
+      };
+    });
+  for (const c of doc.components) {
+    const graphics = doc.footprints[c.footprintId]?.graphics ?? [];
+    for (const g of graphics.filter((s) => s.layer === "F.SilkS" || s.layer === "B.SilkS")) {
+      const front = (g.layer === "F.SilkS") === (c.side === "top");
+      surfaces.push({
+        id: c.id,
+        point: c,
+        paths: graphicPaths(c, g),
+        layers: [front ? "F.Cu" : "B.Cu"],
+        width: g.widthMm,
+      });
+    }
+  }
+  return surfaces;
+}
+
+function activeSilkPaths(paths: Paths64, pads: Copper[], gapNm: number): Paths64 {
+  if (paths.length <= 1 || paths.some((p) => area(p) <= 0)) {
+    return paths;
+  }
+  const padBoxes = pads.map(copperBounds);
+  const margin = gapNm + GAP_BOX_PAD_NM;
+  return paths.filter((p) => {
+    const box = pathsBounds([p]);
+    return padBoxes.some((pb) => boxesOverlap(box, pb, margin));
+  });
+}
+
+function silkPadHits(s: Surface, pads: SpatialIndex<Copper>, minGap: number): Copper[] {
+  const near = pads
+    .nearBox(pathsBounds(s.paths), minGap)
+    .filter((p) => p.layers.some((l) => s.layers.includes(l)));
+  if (near.length === 0) {
+    return [];
+  }
+  const active = activeSilkPaths(s.paths, near, nm(minGap));
+  if (active.length === 0) {
+    return [];
+  }
+  const halo = offset(active, minGap);
+  return near.filter((p) => overlaps(halo, p.paths));
+}
+
+function silkChecks(doc: BoardDocument, items: Copper[], auto: boolean) {
+  const pads = new SpatialIndex(items.filter((i) => i.kind === "pad"));
+  const violations: DrcViolation[] = [];
+  for (const s of silks(doc)) {
+    if (s.width && s.width < doc.rules.minSilkWidthMm) {
+      violations.push(issue("silk-width", "Silk stroke is too thin", s));
+    }
+    for (const pad of silkPadHits(s, pads, doc.rules.minSilkToPadMm)) {
+      violations.push(
+        auto
+          ? issue("silk-auto-clip", "Clip silk at pad opening", s, pad, "warning", pad.point)
+          : issue("silk-over-pad", "Silk overlaps pad clearance", s, pad, "error", pad.point),
+      );
+    }
+  }
+  return violations;
+}
+
+function drillSize(scan: Scan, i: Copper) {
+  return i.via?.drillMm ?? i.pad?.drillMm ?? scan.holeDrills.get(i.id);
+}
+
+function thinRing(i: Copper, min: number) {
+  if (i.via) {
+    return nm((i.via.diameterMm - i.via.drillMm) / 2) < nm(min);
+  }
+  if (i.kind !== "pad" || !i.drill) {
+    return false;
+  }
+  const { pad } = i;
+  if (pad?.shape === "circle" && !pad.slotLengthMm) {
+    return nm((Math.min(pad.widthMm, pad.heightMm) - (pad.drillMm ?? 0)) / 2) < nm(min);
+  }
+  return difference(offset(i.drill, min), i.paths, rule).length > 0;
+}
+
+function drillChecks(scan: Scan, i: Copper) {
+  const { rules } = scan.doc;
+  const errors: DrcViolation[] = [];
+  const diameter = drillSize(scan, i);
+  if (diameter === undefined) {
+    return errors;
+  }
+  if (diameter < (i.via ? rules.minViaDrillMm : rules.minHoleDiameterMm)) {
+    errors.push(issue("drill-size", "Drill below minimum diameter", i));
+  }
+  if (i.via && i.via.diameterMm < rules.minViaDiameterMm) {
+    errors.push(issue("via-diameter", "Via diameter below minimum", i));
+  }
+  if (thinRing(i, rules.minAnnularRingMm)) {
+    errors.push(issue("annular-ring", "Insufficient annular ring", i));
+  }
+  return errors;
+}
+
+function minimumWidth(scan: Scan, id: string) {
+  const min = scan.netMinWidth.get(id) ?? 0;
+  return Math.max(min, scan.doc.rules.minTrackWidthMm);
+}
+
+function untagged(scan: Scan, item: Copper) {
+  return item.kind === "art" && !item.netId && !scan.isolatedArt.has(item.id);
+}
+
+function edgeViolation(scan: Scan, item: Copper): DrcViolation | undefined {
+  if (item.kind === "hole" || isInsideBoardArea(scan.areaIndex, copperBounds(item))) {
+    return undefined;
+  }
+  const outside = difference(item.paths, scan.areaIndex.area, rule)[0]?.[0];
+  if (!outside) {
+    return undefined;
+  }
+  return issue(
+    "copper-to-edge",
+    "Copper enters board edge clearance",
+    item,
+    undefined,
+    "error",
+    toMm(outside),
+  );
+}
+
+function itemChecks(scan: Scan, item: Copper) {
+  const violations = drillChecks(scan, item);
+  if (item.track && item.track.widthMm < minimumWidth(scan, item.netId)) {
+    violations.push(issue("track-width", "Track below net minimum width", item));
+  }
+  if (untagged(scan, item)) {
+    violations.push(
+      issue("art-net", "Copper art needs a net or isolated copper designation", item),
+    );
+  }
+  const edge = edgeViolation(scan, item);
+  if (edge) {
+    violations.push(edge);
+  }
+  return violations;
+}
+
+function cachedOffset(
+  store: Map<Copper, Map<number, Paths64>>,
+  item: Copper,
+  paths: Paths64,
+  gapMm: number,
+): Paths64 {
+  const gapNm = nm(gapMm);
+  let byGap = store.get(item);
+  const existing = byGap?.get(gapNm);
+  if (existing) {
+    return existing;
+  }
+  const inflated = offset(paths, gapMm);
+  if (!byGap) {
+    byGap = new Map();
+    store.set(item, byGap);
+  }
+  byGap.set(gapNm, inflated);
+  return inflated;
+}
+
+function pairClearance(scan: Scan, netA: string, netB: string): number {
+  const a = scan.netClearance.get(netA) ?? 0;
+  const b = scan.netClearance.get(netB) ?? 0;
+  return Math.max(scan.doc.rules.minClearanceMm, a, b);
+}
+
+function tooFar(a: Copper, b: Copper, gapMm: number): boolean {
+  if (!boxesOverlap(copperBounds(a), copperBounds(b), nm(gapMm) + GAP_BOX_PAD_NM)) {
+    return true;
+  }
+  const dist = primitiveSurfaceGap(a, b);
+  return dist !== undefined && dist > gapMm + ANALYTICAL_SAFETY_MM;
+}
+
+function maskSliver(scan: Scan, a: Copper, b: Copper): boolean {
+  if (!a.pad || !b.pad) {
+    return false;
+  }
+  const expansion = (a.pad.maskExpandMm ?? 0) + (b.pad.maskExpandMm ?? 0);
+  const gap = scan.doc.rules.minMaskSliverMm + expansion;
+  if (tooFar(a, b, gap)) {
+    return false;
+  }
+  return overlaps(cachedOffset(scan.copperOffsets, a, a.paths, gap), b.paths);
+}
+
+function holeTooClose(scan: Scan, a: Copper, b: Copper): boolean {
+  if (!a.drill || !b.drill) {
+    return false;
+  }
+  const gap = scan.doc.rules.minHoleToHoleMm;
+  if (!boxesOverlap(drillBounds(a), drillBounds(b), nm(gap) + GAP_BOX_PAD_NM)) {
+    return false;
+  }
+  if (
+    a.drillRadiusMm !== undefined &&
+    b.drillRadiusMm !== undefined &&
+    distance(a.point, b.point) > a.drillRadiusMm + b.drillRadiusMm + gap + ANALYTICAL_SAFETY_MM
+  ) {
+    return false;
+  }
+  return overlaps(cachedOffset(scan.drillOffsets, a, a.drill, gap), b.drill);
+}
+
+function clearanceViolation(scan: Scan, a: Copper, b: Copper): DrcViolation[] {
+  const gap = pairClearance(scan, a.netId, b.netId);
+  if (tooFar(a, b, gap)) {
+    return [];
+  }
+  const hit = intersect(cachedOffset(scan.copperOffsets, a, a.paths, gap), b.paths, rule)[0]?.[0];
+  if (!hit) {
+    return [];
+  }
+  const code = a.kind === "art" || b.kind === "art" ? "art-clearance" : "clearance";
+  return [issue(code, `Copper spacing below ${gap} mm`, a, b, "error", toMm(hit))];
+}
+
+function spacing(scan: Scan, a: Copper, b: Copper): DrcViolation[] {
+  if (a.netId && a.netId === b.netId) {
+    return [];
+  }
+  if (b.kind === "keepout") {
+    return overlaps(a.paths, b.paths) ? [issue("keepout", "Copper intersects keepout", a, b)] : [];
+  }
+  return clearanceViolation(scan, a, b);
+}
+
+function pairChecks(scan: Scan, a: Copper, b: Copper) {
+  if (!commonLayer(a, b)) {
+    return [];
+  }
+  const violations = spacing(scan, a, b);
+  if (holeTooClose(scan, a, b)) {
+    violations.push(issue("hole-to-hole", "Holes too close", a, b));
+  }
+  if (maskSliver(scan, a, b)) {
+    violations.push(issue("mask-sliver", "Solder mask dam too narrow", a, b));
+  }
+  return violations;
+}
+
+function endpointBox(p: Point2D, radiusMm: number): Box64 {
+  const cx = nm(p.x);
+  const cy = nm(p.y);
+  const r = nm(radiusMm) + TOUCH_NM;
+  return { left: cx - r, top: cy - r, right: cx + r, bottom: cy + r };
+}
+
+function checkEndpointNeighbor(p: Point2D, radiusMm: number, o: Copper, close: Copper[]): boolean {
+  const gap = pointToPrimitiveGap(p, radiusMm, o);
+  if (gap !== undefined && gap < -ANALYTICAL_SAFETY_MM) {
+    return true;
+  }
+  if (gap === undefined || gap <= ANALYTICAL_SAFETY_MM) {
+    close.push(o);
+  }
+  return false;
+}
+
+function endpointConnected(p: Point2D, radiusMm: number, same: Copper[]): boolean {
+  const box = endpointBox(p, radiusMm);
+  const close: Copper[] = [];
+  for (const o of same) {
+    if (boxesOverlap(box, copperBounds(o)) && checkEndpointNeighbor(p, radiusMm, o, close)) {
+      return true;
+    }
+  }
+  return close.length > 0 && endpointTouchesClipper(p, radiusMm, close);
+}
+
+function endpointTouchesClipper(p: Point2D, radiusMm: number, close: Copper[]): boolean {
+  const cap = circle(p, radiusMm);
+  for (const o of close) {
+    if (overlaps(cap, o.paths)) {
+      return true;
+    }
+  }
+  const halo = offset(cap, TOUCH_MM);
+  return close.some((o) => overlaps(halo, o.paths));
+}
+
+function dangling(item: Copper, others: Copper[]) {
+  if (!item.track) {
+    return [];
+  }
+  const { track } = item;
+  const radius = track.widthMm / 2;
+  const same = others.filter((o) => o !== item && commonLayer(o, item) && o.netId === item.netId);
+  const free = [track.start, track.end].filter((p) => !endpointConnected(p, radius, same));
+  return free.map((p) =>
+    issue("dangling-track", "Unterminated track end", item, undefined, "warning", p),
+  );
+}
+
+function electrical(board: BoardCopperCache) {
+  const { copper, groups, connectivity } = board;
+  const { airwires, unroutedCount } = connectivity;
+  const anchors = new Set(copper.filter((i) => i.kind !== "zone").map((i) => groups.root(i)));
+  const islands = copper.filter((i) => i.kind === "zone" && !anchors.has(groups.root(i)));
+  const opens = airwires.map((w) =>
+    issue(
+      "unconnected",
+      `Unconnected net ${w.netName}`,
+      { id: w.fromRef, point: w.from, layers: [] },
+      { id: w.toRef, point: w.to, layers: [] },
+    ),
+  );
+  const violations = [
+    ...opens,
+    ...islands.map((i) =>
+      issue("pour-island", "Unconnected copper island", i, undefined, "warning"),
+    ),
+  ];
+  return { violations, unroutedCount };
+}
+
+const MAX_CACHED_NEIGHBORS = 128;
+
+interface CachedCheck {
+  neighbors: number[];
+  issues: DrcViolation[];
+}
+interface Cache {
+  signatures: string[];
+  checks: CachedCheck[];
+}
+interface Scan {
+  doc: BoardDocument;
+  areaIndex: BoardAreaIndex;
+  index: SpatialIndex<Copper>;
+  rank: Map<Copper, number>;
+  radius: number;
+  netClearance: Map<string, number>;
+  netMinWidth: Map<string, number>;
+  holeDrills: Map<string, number>;
+  isolatedArt: Set<string>;
+  copperOffsets: Map<Copper, Map<number, Paths64>>;
+  drillOffsets: Map<Copper, Map<number, Paths64>>;
+  previous?: Cache;
+  current?: Cache;
+}
+
+function cached(scan: Scan, order: number, neighbors: number[]) {
+  const { previous, current } = scan;
+  const last = previous?.checks[order];
+  if (!last || !previous || !current || last.neighbors.length !== neighbors.length) {
+    return undefined;
+  }
+  const reusable = neighbors.every(
+    (rank, i) =>
+      rank === last.neighbors[i] && previous.signatures[rank] === current.signatures[rank],
+  );
+  return reusable ? last.issues : undefined;
+}
+
+function checkLocal(scan: Scan, item: Copper, order: number) {
+  const { index, rank } = scan;
+  const nearby = index.nearBox(copperBounds(item), scan.radius);
+  const neighbors = nearby.map((o) => rank.get(o) ?? -1);
+  const pairs = nearby.filter((other) => (rank.get(other) ?? 0) > order);
+  const issues = cached(scan, order, neighbors) ?? [
+    ...itemChecks(scan, item),
+    ...pairs.flatMap((b) => pairChecks(scan, item, b)),
+    ...dangling(item, nearby),
+  ];
+  if (scan.current && neighbors.length <= MAX_CACHED_NEIGHBORS) {
+    scan.current.checks[order] = { neighbors, issues };
+  }
+  return issues;
+}
+
+function searchRadius(doc: BoardDocument, items: Copper[]) {
+  const masks = items.map((i) => i.pad?.maskExpandMm ?? 0);
+  const gaps = doc.nets.map((n) => n.clearanceMm ?? 0);
+  return Math.max(
+    doc.rules.minMaskSliverMm + 2 * Math.max(0, ...masks),
+    doc.rules.minClearanceMm,
+    doc.rules.minHoleToHoleMm,
+    ...gaps,
+  );
+}
+
+function netMinWidthMap(doc: BoardDocument): Map<string, number> {
+  const map = new Map<string, number>();
+  for (const net of doc.nets) {
+    if (net.minWidthMm !== undefined) {
+      map.set(net.id, net.minWidthMm);
+    }
+  }
+  return map;
+}
+
+function buildScan(
+  doc: BoardDocument,
+  items: Copper[],
+  objects: Copper[],
+  previous?: Cache,
+  current?: Cache,
+): Scan {
+  return {
+    doc,
+    areaIndex: boardAreaIndex(doc, doc.rules.minCopperToEdgeMm),
+    index: new SpatialIndex(objects),
+    radius: searchRadius(doc, items),
+    rank: new Map(objects.map((item, i) => [item, i])),
+    netClearance: netClearanceMap(doc),
+    netMinWidth: netMinWidthMap(doc),
+    holeDrills: new Map(doc.board.mountingHoles.map((h) => [h.id, h.drillMm])),
+    isolatedArt: new Set(doc.art.filter((a) => a.isolatedCopper).map((a) => a.id)),
+    copperOffsets: new Map(),
+    drillOffsets: new Map(),
+    previous,
+    current,
+  };
+}
+
+function mixPaths(hash: Hasher, paths: Paths64) {
+  mixInt(hash, paths.length);
+  for (const path of paths) {
+    mixInt(hash, path.length);
+    for (const { x, y } of path) {
+      mixInt(hash, x);
+      mixInt(hash, Math.floor(x / 2 ** 32));
+      mixInt(hash, y);
+      mixInt(hash, Math.floor(y / 2 ** 32));
+    }
+  }
+}
+
+function signature(data: unknown, paths?: Paths64, drill?: Paths64) {
+  const hash = createHasher();
+  mixStr(hash, JSON.stringify(data));
+  if (paths) {
+    mixPaths(hash, paths);
+  }
+  if (drill) {
+    mixPaths(hash, drill);
+  }
+  return `${hash.h1}:${hash.h2}:${hash.n}`;
+}
+
+function localChecks(doc: BoardDocument, items: Copper[], previous?: Cache, current?: Cache) {
+  const objects = [...items, ...keepoutCopper(doc)];
+  if (current) {
+    current.signatures = objects.map(({ paths, drill, ...item }) => signature(item, paths, drill));
+  }
+  const scan = buildScan(doc, items, objects, previous, current);
+  return items.flatMap((item, i) => checkLocal(scan, item, i));
+}
+
+function check(
+  doc: BoardDocument,
+  options: DrcOptions,
+  previous?: Cache,
+  current?: Cache,
+): DrcReport {
+  const start = performance.now();
+  const board = getBoardCopper(doc);
+  const items = [...board.route, ...board.zone, ...artCopper(doc)];
+  const { violations, unroutedCount } = electrical(board);
+  violations.push(
+    ...localChecks(doc, items, previous, current),
+    ...courtyardChecks(doc),
+    ...silkChecks(doc, items, options.autoClipSilk ?? doc.rules.autoClipSilk),
+  );
+  const errors = violations.filter((v) => v.severity === "error").length;
+  return {
+    revision: doc.revision,
+    profileId: doc.rules.profileId,
+    qualified: doc.rules.qualified,
+    errors,
+    warnings: violations.length - errors,
+    unroutedCount,
+    violations,
+    durationMs: performance.now() - start,
+  };
+}
+
+export function runDrc(doc: BoardDocument, options: DrcOptions = {}): DrcReport {
+  return check(doc, options);
+}
+
+class DrcRunner {
+  private revision = -1;
+  private cache?: Cache;
+  private settings = "";
+  async run(doc: BoardDocument, options: DrcOptions = {}): Promise<DrcReport | null> {
+    const { revision } = doc;
+    this.revision = Math.max(this.revision, revision);
+    await Promise.resolve();
+    if (revision !== this.revision || revision !== doc.revision) {
+      return null;
+    }
+    const settings = signature([doc.board, doc.rules, doc.nets, doc.stackup, doc.art]);
+    const current: Cache = { signatures: [], checks: [] };
+    const report = check(
+      doc,
+      options,
+      settings === this.settings ? this.cache : undefined,
+      current,
+    );
+    this.cache = current;
+    this.settings = settings;
+    return report;
+  }
+}
+
+export function createDrcRunner() {
+  return new DrcRunner();
+}

@@ -1,0 +1,43 @@
+import { expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { createAppController } from "../src/bun/app-controller.ts";
+import { loadProject } from "../src/bun/project.ts";
+
+test("workspace preferences survive reopening and leave existing boards alone", () => {
+  const configDir = mkdtempSync(join(tmpdir(), "pancb-settings-"));
+  const dir = join(configDir, "board");
+  writeFileSync(join(configDir, "settings.json"), JSON.stringify({ units: "mil" }));
+  const app = createAppController({ configDir });
+  try {
+    expect(app.getSettings().settings).toMatchObject({
+      units: "mil",
+      showToolLabels: true,
+      showShortcuts: true,
+      showTips: true,
+    });
+    const project = app.newProject({ dir, name: "Original" });
+    const before = structuredClone(project);
+    const visibility = { showToolLabels: false, showShortcuts: false, showTips: false };
+    app.saveSettings(visibility);
+    app.saveSettings({ defaultFabProfile: "pcbway-4l-std", gridMm: 0.254 });
+    expect(app.getProject()).toEqual(before);
+    expect(loadProject(dir).document).toEqual(before.document);
+    const next = createAppController({ configDir });
+    try {
+      expect(next.getSettings().settings).toMatchObject({
+        ...visibility,
+        units: "mil",
+        gridMm: 0.254,
+      });
+      expect(next.newProject({ name: "New" }).document.rules.profileId).toBe("pcbway-4l-std");
+    } finally {
+      next.close();
+    }
+  } finally {
+    app.close();
+    rmSync(configDir, { recursive: true, force: true });
+  }
+});

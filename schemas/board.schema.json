@@ -1,0 +1,1852 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {
+      "$ref": "#/$defs/__schema0"
+    },
+    "revision": {
+      "$ref": "#/$defs/__schema1"
+    },
+    "meta": {
+      "$ref": "#/$defs/__schema2"
+    },
+    "stackup": {
+      "$ref": "#/$defs/__schema8"
+    },
+    "board": {
+      "$ref": "#/$defs/__schema10"
+    },
+    "nets": {
+      "$ref": "#/$defs/__schema17"
+    },
+    "components": {
+      "$ref": "#/$defs/__schema19"
+    },
+    "footprints": {
+      "$ref": "#/$defs/__schema23"
+    },
+    "routes": {
+      "$ref": "#/$defs/__schema41"
+    },
+    "art": {
+      "$ref": "#/$defs/__schema50"
+    },
+    "keepouts": {
+      "$ref": "#/$defs/__schema53"
+    },
+    "rules": {
+      "$ref": "#/$defs/__schema54"
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "revision",
+    "meta",
+    "stackup",
+    "board",
+    "nets",
+    "components",
+    "footprints",
+    "routes",
+    "art",
+    "keepouts",
+    "rules"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "__schema0": {
+      "type": "number",
+      "const": 1
+    },
+    "__schema1": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "__schema2": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/__schema3"
+        },
+        "revisionLabel": {
+          "$ref": "#/$defs/__schema3"
+        },
+        "fabProfileId": {
+          "$ref": "#/$defs/__schema4"
+        },
+        "datum": {
+          "$ref": "#/$defs/__schema5"
+        },
+        "author": {
+          "$ref": "#/$defs/__schema3"
+        }
+      },
+      "required": [
+        "name",
+        "revisionLabel",
+        "fabProfileId",
+        "datum"
+      ],
+      "additionalProperties": false
+    },
+    "__schema3": {
+      "type": "string"
+    },
+    "__schema4": {
+      "type": "string",
+      "enum": [
+        "jlcpcb-2l-std",
+        "jlcpcb-2l-adv",
+        "jlcpcb-4l-std",
+        "jlcpcb-4l-adv",
+        "pcbway-2l-std",
+        "pcbway-4l-std",
+        "generic-2l"
+      ]
+    },
+    "__schema5": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "$ref": "#/$defs/__schema6"
+        },
+        "y": {
+          "$ref": "#/$defs/__schema6"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "additionalProperties": false
+    },
+    "__schema6": {
+      "type": "number",
+      "minimum": -9007199254.740992,
+      "maximum": 9007199254.740992,
+      "$ref": "#/$defs/__schema7"
+    },
+    "__schema7": {
+      "type": "number"
+    },
+    "__schema8": {
+      "type": "object",
+      "properties": {
+        "layers": {
+          "type": "number",
+          "enum": [
+            2,
+            4
+          ]
+        },
+        "thicknessMm": {
+          "$ref": "#/$defs/__schema9"
+        },
+        "copperOz": {
+          "type": "number",
+          "enum": [
+            1,
+            2
+          ]
+        },
+        "finish": {
+          "type": "string",
+          "enum": [
+            "enig",
+            "hasl",
+            "hasl-leadfree",
+            "osp"
+          ]
+        },
+        "maskColor": {
+          "type": "string",
+          "enum": [
+            "matte-black",
+            "black",
+            "green",
+            "white",
+            "matte-white",
+            "red",
+            "blue",
+            "yellow",
+            "purple"
+          ]
+        },
+        "silkColor": {
+          "type": "string",
+          "enum": [
+            "white",
+            "black",
+            "yellow"
+          ]
+        },
+        "substrate": {
+          "type": "string",
+          "enum": [
+            "fr4",
+            "aluminum"
+          ]
+        }
+      },
+      "required": [
+        "layers",
+        "thicknessMm",
+        "copperOz",
+        "finish",
+        "maskColor",
+        "silkColor",
+        "substrate"
+      ],
+      "additionalProperties": false
+    },
+    "__schema9": {
+      "exclusiveMinimum": 0,
+      "$ref": "#/$defs/__schema7"
+    },
+    "__schema10": {
+      "type": "object",
+      "properties": {
+        "outline": {
+          "$ref": "#/$defs/__schema11"
+        },
+        "cutouts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/__schema11"
+          }
+        },
+        "slots": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/__schema14"
+              },
+              "start": {
+                "$ref": "#/$defs/__schema5"
+              },
+              "end": {
+                "$ref": "#/$defs/__schema5"
+              },
+              "widthMm": {
+                "$ref": "#/$defs/__schema9"
+              },
+              "plated": {
+                "$ref": "#/$defs/__schema15"
+              }
+            },
+            "required": [
+              "id",
+              "start",
+              "end",
+              "widthMm",
+              "plated"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "mountingHoles": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/__schema14"
+              },
+              "x": {
+                "$ref": "#/$defs/__schema6"
+              },
+              "y": {
+                "$ref": "#/$defs/__schema6"
+              },
+              "drillMm": {
+                "$ref": "#/$defs/__schema9"
+              },
+              "padMm": {
+                "$ref": "#/$defs/__schema9"
+              },
+              "plated": {
+                "$ref": "#/$defs/__schema15"
+              },
+              "viaStitchCount": {
+                "$ref": "#/$defs/__schema1"
+              },
+              "screwHeadMm": {
+                "$ref": "#/$defs/__schema9"
+              }
+            },
+            "required": [
+              "id",
+              "x",
+              "y",
+              "drillMm",
+              "plated"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "panelFeatures": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/__schema14"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "hanger-tab",
+                  "mouse-bite",
+                  "v-score"
+                ]
+              },
+              "x": {
+                "$ref": "#/$defs/__schema6"
+              },
+              "y": {
+                "$ref": "#/$defs/__schema6"
+              },
+              "widthMm": {
+                "$ref": "#/$defs/__schema9"
+              },
+              "heightMm": {
+                "$ref": "#/$defs/__schema9"
+              },
+              "rotDeg": {
+                "$ref": "#/$defs/__schema7"
+              },
+              "holeCount": {
+                "$ref": "#/$defs/__schema16"
+              },
+              "holeDiameterMm": {
+                "$ref": "#/$defs/__schema9"
+              },
+              "holePitchMm": {
+                "$ref": "#/$defs/__schema9"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "x",
+              "y",
+              "widthMm",
+              "heightMm",
+              "rotDeg"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "outline",
+        "cutouts",
+        "slots",
+        "mountingHoles",
+        "panelFeatures"
+      ],
+      "additionalProperties": false
+    },
+    "__schema11": {
+      "type": "object",
+      "properties": {
+        "start": {
+          "$ref": "#/$defs/__schema5"
+        },
+        "edges": {
+          "$ref": "#/$defs/__schema12"
+        }
+      },
+      "required": [
+        "start",
+        "edges"
+      ],
+      "additionalProperties": false
+    },
+    "__schema12": {
+      "minItems": 1,
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/__schema13"
+      }
+    },
+    "__schema13": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "line"
+            },
+            "to": {
+              "$ref": "#/$defs/__schema5"
+            }
+          },
+          "required": [
+            "kind",
+            "to"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "arc"
+            },
+            "mid": {
+              "$ref": "#/$defs/__schema5"
+            },
+            "to": {
+              "$ref": "#/$defs/__schema5"
+            }
+          },
+          "required": [
+            "kind",
+            "mid",
+            "to"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "bezier"
+            },
+            "cp1": {
+              "$ref": "#/$defs/__schema5"
+            },
+            "cp2": {
+              "$ref": "#/$defs/__schema5"
+            },
+            "to": {
+              "$ref": "#/$defs/__schema5"
+            }
+          },
+          "required": [
+            "kind",
+            "cp1",
+            "cp2",
+            "to"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "__schema14": {
+      "type": "string",
+      "minLength": 1
+    },
+    "__schema15": {
+      "type": "boolean"
+    },
+    "__schema16": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+    },
+    "__schema17": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/__schema14"
+          },
+          "name": {
+            "$ref": "#/$defs/__schema14"
+          },
+          "netClass": {
+            "$ref": "#/$defs/__schema14"
+          },
+          "minWidthMm": {
+            "$ref": "#/$defs/__schema9"
+          },
+          "clearanceMm": {
+            "$ref": "#/$defs/__schema18"
+          },
+          "viaDiameterMm": {
+            "$ref": "#/$defs/__schema9"
+          },
+          "viaDrillMm": {
+            "$ref": "#/$defs/__schema9"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "netClass"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "__schema18": {
+      "minimum": 0,
+      "$ref": "#/$defs/__schema7"
+    },
+    "__schema19": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/__schema14"
+          },
+          "ref": {
+            "$ref": "#/$defs/__schema14"
+          },
+          "value": {
+            "$ref": "#/$defs/__schema3"
+          },
+          "footprintId": {
+            "$ref": "#/$defs/__schema14"
+          },
+          "x": {
+            "$ref": "#/$defs/__schema6"
+          },
+          "y": {
+            "$ref": "#/$defs/__schema6"
+          },
+          "rotDeg": {
+            "$ref": "#/$defs/__schema7"
+          },
+          "side": {
+            "$ref": "#/$defs/__schema20"
+          },
+          "mount": {
+            "$ref": "#/$defs/__schema21"
+          },
+          "locked": {
+            "$ref": "#/$defs/__schema15"
+          },
+          "dnp": {
+            "$ref": "#/$defs/__schema15"
+          },
+          "pinNets": {
+            "type": "object",
+            "propertyNames": {
+              "$ref": "#/$defs/__schema14"
+            },
+            "additionalProperties": {
+              "$ref": "#/$defs/__schema14"
+            }
+          },
+          "sourcing": {
+            "type": "object",
+            "properties": {
+              "lcsc": {
+                "$ref": "#/$defs/__schema3"
+              },
+              "manufacturer": {
+                "$ref": "#/$defs/__schema3"
+              },
+              "mpn": {
+                "$ref": "#/$defs/__schema3"
+              },
+              "description": {
+                "$ref": "#/$defs/__schema3"
+              }
+            },
+            "additionalProperties": false
+          },
+          "jlcpcbRotationOverrideDeg": {
+            "$ref": "#/$defs/__schema7"
+          },
+          "model3dOverride": {
+            "type": "object",
+            "properties": {
+              "stepPath": {
+                "$ref": "#/$defs/__schema14"
+              },
+              "offset": {
+                "$ref": "#/$defs/__schema22"
+              }
+            },
+            "required": [
+              "stepPath"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "ref",
+          "value",
+          "footprintId",
+          "x",
+          "y",
+          "rotDeg",
+          "side",
+          "mount",
+          "locked",
+          "dnp",
+          "pinNets"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "__schema20": {
+      "type": "string",
+      "enum": [
+        "top",
+        "bottom"
+      ]
+    },
+    "__schema21": {
+      "type": "string",
+      "enum": [
+        "smd",
+        "tht",
+        "hybrid",
+        "mechanical"
+      ]
+    },
+    "__schema22": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "$ref": "#/$defs/__schema6"
+        },
+        "y": {
+          "$ref": "#/$defs/__schema6"
+        },
+        "z": {
+          "$ref": "#/$defs/__schema6"
+        },
+        "rx": {
+          "$ref": "#/$defs/__schema7"
+        },
+        "ry": {
+          "$ref": "#/$defs/__schema7"
+        },
+        "rz": {
+          "$ref": "#/$defs/__schema7"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "z",
+        "rx",
+        "ry",
+        "rz"
+      ],
+      "additionalProperties": false
+    },
+    "__schema23": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/__schema14"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/__schema14"
+          },
+          "name": {
+            "$ref": "#/$defs/__schema14"
+          },
+          "family": {
+            "$ref": "#/$defs/__schema3"
+          },
+          "mount": {
+            "$ref": "#/$defs/__schema21"
+          },
+          "density": {
+            "type": "string",
+            "enum": [
+              "L",
+              "N",
+              "M"
+            ]
+          },
+          "verified": {
+            "$ref": "#/$defs/__schema15"
+          },
+          "jlcpcbRotationOffsetDeg": {
+            "$ref": "#/$defs/__schema7"
+          },
+          "pin1Pos": {
+            "$ref": "#/$defs/__schema5"
+          },
+          "courtyard": {
+            "type": "object",
+            "properties": {
+              "minX": {
+                "$ref": "#/$defs/__schema6"
+              },
+              "minY": {
+                "$ref": "#/$defs/__schema6"
+              },
+              "maxX": {
+                "$ref": "#/$defs/__schema6"
+              },
+              "maxY": {
+                "$ref": "#/$defs/__schema6"
+              }
+            },
+            "required": [
+              "minX",
+              "minY",
+              "maxX",
+              "maxY"
+            ],
+            "additionalProperties": false
+          },
+          "pads": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "number": {
+                  "$ref": "#/$defs/__schema3"
+                },
+                "x": {
+                  "$ref": "#/$defs/__schema6"
+                },
+                "y": {
+                  "$ref": "#/$defs/__schema6"
+                },
+                "widthMm": {
+                  "$ref": "#/$defs/__schema9"
+                },
+                "heightMm": {
+                  "$ref": "#/$defs/__schema9"
+                },
+                "rotDeg": {
+                  "$ref": "#/$defs/__schema7"
+                },
+                "shape": {
+                  "$ref": "#/$defs/__schema24"
+                },
+                "roundRectRatio": {
+                  "$ref": "#/$defs/__schema25"
+                },
+                "trapezoidDeltaMm": {
+                  "$ref": "#/$defs/__schema26"
+                },
+                "polygon": {
+                  "$ref": "#/$defs/__schema27"
+                },
+                "mount": {
+                  "$ref": "#/$defs/__schema29"
+                },
+                "drillMm": {
+                  "$ref": "#/$defs/__schema30"
+                },
+                "slotLengthMm": {
+                  "$ref": "#/$defs/__schema31"
+                },
+                "maskExpandMm": {
+                  "$ref": "#/$defs/__schema32"
+                },
+                "pasteMarginMm": {
+                  "$ref": "#/$defs/__schema33"
+                },
+                "pasteSegmented": {
+                  "$ref": "#/$defs/__schema34"
+                },
+                "layers": {
+                  "$ref": "#/$defs/__schema35"
+                }
+              },
+              "required": [
+                "number",
+                "x",
+                "y",
+                "widthMm",
+                "heightMm",
+                "rotDeg",
+                "shape",
+                "mount",
+                "layers"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "graphics": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "layer": {
+                  "$ref": "#/$defs/__schema36"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "line",
+                    "rect",
+                    "circle",
+                    "arc",
+                    "polygon",
+                    "text"
+                  ]
+                },
+                "points": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/$defs/__schema5"
+                  }
+                },
+                "center": {
+                  "$ref": "#/$defs/__schema5"
+                },
+                "radiusMm": {
+                  "$ref": "#/$defs/__schema9"
+                },
+                "widthMm": {
+                  "$ref": "#/$defs/__schema18"
+                },
+                "fill": {
+                  "$ref": "#/$defs/__schema15"
+                },
+                "text": {
+                  "$ref": "#/$defs/__schema3"
+                },
+                "fontSizeMm": {
+                  "$ref": "#/$defs/__schema9"
+                }
+              },
+              "required": [
+                "layer",
+                "kind",
+                "widthMm"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "model3d": {
+            "type": "object",
+            "properties": {
+              "bodyHeightMm": {
+                "$ref": "#/$defs/__schema18"
+              },
+              "envelopes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/__schema37"
+                }
+              },
+              "detailed": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/__schema37"
+                }
+              },
+              "cutoutTools": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/__schema37"
+                }
+              },
+              "stepOverridePath": {
+                "$ref": "#/$defs/__schema3"
+              },
+              "stepOffset": {
+                "$ref": "#/$defs/__schema22"
+              }
+            },
+            "required": [
+              "bodyHeightMm",
+              "envelopes",
+              "detailed",
+              "cutoutTools"
+            ],
+            "additionalProperties": false
+          },
+          "provenance": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "enum": [
+                  "parametric",
+                  "editor",
+                  "kicad_mod"
+                ]
+              },
+              "originPath": {
+                "$ref": "#/$defs/__schema3"
+              },
+              "license": {
+                "$ref": "#/$defs/__schema3"
+              },
+              "importedAt": {
+                "$ref": "#/$defs/__schema3"
+              }
+            },
+            "required": [
+              "source"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "family",
+          "mount",
+          "verified",
+          "jlcpcbRotationOffsetDeg",
+          "courtyard",
+          "pads",
+          "graphics",
+          "model3d"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "__schema24": {
+      "type": "string",
+      "enum": [
+        "rect",
+        "roundrect",
+        "circle",
+        "oval",
+        "trapezoid",
+        "polygon"
+      ]
+    },
+    "__schema25": {
+      "type": "number",
+      "maximum": 0.5,
+      "$ref": "#/$defs/__schema18"
+    },
+    "__schema26": {
+      "$ref": "#/$defs/__schema7"
+    },
+    "__schema27": {
+      "$ref": "#/$defs/__schema28"
+    },
+    "__schema28": {
+      "minItems": 3,
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/__schema5"
+      }
+    },
+    "__schema29": {
+      "type": "string",
+      "enum": [
+        "smd",
+        "tht",
+        "npth"
+      ]
+    },
+    "__schema30": {
+      "$ref": "#/$defs/__schema9"
+    },
+    "__schema31": {
+      "$ref": "#/$defs/__schema9"
+    },
+    "__schema32": {
+      "$ref": "#/$defs/__schema7"
+    },
+    "__schema33": {
+      "$ref": "#/$defs/__schema7"
+    },
+    "__schema34": {
+      "type": "object",
+      "properties": {
+        "rows": {
+          "$ref": "#/$defs/__schema16"
+        },
+        "cols": {
+          "$ref": "#/$defs/__schema16"
+        },
+        "gapMm": {
+          "$ref": "#/$defs/__schema18"
+        }
+      },
+      "required": [
+        "rows",
+        "cols",
+        "gapMm"
+      ],
+      "additionalProperties": false
+    },
+    "__schema35": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/__schema36"
+      }
+    },
+    "__schema36": {
+      "type": "string",
+      "enum": [
+        "F.Cu",
+        "In1.Cu",
+        "In2.Cu",
+        "B.Cu",
+        "F.Mask",
+        "B.Mask",
+        "F.Paste",
+        "B.Paste",
+        "F.SilkS",
+        "B.SilkS",
+        "F.CrtYd",
+        "B.CrtYd",
+        "Edge.Cuts"
+      ]
+    },
+    "__schema37": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "box"
+            },
+            "x": {
+              "$ref": "#/$defs/__schema6"
+            },
+            "y": {
+              "$ref": "#/$defs/__schema6"
+            },
+            "z": {
+              "$ref": "#/$defs/__schema6"
+            },
+            "name": {
+              "$ref": "#/$defs/__schema38"
+            },
+            "dx": {
+              "$ref": "#/$defs/__schema9"
+            },
+            "dy": {
+              "$ref": "#/$defs/__schema9"
+            },
+            "dz": {
+              "$ref": "#/$defs/__schema9"
+            },
+            "rotDeg": {
+              "$ref": "#/$defs/__schema7"
+            },
+            "color": {
+              "$ref": "#/$defs/__schema3"
+            }
+          },
+          "required": [
+            "kind",
+            "x",
+            "y",
+            "z",
+            "dx",
+            "dy",
+            "dz",
+            "color"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "cylinder"
+            },
+            "x": {
+              "$ref": "#/$defs/__schema6"
+            },
+            "y": {
+              "$ref": "#/$defs/__schema6"
+            },
+            "z": {
+              "$ref": "#/$defs/__schema6"
+            },
+            "name": {
+              "$ref": "#/$defs/__schema39"
+            },
+            "radiusMm": {
+              "$ref": "#/$defs/__schema9"
+            },
+            "heightMm": {
+              "$ref": "#/$defs/__schema9"
+            },
+            "axis": {
+              "$ref": "#/$defs/__schema40"
+            },
+            "color": {
+              "$ref": "#/$defs/__schema3"
+            }
+          },
+          "required": [
+            "kind",
+            "x",
+            "y",
+            "z",
+            "radiusMm",
+            "heightMm",
+            "color"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "cutout-box"
+            },
+            "x": {
+              "$ref": "#/$defs/__schema6"
+            },
+            "y": {
+              "$ref": "#/$defs/__schema6"
+            },
+            "z": {
+              "$ref": "#/$defs/__schema6"
+            },
+            "name": {
+              "$ref": "#/$defs/__schema38"
+            },
+            "dx": {
+              "$ref": "#/$defs/__schema9"
+            },
+            "dy": {
+              "$ref": "#/$defs/__schema9"
+            },
+            "dz": {
+              "$ref": "#/$defs/__schema9"
+            },
+            "clearanceMm": {
+              "$ref": "#/$defs/__schema18"
+            }
+          },
+          "required": [
+            "kind",
+            "x",
+            "y",
+            "z",
+            "dx",
+            "dy",
+            "dz",
+            "clearanceMm"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "cutout-cylinder"
+            },
+            "x": {
+              "$ref": "#/$defs/__schema6"
+            },
+            "y": {
+              "$ref": "#/$defs/__schema6"
+            },
+            "z": {
+              "$ref": "#/$defs/__schema6"
+            },
+            "name": {
+              "$ref": "#/$defs/__schema39"
+            },
+            "radiusMm": {
+              "$ref": "#/$defs/__schema9"
+            },
+            "heightMm": {
+              "$ref": "#/$defs/__schema9"
+            },
+            "axis": {
+              "$ref": "#/$defs/__schema40"
+            },
+            "clearanceMm": {
+              "$ref": "#/$defs/__schema18"
+            }
+          },
+          "required": [
+            "kind",
+            "x",
+            "y",
+            "z",
+            "radiusMm",
+            "heightMm",
+            "clearanceMm"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "__schema38": {
+      "$ref": "#/$defs/__schema3"
+    },
+    "__schema39": {
+      "$ref": "#/$defs/__schema3"
+    },
+    "__schema40": {
+      "type": "string",
+      "enum": [
+        "x",
+        "y",
+        "z"
+      ]
+    },
+    "__schema41": {
+      "type": "object",
+      "properties": {
+        "tracks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/__schema14"
+              },
+              "netId": {
+                "$ref": "#/$defs/__schema14"
+              },
+              "layer": {
+                "$ref": "#/$defs/__schema42"
+              },
+              "widthMm": {
+                "$ref": "#/$defs/__schema9"
+              },
+              "kind": {
+                "$ref": "#/$defs/__schema43"
+              },
+              "start": {
+                "$ref": "#/$defs/__schema5"
+              },
+              "end": {
+                "$ref": "#/$defs/__schema5"
+              },
+              "mid": {
+                "$ref": "#/$defs/__schema44"
+              },
+              "cp1": {
+                "$ref": "#/$defs/__schema45"
+              },
+              "cp2": {
+                "$ref": "#/$defs/__schema46"
+              },
+              "teardrop": {
+                "$ref": "#/$defs/__schema47"
+              }
+            },
+            "required": [
+              "id",
+              "netId",
+              "layer",
+              "widthMm",
+              "kind",
+              "start",
+              "end"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "vias": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/__schema14"
+              },
+              "netId": {
+                "$ref": "#/$defs/__schema14"
+              },
+              "x": {
+                "$ref": "#/$defs/__schema6"
+              },
+              "y": {
+                "$ref": "#/$defs/__schema6"
+              },
+              "diameterMm": {
+                "$ref": "#/$defs/__schema9"
+              },
+              "drillMm": {
+                "$ref": "#/$defs/__schema9"
+              },
+              "layers": {
+                "$ref": "#/$defs/__schema48"
+              },
+              "teardrop": {
+                "$ref": "#/$defs/__schema49"
+              }
+            },
+            "required": [
+              "id",
+              "netId",
+              "x",
+              "y",
+              "diameterMm",
+              "drillMm",
+              "layers"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "zones": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/__schema14"
+              },
+              "netId": {
+                "$ref": "#/$defs/__schema14"
+              },
+              "layer": {
+                "$ref": "#/$defs/__schema42"
+              },
+              "priority": {
+                "$ref": "#/$defs/__schema7"
+              },
+              "clearanceMm": {
+                "$ref": "#/$defs/__schema18"
+              },
+              "thermalStyle": {
+                "type": "string",
+                "enum": [
+                  "relief",
+                  "solid",
+                  "none"
+                ]
+              },
+              "thermalGapMm": {
+                "$ref": "#/$defs/__schema18"
+              },
+              "thermalSpokeMm": {
+                "$ref": "#/$defs/__schema18"
+              },
+              "fillStyle": {
+                "type": "string",
+                "enum": [
+                  "solid",
+                  "hatched"
+                ]
+              },
+              "hatchPitchMm": {
+                "$ref": "#/$defs/__schema9"
+              },
+              "hatchWidthMm": {
+                "$ref": "#/$defs/__schema9"
+              },
+              "removeIslands": {
+                "$ref": "#/$defs/__schema15"
+              },
+              "outline": {
+                "$ref": "#/$defs/__schema28"
+              },
+              "filledPolygons": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/__schema28"
+                }
+              }
+            },
+            "required": [
+              "id",
+              "netId",
+              "layer",
+              "priority",
+              "clearanceMm",
+              "thermalStyle",
+              "thermalGapMm",
+              "thermalSpokeMm",
+              "fillStyle",
+              "removeIslands",
+              "outline"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "tracks",
+        "vias",
+        "zones"
+      ],
+      "additionalProperties": false
+    },
+    "__schema42": {
+      "type": "string",
+      "enum": [
+        "F.Cu",
+        "In1.Cu",
+        "In2.Cu",
+        "B.Cu"
+      ]
+    },
+    "__schema43": {
+      "type": "string",
+      "enum": [
+        "line",
+        "arc",
+        "bezier"
+      ]
+    },
+    "__schema44": {
+      "$ref": "#/$defs/__schema5"
+    },
+    "__schema45": {
+      "$ref": "#/$defs/__schema5"
+    },
+    "__schema46": {
+      "$ref": "#/$defs/__schema5"
+    },
+    "__schema47": {
+      "$ref": "#/$defs/__schema15"
+    },
+    "__schema48": {
+      "type": "array",
+      "prefixItems": [
+        {
+          "$ref": "#/$defs/__schema42"
+        },
+        {
+          "$ref": "#/$defs/__schema42"
+        }
+      ],
+      "items": false,
+      "minItems": 2,
+      "maxItems": 2
+    },
+    "__schema49": {
+      "$ref": "#/$defs/__schema15"
+    },
+    "__schema50": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/__schema14"
+          },
+          "name": {
+            "$ref": "#/$defs/__schema3"
+          },
+          "finishRecipe": {
+            "type": "string",
+            "enum": [
+              "enig-gold",
+              "raised-mask",
+              "matte-substrate",
+              "silkscreen",
+              "light-window",
+              "cutout"
+            ]
+          },
+          "side": {
+            "$ref": "#/$defs/__schema20"
+          },
+          "geometry": {
+            "oneOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "polygon"
+                  },
+                  "points": {
+                    "$ref": "#/$defs/__schema28"
+                  },
+                  "holes": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/__schema28"
+                    }
+                  }
+                },
+                "required": [
+                  "kind",
+                  "points"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "polyline"
+                  },
+                  "points": {
+                    "minItems": 2,
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/__schema5"
+                    }
+                  },
+                  "widthMm": {
+                    "$ref": "#/$defs/__schema9"
+                  },
+                  "closed": {
+                    "$ref": "#/$defs/__schema15"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "points",
+                  "widthMm"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "text"
+                  },
+                  "text": {
+                    "$ref": "#/$defs/__schema3"
+                  },
+                  "x": {
+                    "$ref": "#/$defs/__schema6"
+                  },
+                  "y": {
+                    "$ref": "#/$defs/__schema6"
+                  },
+                  "fontSizeMm": {
+                    "$ref": "#/$defs/__schema9"
+                  },
+                  "rotDeg": {
+                    "$ref": "#/$defs/__schema7"
+                  },
+                  "pill": {
+                    "$ref": "#/$defs/__schema15"
+                  },
+                  "knockout": {
+                    "$ref": "#/$defs/__schema15"
+                  },
+                  "fontFamily": {
+                    "$ref": "#/$defs/__schema3"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "text",
+                  "x",
+                  "y",
+                  "fontSizeMm",
+                  "rotDeg"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "$ref": "#/$defs/__schema51"
+                  },
+                  "cx": {
+                    "$ref": "#/$defs/__schema6"
+                  },
+                  "cy": {
+                    "$ref": "#/$defs/__schema6"
+                  },
+                  "innerRadiusMm": {
+                    "$ref": "#/$defs/__schema18"
+                  },
+                  "outerRadiusMm": {
+                    "$ref": "#/$defs/__schema9"
+                  },
+                  "count": {
+                    "$ref": "#/$defs/__schema16"
+                  },
+                  "majorEvery": {
+                    "$ref": "#/$defs/__schema16"
+                  },
+                  "strokeWidthMm": {
+                    "$ref": "#/$defs/__schema9"
+                  },
+                  "startAngleDeg": {
+                    "$ref": "#/$defs/__schema7"
+                  },
+                  "endAngleDeg": {
+                    "$ref": "#/$defs/__schema7"
+                  },
+                  "majorLengthMm": {
+                    "$ref": "#/$defs/__schema9"
+                  },
+                  "labels": {
+                    "$ref": "#/$defs/__schema52"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "cx",
+                  "cy",
+                  "innerRadiusMm",
+                  "outerRadiusMm",
+                  "count",
+                  "majorEvery",
+                  "strokeWidthMm",
+                  "startAngleDeg",
+                  "endAngleDeg",
+                  "majorLengthMm"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "linear-ruler"
+                  },
+                  "x": {
+                    "$ref": "#/$defs/__schema6"
+                  },
+                  "y": {
+                    "$ref": "#/$defs/__schema6"
+                  },
+                  "lengthMm": {
+                    "$ref": "#/$defs/__schema9"
+                  },
+                  "rotDeg": {
+                    "$ref": "#/$defs/__schema7"
+                  },
+                  "count": {
+                    "$ref": "#/$defs/__schema16"
+                  },
+                  "majorEvery": {
+                    "$ref": "#/$defs/__schema16"
+                  },
+                  "strokeWidthMm": {
+                    "$ref": "#/$defs/__schema9"
+                  },
+                  "tickHeightMm": {
+                    "$ref": "#/$defs/__schema9"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "x",
+                  "y",
+                  "lengthMm",
+                  "rotDeg",
+                  "count",
+                  "majorEvery",
+                  "strokeWidthMm",
+                  "tickHeightMm"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "const": "halftone"
+                  },
+                  "x": {
+                    "$ref": "#/$defs/__schema6"
+                  },
+                  "y": {
+                    "$ref": "#/$defs/__schema6"
+                  },
+                  "widthMm": {
+                    "$ref": "#/$defs/__schema9"
+                  },
+                  "heightMm": {
+                    "$ref": "#/$defs/__schema9"
+                  },
+                  "dots": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "x": {
+                          "$ref": "#/$defs/__schema6"
+                        },
+                        "y": {
+                          "$ref": "#/$defs/__schema6"
+                        },
+                        "r": {
+                          "$ref": "#/$defs/__schema9"
+                        }
+                      },
+                      "required": [
+                        "x",
+                        "y",
+                        "r"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "kind",
+                  "x",
+                  "y",
+                  "widthMm",
+                  "heightMm",
+                  "dots"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "anchorComponentId": {
+            "$ref": "#/$defs/__schema14"
+          },
+          "anchorOffset": {
+            "$ref": "#/$defs/__schema5"
+          },
+          "netId": {
+            "$ref": "#/$defs/__schema14"
+          },
+          "isolatedCopper": {
+            "$ref": "#/$defs/__schema15"
+          },
+          "locked": {
+            "$ref": "#/$defs/__schema15"
+          }
+        },
+        "required": [
+          "id",
+          "finishRecipe",
+          "side",
+          "geometry"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "__schema51": {
+      "type": "string",
+      "const": "radial-ticks"
+    },
+    "__schema52": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/__schema3"
+      }
+    },
+    "__schema53": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/$defs/__schema14"
+          },
+          "layer": {
+            "type": "string",
+            "enum": [
+              "F.Cu",
+              "In1.Cu",
+              "In2.Cu",
+              "B.Cu",
+              "F.Mask",
+              "B.Mask",
+              "F.Paste",
+              "B.Paste",
+              "F.SilkS",
+              "B.SilkS",
+              "F.CrtYd",
+              "B.CrtYd",
+              "Edge.Cuts",
+              "all-copper",
+              "3d-envelope"
+            ]
+          },
+          "shape": {
+            "$ref": "#/$defs/__schema28"
+          },
+          "maxHeightMm": {
+            "$ref": "#/$defs/__schema18"
+          },
+          "reason": {
+            "$ref": "#/$defs/__schema3"
+          }
+        },
+        "required": [
+          "id",
+          "layer",
+          "shape"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "__schema54": {
+      "type": "object",
+      "properties": {
+        "profileId": {
+          "$ref": "#/$defs/__schema4"
+        },
+        "qualified": {
+          "type": "string",
+          "enum": [
+            "experimental",
+            "stable"
+          ]
+        },
+        "effectiveDate": {
+          "$ref": "#/$defs/__schema3"
+        },
+        "minTrackWidthMm": {
+          "$ref": "#/$defs/__schema9"
+        },
+        "minClearanceMm": {
+          "$ref": "#/$defs/__schema18"
+        },
+        "minViaDiameterMm": {
+          "$ref": "#/$defs/__schema9"
+        },
+        "minViaDrillMm": {
+          "$ref": "#/$defs/__schema9"
+        },
+        "minAnnularRingMm": {
+          "$ref": "#/$defs/__schema18"
+        },
+        "minHoleDiameterMm": {
+          "$ref": "#/$defs/__schema9"
+        },
+        "minHoleToHoleMm": {
+          "$ref": "#/$defs/__schema18"
+        },
+        "minCopperToEdgeMm": {
+          "$ref": "#/$defs/__schema18"
+        },
+        "minMaskSliverMm": {
+          "$ref": "#/$defs/__schema18"
+        },
+        "minSilkWidthMm": {
+          "$ref": "#/$defs/__schema9"
+        },
+        "minSilkToPadMm": {
+          "$ref": "#/$defs/__schema18"
+        },
+        "autoClipSilk": {
+          "$ref": "#/$defs/__schema15"
+        }
+      },
+      "required": [
+        "profileId",
+        "qualified",
+        "effectiveDate",
+        "minTrackWidthMm",
+        "minClearanceMm",
+        "minViaDiameterMm",
+        "minViaDrillMm",
+        "minAnnularRingMm",
+        "minHoleDiameterMm",
+        "minHoleToHoleMm",
+        "minCopperToEdgeMm",
+        "minMaskSliverMm",
+        "minSilkWidthMm",
+        "minSilkToPadMm",
+        "autoClipSilk"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

@@ -1,0 +1,270 @@
+import { type Camera, MathUtils, OrthographicCamera, PerspectiveCamera, Vector3 } from "three";
+
+import { contourBBox } from "../../shared/model/geometry.ts";
+import { localToBoard } from "../../shared/model/units.ts";
+import type { BBox2D, BoardDocument, Point2D } from "../../types.ts";
+import { boxCorners } from "../canvas2d/spatial.ts";
+import type { CameraPreset } from "./types.ts";
+
+interface CameraFrame {
+  widthPx: number;
+  heightPx: number;
+  insetRight?: number;
+  insetBottom?: number;
+}
+export interface StudioCameraState extends CameraFrame {
+  targetX: number;
+  targetY: number;
+  targetZ: number;
+  yawDeg: number;
+  pitchDeg: number;
+  distance: number;
+  orthoZoom: number;
+}
+interface Point3D extends Point2D {
+  z: number;
+}
+export const PRESET_CAMERAS = {
+  top: { pitchDeg: 0, yawDeg: 0 },
+  bottom: { pitchDeg: 180, yawDeg: 0 },
+  iso: { pitchDeg: 46, yawDeg: -32 },
+  front: { pitchDeg: 78, yawDeg: 0 },
+};
+
+function fittedSpan(pixels: number, inset: number) {
+  return MathUtils.clamp(pixels - 2 * inset, pixels * 0.6, pixels * 0.79);
+}
+function assemblySpan(doc: BoardDocument, box: BBox2D) {
+  const x = box.minX + box.maxX;
+  const y = box.minY + box.maxY;
+  let width = box.maxX - box.minX;
+  let height = box.maxY - box.minY;
+  for (const part of doc.components) {
+    const courtyard = doc.footprints[part.footprintId]?.courtyard;
+    for (const point of courtyard ? boxCorners(courtyard) : []) {
+      const p = localToBoard(point, part);
+      width = Math.max(width, Math.abs(2 * p.x - x));
+      height = Math.max(height, Math.abs(2 * p.y - y));
+    }
+  }
+  return { width, height };
+}
+function fittedZoom(doc: BoardDocument, box: BBox2D, widthPx: number, heightPx: number) {
+  const { width, height } = assemblySpan(doc, box);
+  return Math.min(
+    fittedSpan(widthPx, 156) / (box.maxX - box.minX),
+    fittedSpan(heightPx, 112) / (box.maxY - box.minY),
+    fittedSpan(widthPx, 118) / width,
+    fittedSpan(heightPx, 85) / height,
+  );
+}
+function isoZoom(box: BBox2D, width: number, height: number) {
+  const { minX, maxX, minY, maxY } = box;
+  const { yawDeg } = PRESET_CAMERAS.iso;
+  const w = maxX - minX;
+  const h = maxY - minY;
+  const yaw = Math.abs(MathUtils.degToRad(yawDeg));
+  const spanX = w * Math.cos(yaw) + h * Math.sin(yaw);
+  const spanY = h * Math.cos(yaw) + w * Math.sin(yaw);
+  return 0.7 * Math.min(width / spanX, height / spanY);
+}
+function frame(widthPx: number, heightPx: number, open?: boolean): CameraFrame {
+  const insetBottom = open === false ? Math.min(104, heightPx * 0.2) : 0;
+  const insetRight = open ? Math.min(352, widthPx * 0.52) : 0;
+  return { widthPx, heightPx, insetRight, insetBottom };
+}
+function frameZoom(doc: BoardDocument, box: BBox2D, view: CameraFrame, iso: boolean) {
+  const width = view.widthPx - (view.insetRight ?? 0);
+  const height = view.heightPx - (view.insetBottom ?? 0);
+  return iso ? isoZoom(box, width, height) : fittedZoom(doc, box, width, height);
+}
+export function resizeStudioCamera(
+  doc: BoardDocument,
+  camera: StudioCameraState,
+  widthPx: number,
+  heightPx: number,
+  panOpen?: boolean,
+): StudioCameraState {
+  const box = contourBBox(doc.board.outline);
+  const next = frame(widthPx, heightPx, panOpen);
+  const iso = !flatView(camera);
+  const relativeZoom = camera.orthoZoom / frameZoom(doc, box, camera, iso);
+  return { ...camera, ...next, orthoZoom: relativeZoom * frameZoom(doc, box, next, iso) };
+}
+export function fitStudioCamera(
+  doc: BoardDocument,
+  widthPx: number,
+  heightPx: number,
+  preset: CameraPreset = "top",
+  panOpen?: boolean,
+): StudioCameraState {
+  const box = contourBBox(doc.board.outline);
+  const { minX, maxX, minY, maxY } = box;
+  const { pitchDeg, yawDeg } = PRESET_CAMERAS[preset];
+  const view = frame(widthPx, heightPx, panOpen);
+  const orthoZoom = frameZoom(doc, box, view, preset === "iso");
+  return {
+    ...view,
+    targetX: (minX + maxX) / 2,
+    targetY: (minY + maxY) / 2,
+    targetZ: doc.stackup.thicknessMm / 2,
+    pitchDeg,
+    yawDeg,
+    orthoZoom,
+    distance: (Math.max(widthPx, heightPx) * 1.25) / orthoZoom,
+  };
+}
+
+export function flatView({ pitchDeg }: StudioCameraState) {
+  return pitchDeg < 1.5 || pitchDeg > 178.5;
+}
+function cameraDistance(s: StudioCameraState) {
+  if (flatView(s)) {
+    return Math.max(100, s.distance);
+  }
+  const tilt = Math.min(s.pitchDeg, 180 - s.pitchDeg);
+  return s.distance / MathUtils.clamp((tilt - 1.5) / 32, 0.01, 1);
+}
+const SCRATCH_ORTHO = new OrthographicCamera();
+const SCRATCH_PERSP = new PerspectiveCamera();
+const SCRATCH_TARGET = new Vector3();
+const SCRATCH_V1 = new Vector3();
+const SCRATCH_V2 = new Vector3();
+
+function lens(cam: Camera, s: StudioCameraState, d: number) {
+  const x = s.widthPx / (2 * s.orthoZoom);
+  const y = s.heightPx / (2 * s.orthoZoom);
+  const far = 2 * d + 2000;
+  if (flatView(s)) {
+    const ortho = cam instanceof OrthographicCamera ? cam : SCRATCH_ORTHO;
+    Object.assign(ortho, { left: -x, right: x, top: y, bottom: -y, near: 0.01, far, zoom: 1 });
+    return ortho;
+  }
+  const orbit = cam instanceof PerspectiveCamera ? cam : SCRATCH_PERSP;
+  Object.assign(orbit, {
+    fov: MathUtils.radToDeg(2 * Math.atan(y / d)),
+    aspect: x / y,
+    near: Math.max(0.01, d / 1000),
+    far,
+    zoom: 1,
+  });
+  return orbit;
+}
+export function syncThreeCamera(cam: Camera, s: StudioCameraState) {
+  const d = cameraDistance(s);
+  const projection = lens(cam, s, d);
+  const { widthPx: w, heightPx: h, insetRight = 0, insetBottom = 0 } = s;
+  projection.setViewOffset(w, h, insetRight / 2, insetBottom / 2, w, h);
+  cam.projectionMatrix.copy(projection.projectionMatrix);
+  cam.projectionMatrixInverse.copy(projection.projectionMatrixInverse);
+  cam.rotation.set(MathUtils.degToRad(s.pitchDeg), 0, MathUtils.degToRad(s.yawDeg), "ZYX");
+  cam.up.set(0, 1, 0).applyQuaternion(cam.quaternion);
+  cam.position
+    .set(0, 0, d)
+    .applyQuaternion(cam.quaternion)
+    .add(SCRATCH_TARGET.set(s.targetX, s.targetY, s.targetZ));
+  cam.updateMatrixWorld(true);
+  return cam;
+}
+function scratchCamera(s: StudioCameraState) {
+  return syncThreeCamera(flatView(s) ? SCRATCH_ORTHO : SCRATCH_PERSP, s);
+}
+export function studioCamera(s: StudioCameraState) {
+  return syncThreeCamera(flatView(s) ? new OrthographicCamera() : new PerspectiveCamera(), s);
+}
+
+export function boardToScreenPoint(
+  s: StudioCameraState,
+  p: Point3D,
+  cam = scratchCamera(s),
+): Point2D {
+  const v = SCRATCH_V1.set(p.x, p.y, p.z).project(cam);
+  return { x: ((1 + v.x) * s.widthPx) / 2, y: ((1 - v.y) * s.heightPx) / 2 };
+}
+export function screenToBoardPlane(
+  s: StudioCameraState,
+  screenX: number,
+  screenY: number,
+  planeZ: number,
+): Point2D | null {
+  const camera = scratchCamera(s);
+  const x = (2 * screenX) / s.widthPx - 1;
+  const y = 1 - (2 * screenY) / s.heightPx;
+  const near = SCRATCH_V1.set(x, y, -1).unproject(camera);
+  const dir = SCRATCH_V2.set(x, y, 0).unproject(camera).sub(near).normalize();
+  if (Math.abs(dir.z) < 1e-8) {
+    return null;
+  }
+  const t = (planeZ - near.z) / dir.z;
+  return t < 0 ? null : { x: near.x + t * dir.x, y: near.y + t * dir.y };
+}
+export function orbitCamera(s: StudioCameraState, dx: number, dy: number): StudioCameraState {
+  return {
+    ...s,
+    yawDeg: (s.yawDeg - dx * 0.4) % 360,
+    pitchDeg: MathUtils.clamp(s.pitchDeg + dy * 0.4, 0, 180),
+  };
+}
+export function panCamera(s: StudioCameraState, dx: number, dy: number): StudioCameraState {
+  const { quaternion } = scratchCamera(s);
+  const offset = SCRATCH_V1.set(-dx, dy, 0).applyQuaternion(quaternion).divideScalar(s.orthoZoom);
+  return {
+    ...s,
+    targetX: s.targetX + offset.x,
+    targetY: s.targetY + offset.y,
+    targetZ: s.targetZ + offset.z,
+  };
+}
+export function zoomCameraAtPointer(
+  s: StudioCameraState,
+  x: number,
+  y: number,
+  factor: number,
+  z = s.targetZ,
+): StudioCameraState {
+  const before = screenToBoardPlane(s, x, y, z);
+  const orthoZoom = MathUtils.clamp(s.orthoZoom * factor, 0.02, 2000);
+  const next = { ...s, orthoZoom, distance: Math.max(40, (s.distance * s.orthoZoom) / orthoZoom) };
+  const after = screenToBoardPlane(next, x, y, z);
+  if (!before || !after) {
+    return next;
+  }
+  return {
+    ...next,
+    targetX: s.targetX + before.x - after.x,
+    targetY: s.targetY + before.y - after.y,
+  };
+}
+export function lerpCameraState(
+  a: StudioCameraState,
+  b: StudioCameraState,
+  t: number,
+): StudioCameraState {
+  if (t <= 0) {
+    return a;
+  }
+  if (t >= 1) {
+    return b;
+  }
+  const delta = MathUtils.euclideanModulo(b.yawDeg - a.yawDeg + 180, 360) - 180;
+  return {
+    ...b,
+    yawDeg: a.yawDeg + delta * t,
+    pitchDeg: MathUtils.lerp(a.pitchDeg, b.pitchDeg, t),
+    distance: MathUtils.lerp(a.distance, b.distance, t),
+    orthoZoom: MathUtils.lerp(a.orthoZoom, b.orthoZoom, t),
+    targetX: MathUtils.lerp(a.targetX, b.targetX, t),
+    targetY: MathUtils.lerp(a.targetY, b.targetY, t),
+    targetZ: MathUtils.lerp(a.targetZ, b.targetZ, t),
+  };
+}
+
+export function cubeOrbit(camera: StudioCameraState, dx: number, dy: number, dragging = false) {
+  return dragging || Math.hypot(dx, dy) >= 4 ? orbitCamera(camera, dx, dy) : undefined;
+}
+
+export function matchesPreset(camera: StudioCameraState, preset: CameraPreset) {
+  const { pitchDeg, yawDeg } = PRESET_CAMERAS[preset];
+  const yaw = MathUtils.euclideanModulo(camera.yawDeg - yawDeg + 180, 360) - 180;
+  return Math.abs(yaw) < 0.1 && Math.abs(camera.pitchDeg - pitchDeg) < 0.1;
+}

@@ -1,0 +1,148 @@
+import type {
+  BoardDocument,
+  ComponentInstance,
+  EmbeddedFootprint,
+  FabTarget,
+} from "../../types.ts";
+
+const jlcRefsPerRow = 200;
+
+function quote(value: string | number) {
+  const text = String(value);
+  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+}
+
+function row(...fields: (string | number)[]) {
+  return fields.map(quote).join(",");
+}
+
+function csv(header: string, lines: string[]) {
+  return [header, ...lines, ""].join("\r\n");
+}
+
+function centroids(c: ComponentInstance, fp: EmbeddedFootprint, jlc: boolean) {
+  const offset = c.jlcpcbRotationOverrideDeg ?? fp.jlcpcbRotationOffsetDeg;
+  const angle = c.rotDeg + (jlc ? offset : 0);
+  const rotation = Number((((angle % 360) + 360) % 360).toFixed(6)) % 360;
+  return row(
+    c.ref,
+    `${c.x.toFixed(3)}mm`,
+    `${c.y.toFixed(3)}mm`,
+    c.side === "top" ? "Top" : "Bottom",
+    rotation,
+  );
+}
+
+interface Group {
+  part: ComponentInstance;
+  fp: EmbeddedFootprint;
+  refs: string[];
+}
+
+function jlcRows({ part, fp, refs }: Group) {
+  const rows = [];
+  for (let i = 0; i < refs.length; i += jlcRefsPerRow) {
+    const designators = refs.slice(i, i + jlcRefsPerRow).join(",");
+    rows.push(row(part.value, designators, fp.name, part.sourcing?.lcsc ?? ""));
+  }
+  return rows;
+}
+
+function pcbwayRow({ part: c, fp, refs }: Group, i: number) {
+  const ref = refs.join(",");
+  const src = c.sourcing ?? {};
+  return row(
+    i + 1,
+    refs.length,
+    ref,
+    src.manufacturer ?? "",
+    src.mpn ?? "",
+    fp.name,
+    c.mount === "hybrid" ? "Hybrid" : c.mount.toUpperCase(),
+    c.value,
+    src.description ?? "",
+    src.lcsc ?? "",
+  );
+}
+
+function groupParts(doc: BoardDocument) {
+  const seen = new Set<string>();
+  const groups = new Map<string, Group>();
+  for (const c of doc.components) {
+    const ref = c.ref.toUpperCase();
+    if (seen.has(ref)) {
+      throw new Error(`Reference collision: ${c.ref}`);
+    }
+    seen.add(ref);
+    if (!c.dnp && c.mount !== "mechanical") {
+      addGroup(groups, c, doc.footprints[c.footprintId]);
+    }
+  }
+  return [...groups.values()];
+}
+
+function addGroup(groups: Map<string, Group>, c: ComponentInstance, fp?: EmbeddedFootprint) {
+  if (!fp) {
+    throw new Error(`Missing footprint for ${c.ref}`);
+  }
+  if (/[,\r\n]/.test(c.ref) || !c.ref.trim()) {
+    throw new Error(`Invalid assembly reference: ${c.ref}`);
+  }
+  const s = c.sourcing ?? {};
+  const key = JSON.stringify([
+    c.value,
+    c.footprintId,
+    c.mount,
+    s.lcsc,
+    s.manufacturer,
+    s.mpn,
+    s.description,
+  ]);
+  const group = groups.get(key) ?? { part: c, fp, refs: [] };
+  group.refs.push(c.ref);
+  groups.set(key, group);
+}
+
+export function emitBomCpl(doc: BoardDocument, target: FabTarget) {
+  const jlc = target === "jlcpcb";
+  const groups = groupParts(doc);
+  const bom = jlc ? groups.flatMap(jlcRows) : groups.map(pcbwayRow);
+  const cpl: string[] = [];
+  const notes: string[] = [];
+  for (const c of doc.components.filter((part) => !part.dnp)) {
+    const fp = doc.footprints[c.footprintId];
+    if (fp && c.mount !== "mechanical") {
+      const line = centroids(c, fp, jlc);
+      const list = jlc || c.mount === "smd" ? cpl : notes;
+      list.push(line);
+    }
+  }
+  return assemblyFiles(
+    jlc,
+    bom,
+    cpl,
+    notes,
+    doc.components.filter((c) => c.dnp).map((c) => c.ref),
+  );
+}
+
+function assemblyFiles(
+  jlc: boolean,
+  bom: string[],
+  cpl: string[],
+  notes: string[],
+  excludedDnp: string[],
+) {
+  const header = jlc
+    ? "Comment,Designator,Footprint,LCSC Part #"
+    : "Item #,Qty,Designator,Manufacturer,Mfg Part #,Package,Type,Value,Description,LCSC Part #";
+  const positions = "Designator,Mid X,Mid Y,Layer,Rotation";
+  return {
+    bom: csv(header, bom),
+    cpl: csv(positions, cpl),
+    notes: csv(positions, notes),
+    bomRows: bom.length,
+    cplRows: cpl.length,
+    excludedDnp,
+  };
+}

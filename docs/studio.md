@@ -1,0 +1,62 @@
+# PanCB studio
+
+For a first board, choose **Guides** (the book icon) and start [Hold to blink](blinker.md). The guide takes you from an empty project to a local Gerber ZIP. You can save the project, undo a step or pause to inspect the board.
+
+## Finding tools
+
+Hover over a tool or focus it with **Tab** to see a tip. Move away or press **Esc** to dismiss the tip while keeping your selection and panel open. **Settings → General** controls tool labels, shortcut hints and tips independently. **Settings → Keybindings** lists commands and gestures by context. [Settings](settings.md) covers preferences and custom key assignments.
+
+In a narrow window, opening Pan collapses the side panel. Opening a side panel closes Pan to keep the view controls accessible. Your Pan draft stays available when you reopen it.
+
+Dragging across the canvas or choosing Select All on the board leaves the workspace unhighlighted. Text fields, conversation text and export receipts support selection. The [desktop memory review](memory.md) covers editing, view changes and exports.
+
+| Control | How to use it |
+| --- | --- |
+| Templates | Open an example board or start a blank design. Use **File → Open** for an existing project. |
+| Save | Enter the project folder name on first save on macOS. Later saves use that folder. In a browser, download a JSON copy. An asterisk marks unsaved edits, even when the name is hidden. See [Saving](saving.md). |
+| Undo and Redo | Step through board edits. While reviewing a Pan proposal, accept or discard it first. |
+| Board and Schematic | Switch between the physical layout and logical circuit. Select a symbol, pad or net to follow it between views. |
+| Items | Filter the board by kind, reference or value. Select an item to locate it, or use its lock control to protect it during layout. |
+| Parts | Search for a footprint. Check pin count, pitch, size and pin 1 against the part drawing before placement. |
+| Finish | Pick the board colours and metal finish. Apply an artwork recipe to a dial, label or imported SVG. |
+| Gerber | Preview outer layers, drill locations and available assembly placements for the current export target. |
+| Find | Click **Find** or press **⌘K** on Board to open the command palette. Search for tools, templates and fab profiles, move with the arrow keys and press **Enter**. |
+| DRC and Export | Choose the current board’s fabrication profile, check issues and write fabrication or mechanical files. |
+| Pan AI | Ask about the board or review a proposed design. Choose a provider before sending. See [Pan and schematic review](pan.md). |
+| Sun or moon | Switch the studio between light and dark. This leaves the manufactured finish unchanged. |
+
+## Shape and place
+
+Drag a board edge or corner to change the outline. Click a dimension, type a value in the displayed units and press **Enter**. **Esc** leaves the field. The bottom strip shows the active side, grid spacing, snap, cursor coordinates and units. One mil is 0.0254 mm.
+
+Choose a footprint in **Parts**. Move the preview, press **R** to rotate or **F** to flip sides, then click to place. Right-click or press **Esc** to cancel. To move a placed part, select it and drag its handles. Use **Specs** for precise position, rotation, sourcing identifiers and JLCPCB angle correction. Duplicating a part gives it a new reference. **DNP** leaves the footprint on the board and excludes it from assembly lists. Check its paste openings separately.
+
+With nothing selected, the floating bar adds parts, mounting holes, slots and dial artwork. Select the new object to change its dimensions, side, finish or plating where applicable. A plated hole has a metal barrel. NPTH means non-plated through hole. Select a component before adding a dial to attach the artwork to it.
+
+## Artwork and fabrication layers
+
+A finish preset changes the board’s appearance. The artwork recipe determines which fabrication layers form a motif or imported graphic. Check the actual supplier order settings for the intended metal finish, mask and silkscreen.
+
+| Recipe | Fabrication effect |
+| --- | --- |
+| ENIG Gold | Copper with an opening in the mask. Choose ENIG on the order for the gold finish. |
+| Raised Mask | Copper covered by solder mask. |
+| Matte | Copper clearance on the selected side. |
+| Silk | Printed silkscreen. Check clearance from pads. |
+| Light Window | Copper clearance and mask openings on both outer faces. Inspect any inner layers separately. |
+| Cutout | An internal routed profile. Check clearance and minimum router size. |
+
+## Connect and inspect
+
+1. Select a pad. Choose **Net** or enter a new net name and press **Enter**. Assign the other pads that should connect to the same net.
+2. Turn on **NETS** to see unrouted connections. Drag from one pad to another on the same net to draw copper. During a valid segment, **E** adds a via and changes layer. Release over the destination to finish or press **Esc** to cancel.
+3. Use **Items** to inspect nets and copper layers. **Fill Copper Pour** recalculates existing zones. Refill after edits. For external routing, export a Specctra DSN and import the corresponding SES routing session.
+4. Switch to **Schematic** to search by reference or net. Click a symbol or pin, drag to pan, scroll to zoom, or use **Fit**. The routing readout tracks the copper still missing on Board.
+
+Drag the view cube to orbit, or choose top, bottom, front or isometric view. Use **Shift** and drag to pan, the wheel or pinch to zoom, and **0** to fit the top view. **PARTS** hides or shows 3D component bodies to inspect the bare board, **PHOTO** previews the finish, **LED** toggles the backlight preview and **CUTOUTS** shows enclosure tooling. A preview does not simulate electrical behavior.
+
+## Check and export
+
+Select the matching fab profile, run **DRC** and click a violation to find it. Resolve errors and unrouted connections. **JLCPCB ZIP** and **PCBWay ZIP** write local packages. **All export options** includes a generic target, optional KiCad and IPC-D-356 outputs, and STEP modes. Check the ZIP and placement data before ordering. The [fabrication checklist](fabrication.md) explains layers, drill files, BOMs, offsets and limitations.
+
+Use **Export STEP (Shapr3D)** for enclosure fit with cutout tools. The desktop STEP options also support board-only and detailed assembly models. Check the reported bounds and placeholders against real parts before machining.

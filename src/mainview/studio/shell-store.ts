@@ -1,0 +1,327 @@
+import { useSyncExternalStore } from "react";
+
+import type { FootprintParams } from "../../shared/footprints/index.ts";
+import type { StarterChoice } from "../../shared/model/index.ts";
+import { SETTINGS_KEY } from "../../shared/settings.ts";
+import type { BoardOp, BoardSide, EmbeddedFootprint, Point2D } from "../../types.ts";
+import { attempt, commands, loadStarterTemplate, studio, togglePan } from "../store.ts";
+import type { CameraPreset } from "../viewport/types.ts";
+import { addedIds, placePartOps } from "./actions.ts";
+import { openGuides } from "./guides-store.ts";
+import type { ContextAction, Dock, ShellState, PartCategory } from "./types.ts";
+import { activeDock, dockPanel } from "./view-model.ts";
+
+export const dockKeys: Record<string, Dock> = {
+  "meta+1": "items",
+  "meta+2": "parts",
+  "meta+3": "finish",
+  "meta+4": "fab",
+};
+
+let state: ShellState = {
+  dark: true,
+  settingsOpen: false,
+  placement: null,
+  activeSide: "top",
+  showAirwires: true,
+  cursor: null,
+  route: null,
+  hover: { kind: "none" },
+  camera: null,
+};
+const listeners = new Set<() => void>();
+
+export function updateShell(changes: Partial<ShellState>) {
+  state = { ...state, ...changes };
+  for (const listener of listeners) {
+    listener();
+  }
+}
+export function shellState() {
+  return state;
+}
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+export function useShell<T>(select: (s: ShellState) => T) {
+  return useSyncExternalStore(
+    subscribe,
+    () => select(state),
+    () => select(state),
+  );
+}
+
+export function currentDock() {
+  const { activePanel, collapsed } = studio.getState();
+  return activeDock(activePanel, collapsed);
+}
+export function closeDock() {
+  studio.update({ collapsed: true });
+}
+export function toggleDock(dock: Dock) {
+  if (currentDock() === dock) {
+    closeDock();
+  } else {
+    studio.showPanel(dockPanel(dock));
+  }
+}
+
+export function startPlacement(
+  footprint: EmbeddedFootprint,
+  category: PartCategory,
+  params: Partial<FootprintParams> = {},
+) {
+  closeDock();
+  updateShell({
+    placement: { footprint, category, params, side: state.activeSide, rotDeg: 0 },
+    hover: { kind: "none" },
+  });
+}
+export function cancelPlacement() {
+  updateShell({ placement: null });
+}
+export function confirmPlacement(point: Point2D, rotDeg: number, side: BoardSide) {
+  const { placement } = state;
+  if (!placement) {
+    return;
+  }
+  const ops = placePartOps(
+    studio.doc,
+    placement.footprint,
+    placement.category,
+    side,
+    point,
+    rotDeg,
+  );
+  if (studio.edit(ops)) {
+    selectAdded(ops);
+    updateShell({ placement: null, activeSide: side });
+  }
+}
+
+export function requestCamera(preset: CameraPreset) {
+  updateShell({ camera: { preset, nonce: (state.camera?.nonce ?? 0) + 1 } });
+}
+
+export function commit(ops: BoardOp[]) {
+  if (studio.edit(ops)) {
+    selectAdded(ops);
+  }
+}
+function selectAdded(ops: BoardOp[]) {
+  const ids = addedIds(ops);
+  if (ids.length) {
+    studio.update({ selection: ids });
+  }
+}
+export function runAction(action: ContextAction) {
+  void attempt(() => commit(action.ops()));
+}
+
+export async function openStarter(id: StarterChoice) {
+  await attempt(async () => {
+    if (await loadStarterTemplate(id)) {
+      cancelPlacement();
+      requestCamera("top");
+    }
+  });
+}
+
+function toggleDrc() {
+  if (currentDock() === "fab") {
+    closeDock();
+    return;
+  }
+  const { drc } = studio.getState();
+  const first = drc?.violations.find((v) => v.severity === "error");
+  if (first) {
+    studio.update({ selection: first.itemIds, focus: { x: first.x, y: first.y } });
+  }
+  commands["drc.run"]?.();
+}
+
+function dismissSpecs() {
+  const panel = globalThis.document?.querySelector<HTMLDetailsElement>(".specs[open]");
+  if (!panel) {
+    return false;
+  }
+  const input = panel.querySelector<HTMLInputElement>("input:focus");
+  if (input) {
+    input.value = input.defaultValue;
+  }
+  panel.open = false;
+  panel.querySelector("summary")?.focus();
+  return true;
+}
+
+function escape() {
+  if (dismissSpecs()) {
+    return;
+  }
+  if (currentDock()) {
+    closeDock();
+    return;
+  }
+  if (studio.getState().panDrawerOpen) {
+    studio.update({ panDrawerOpen: false });
+    return;
+  }
+  if (state.placement) {
+    cancelPlacement();
+  } else {
+    commands["tool.select"]?.();
+  }
+}
+const studioCommands: Record<string, () => void> = {
+  ...commands,
+  "guides.open": openGuides,
+  "settings.open": () => updateShell({ settingsOpen: true }),
+  "tool.select": escape,
+  "drc.toggle": toggleDrc,
+  "view.zoomFit": () => {
+    studio.update({ focus: null });
+    requestCamera("top");
+  },
+  "view.2d": () => requestCamera("top"),
+  "view.3d": () => requestCamera("iso"),
+  "view.backlight": () => studio.update({ backlight: !studio.getState().backlight }),
+  "view.parts": () => studio.update({ showParts: !studio.getState().showParts }),
+  "view.toggle3d": () => requestCamera(state.camera?.preset === "iso" ? "top" : "iso"),
+  "tool.place": () => studio.showPanel(dockPanel("parts")),
+};
+export function hasCommand(id: string) {
+  return Object.hasOwn(studioCommands, id);
+}
+
+function allowed(id: string) {
+  const { viewMode, pendingProposal } = studio.getState();
+  if (pendingProposal && id.startsWith("edit.")) {
+    return false;
+  }
+  return (
+    viewMode !== "schematic" ||
+    id.startsWith("file.") ||
+    id.startsWith("edit.") ||
+    ["settings.open", "guides.open", "templates.open", "pan.toggle", "tool.select"].includes(id)
+  );
+}
+export function runCommand(id: string) {
+  if (state.settingsOpen || !hasCommand(id) || !allowed(id)) {
+    return;
+  }
+  if (id === "tool.select" && studio.getState().viewMode === "schematic") {
+    if (studio.getState().panDrawerOpen) {
+      togglePan();
+    } else {
+      studio.update({ selection: [] });
+    }
+    return;
+  }
+  studioCommands[id]?.();
+}
+
+function keyName(event: KeyboardEvent) {
+  const modifiers = [
+    event.metaKey || event.ctrlKey ? "Meta" : "",
+    event.altKey ? "Alt" : "",
+    event.shiftKey ? "Shift" : "",
+  ];
+  return [...modifiers, event.key].filter(Boolean).join("+").toLowerCase();
+}
+function typing(event: KeyboardEvent) {
+  const editing =
+    event.target instanceof HTMLElement &&
+    event.target.matches("input,textarea,select,[contenteditable=true]");
+  return editing && ((!event.metaKey && !event.ctrlKey) || event.key.toLowerCase() === "z");
+}
+function ignored(event: KeyboardEvent) {
+  const { paletteOpen, templatePicker, viewMode, panDrawerOpen } = studio.getState();
+  if (paletteOpen || templatePicker || viewMode === "gerber") {
+    if (event.key === "Escape") {
+      event.stopPropagation();
+    }
+    return true;
+  }
+  if (event.key === "Escape") {
+    return yieldEscape(event, panDrawerOpen);
+  }
+  return Boolean(state.placement && ["r", "f"].includes(keyName(event))) || typing(event);
+}
+function localEscape(event: KeyboardEvent) {
+  return (
+    typing(event) || (event.target instanceof Element && Boolean(event.target.closest(".drc-pin")))
+  );
+}
+function yieldEscape(event: KeyboardEvent, panOpen: boolean) {
+  if (event.repeat) {
+    event.stopPropagation();
+    return true;
+  }
+  if (localEscape(event)) {
+    return true;
+  }
+  if (currentDock() || panOpen || state.placement || document.querySelector(".specs[open]")) {
+    return false;
+  }
+  return Boolean(state.route?.active);
+}
+export function finishEscape(event: KeyboardEvent) {
+  if (event.key !== "Escape" || event.isComposing || !localEscape(event)) {
+    return;
+  }
+  event.stopPropagation();
+  event.preventDefault();
+  if (event.target instanceof HTMLElement && event.target === document.activeElement) {
+    event.target.blur();
+  }
+  if (event.target instanceof Element && event.target.closest(".specs[open]")) {
+    dismissSpecs();
+  }
+}
+function handlesShortcut(command: string | undefined, dock: Dock | undefined) {
+  if (studio.getState().viewMode === "schematic") {
+    return command && allowed(command);
+  }
+  return command || dock;
+}
+
+function intercept(event: KeyboardEvent) {
+  if (state.settingsOpen) {
+    if (!(event.target instanceof Element && event.target.closest("dialog.settings"))) {
+      event.stopImmediatePropagation();
+    }
+    return true;
+  }
+  if (!event.bubbles || event.isComposing) {
+    return true;
+  }
+  if (keyName(event) === SETTINGS_KEY.toLowerCase()) {
+    event.preventDefault();
+    event.stopPropagation();
+    runCommand("settings.open");
+    return true;
+  }
+  return ignored(event);
+}
+
+export function shortcut(event: KeyboardEvent) {
+  if (intercept(event)) {
+    return;
+  }
+  const key = keyName(event);
+  const binding = studio.getState().keybindings.find((b) => b.key.toLowerCase() === key);
+  const dock = dockKeys[key];
+  if (!handlesShortcut(binding?.command, dock)) {
+    return;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+  if (binding) {
+    runCommand(binding.command);
+  } else if (dock) {
+    toggleDock(dock);
+  }
+}

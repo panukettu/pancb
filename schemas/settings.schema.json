@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "theme": {
+      "type": "string",
+      "enum": [
+        "overload-graphite",
+        "overload-abyss",
+        "overload-ash",
+        "overload-ember",
+        "overload-jade"
+      ]
+    },
+    "units": {
+      "type": "string",
+      "enum": [
+        "mm",
+        "mil"
+      ]
+    },
+    "gridMm": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "snapEnabled": {
+      "$ref": "#/$defs/__schema0"
+    },
+    "autoUpdate": {
+      "$ref": "#/$defs/__schema0"
+    },
+    "fullFrameRate": {
+      "$ref": "#/$defs/__schema0"
+    },
+    "defaultFabProfile": {
+      "type": "string",
+      "enum": [
+        "jlcpcb-2l-std",
+        "jlcpcb-2l-adv",
+        "jlcpcb-4l-std",
+        "jlcpcb-4l-adv",
+        "pcbway-2l-std",
+        "pcbway-4l-std",
+        "generic-2l"
+      ]
+    },
+    "panAutoConnect": {
+      "$ref": "#/$defs/__schema0"
+    },
+    "showToolLabels": {
+      "$ref": "#/$defs/__schema0"
+    },
+    "showShortcuts": {
+      "$ref": "#/$defs/__schema0"
+    },
+    "showTips": {
+      "$ref": "#/$defs/__schema0"
+    }
+  },
+  "required": [
+    "theme",
+    "units",
+    "gridMm",
+    "snapEnabled",
+    "autoUpdate",
+    "fullFrameRate",
+    "defaultFabProfile",
+    "panAutoConnect",
+    "showToolLabels",
+    "showShortcuts",
+    "showTips"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "__schema0": {
+      "type": "boolean"
+    }
+  }
+}

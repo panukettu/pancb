@@ -1,0 +1,12 @@
+.vscode/*
+.agents/*
+.agents/temp*
+.env*
+.DS_Store
+node_modules/
+dist/
+build/
+.hutch/
+.cottontail-tmp/
+reports/
+exports/

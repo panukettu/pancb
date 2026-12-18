@@ -1,0 +1,503 @@
+import { afterEach, beforeEach, expect, test } from "bun:test";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  symlinkSync,
+  realpathSync,
+  renameSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { unzipSync } from "fflate";
+
+import { createAppController } from "../src/bun/app-controller.ts";
+import { sendCliSocketRequest, startCliServer } from "../src/bun/cli-server.ts";
+import { createProject, loadProject } from "../src/bun/project.ts";
+import { createPanBridge } from "../src/pan/index.ts";
+import {
+  DEFAULT_STARTER_TEMPLATE_ID,
+  createDialReferenceBoard,
+  createStarterTemplate,
+} from "../src/shared/model/index.ts";
+import type { PanPermissionResolved, PanPromptRequest } from "../src/shared/rpc.ts";
+import type { BoardPatch, DrcReport, ProjectStatePayload } from "../src/types.ts";
+
+let dir: string;
+let configDir: string;
+let app: ReturnType<typeof createAppController>;
+let pan: ReturnType<typeof createPanBridge>;
+const rename: BoardPatch = { baseRevision: 0, ops: [{ op: "set-meta", meta: { name: "Mix" } }] };
+const changes: ProjectStatePayload[] = [];
+const reports: DrcReport[] = [];
+const chunks: string[] = [];
+const resolutions: PanPermissionResolved[] = [];
+const request: PanPromptRequest = {
+  prompt: "Rename",
+  selectedIds: [],
+  includeDrc: false,
+  profile: "codex",
+  mode: "cli-loop",
+};
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "pcb-"));
+  configDir = join(dir, "config");
+  changes.length = 0;
+  reports.length = 0;
+  chunks.length = 0;
+  resolutions.length = 0;
+  pan = createPanBridge();
+  app = createAppController({
+    configDir,
+    pan,
+    send: {
+      projectChanged: (project) => changes.push(project),
+      drcResult: (report) => reports.push(report),
+      panChunk: (chunk) => chunks.push(chunk.text),
+      panPermissionResolved: (event) => resolutions.push(event),
+    },
+  });
+});
+
+afterEach(() => {
+  app.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+function conversation() {
+  const { conversationId } = app.getProject();
+  if (!conversationId) {
+    throw new Error("Missing conversation ID");
+  }
+  return { conversationId };
+}
+
+async function sendPrompt(prompt: PanPromptRequest) {
+  return app.panSendPrompt({ ...prompt, ...conversation() });
+}
+
+async function drcFor(revision: number) {
+  const deadline = Date.now() + 2_000;
+  while (!reports.some((r) => r.revision === revision) && Date.now() < deadline) {
+    await Bun.sleep(20);
+  }
+  return reports.findLast((r) => r.revision === revision);
+}
+
+test("startup opens the unsaved default starter template with a clean DRC", () => {
+  expect(app.getProject()).toMatchObject({
+    projectDir: null,
+    dirty: false,
+    document: createStarterTemplate(DEFAULT_STARTER_TEMPLATE_ID),
+  });
+  expect(app.getProject().document.meta.name).toBe("Half Breadboard + USB-C 5V/3V3");
+  expect(app.runDrc()).toMatchObject({ errors: 0, unroutedCount: 0 });
+});
+
+test("starter templates open unsaved without a folder or as a new project on disk", async () => {
+  const pico = app.newProject({ name: "Untitled", templateId: "pico-proto" });
+  expect(pico).toMatchObject({ projectDir: null, dirty: false });
+  expect(pico.document.meta.name).toBe("Pico / Pico 2W Protoboard");
+  expect(changes.at(-1)).toBe(pico);
+  expect(await drcFor(0)).toMatchObject({ errors: 0, unroutedCount: 0 });
+  const proto = app.newProject({ name: "Untitled", dir, templateId: "proto-4x6" });
+  expect(proto.projectDir).toBe(dir);
+  expect(loadProject(dir).document).toMatchObject({
+    meta: { name: "4×6 cm Dual-Sided Protoboard" },
+  });
+  expect(app.runDrc()).toMatchObject({ errors: 0, unroutedCount: 0 });
+});
+
+test("first save names the edited starter and later saves stay in its folder", () => {
+  const identity = conversation();
+  const folder = join(dir, "Mix v2.1 ✨");
+  expect(app.applyPatch(rename).ok).toBe(true);
+  expect(app.getProject().dirty).toBe(true);
+  expect(app.saveProject(folder)).toMatchObject({ ok: true });
+  expect(app.getProject()).toMatchObject({
+    ...identity,
+    projectDir: folder,
+    dirty: false,
+    document: { revision: 1, meta: { name: "Mix v2.1 ✨" } },
+  });
+  const saved = app.getProject().document;
+  expect(loadProject(folder).document).toEqual(saved);
+  expect(app.saveProject()).toMatchObject({ ok: true });
+  const blank = app.newProject({ name: "Blank" });
+  expect(blank.document.components).toHaveLength(0);
+  expect(app.runDrc()).toMatchObject({ revision: 0, errors: 0 });
+  expect(app.openProject(folder).document).toEqual(saved);
+});
+
+test("first save refuses existing entries and leaves the unsaved board ready to retry", () => {
+  const existing = join(dir, "existing");
+  const link = join(dir, "link");
+  const empty = join(dir, "empty");
+  mkdirSync(existing);
+  mkdirSync(empty);
+  symlinkSync(existing, link);
+  const guide = join(existing, "AGENTS.md");
+  writeFileSync(guide, "Keep");
+  expect(app.applyPatch(rename).ok).toBe(true);
+  const before = structuredClone(app.getProject());
+  for (const target of [guide, existing, link, empty, join(guide, "child")]) {
+    expect(app.saveProject(target).ok).toBe(false);
+    expect(app.getProject()).toEqual(before);
+  }
+  expect(readFileSync(guide, "utf8")).toBe("Keep");
+  expect(readdirSync(existing)).toEqual(["AGENTS.md"]);
+  expect(readdirSync(empty)).toEqual([]);
+  expect(app.saveProject(join(dir, "Retry")).ok).toBe(true);
+});
+
+test("ordinary Save cannot follow a replacement project into the old path", () => {
+  const folder = join(dir, "Local");
+  const other = join(dir, "Other");
+  app.newProject({ name: "Local", dir: folder });
+  renameSync(folder, join(dir, "Moved"));
+  createProject(other, createDialReferenceBoard());
+  symlinkSync(other, folder);
+  expect(app.saveProject().ok).toBe(false);
+  expect(app.getProject().document.meta.name).toBe("Local");
+  expect(loadProject(other).document).toEqual(createDialReferenceBoard());
+});
+
+test("patches commit once, reject stale revisions and preserve future schemas", () => {
+  app.newProject({ name: "Original", dir });
+  expect(app.applyPatch(rename)).toMatchObject({ ok: true, summary: { nextRevision: 1 } });
+  expect(app.applyPatch(rename)).toMatchObject({ ok: false, code: "stale-revision" });
+  expect(loadProject(dir).document).toMatchObject({ revision: 1, meta: { name: "Mix" } });
+  const future = { ...app.getProject().document, schemaVersion: 99 };
+  writeFileSync(join(dir, "board.pancb.json"), JSON.stringify(future));
+  expect(app.openProject(dir).readOnly).toBe(true);
+  expect(app.applyPatch({ ...rename, baseRevision: 1 })).toMatchObject({ code: "read-only" });
+  expect(app.saveProject().ok).toBe(false);
+  expect(loadProject(dir).document.schemaVersion).toBe(99);
+});
+
+test("external board replacement publishes the new project and fresh DRC", async () => {
+  const { document } = app.newProject({ name: "Local", dir });
+  writeFileSync(join(dir, "board.pancb.json"), JSON.stringify({ ...document, revision: 5 }));
+  const deadline = Date.now() + 2_000;
+  while (!reports.some((r) => r.revision === 5) && Date.now() < deadline) {
+    await Bun.sleep(20);
+  }
+  expect(changes.at(-1)?.document.revision).toBe(5);
+  expect(reports.at(-1)?.revision).toBe(5);
+});
+
+test("a pending watcher event cannot let a stale patch overwrite an external revision", () => {
+  const { document } = app.newProject({ name: "Local", dir });
+  const external = { ...document, revision: 3 };
+  writeFileSync(join(dir, "board.pancb.json"), JSON.stringify(external));
+  expect(app.applyPatch(rename)).toMatchObject({ ok: false, code: "stale-revision" });
+  expect(loadProject(dir).document).toEqual(external);
+});
+
+test("CLI turns lock UI edits, preserve the pre-turn board and unlock on cancellation", async () => {
+  pan.sendPrompt = async (before, _req, callbacks) => {
+    callbacks?.onChunk?.({ sessionId: "turn", text: "Editing", done: false });
+    expect(app.applyPatch(rename)).toMatchObject({ ok: false, code: "locked" });
+    expect(app.handleCli({ command: "patch", patch: rename })).toMatchObject({ ok: true });
+    expect(before.meta.name).toBe("Local");
+    return { sessionId: "turn", error: "Pan turn cancelled" };
+  };
+  app.newProject({ name: "Local", dir });
+  const result = await sendPrompt(request);
+  expect(result.error).toContain("cancelled");
+  expect(chunks).toEqual(["Editing"]);
+  expect(changes.map((state) => state.agentLocked)).toEqual([false, true, true, false]);
+  expect(app.getProject().document.meta.name).toBe("Mix");
+});
+
+test("a Pan proposal for a project replaced at the same revision is never offered", async () => {
+  pan.sendPrompt = async () => {
+    const { proposal } = app.parseProposalJson({ text: JSON.stringify(rename) });
+    app.newProject({ name: "Other", dir });
+    return { sessionId: "turn", proposal };
+  };
+  const result = await sendPrompt({ ...request, mode: "proposal" });
+  expect(result.error).toContain("changed");
+  expect(result.proposal).toBeUndefined();
+});
+
+test("board-only Dial export writes a round-trippable STEP", async () => {
+  createProject(dir, createDialReferenceBoard());
+  app.openProject(dir);
+  const outputPath = join(dir, "dial.step");
+  const report = await app.exportStep({ mode: "board-only", outputPath });
+  expect(report.roundtripOk).toBe(true);
+  expect(readFileSync(outputPath, "utf8")).toContain("Board_FR4");
+}, 15_000);
+
+test("Dial fab preflight blocks errors until overridden and writes each ZIP member", async () => {
+  createProject(dir, createDialReferenceBoard());
+  app.openProject(dir);
+  await expect(app.exportFab({ target: "jlcpcb" })).rejects.toThrow("DRC blocked");
+  const report = await app.exportFab({ target: "jlcpcb", allowDrcOverride: true });
+  expect(report.drcErrors).toBeGreaterThan(0);
+  expect(report.outputDir).toBe(realpathSync(join(dir, "exports")));
+  const files = unzipSync(readFileSync(report.zipPath));
+  expect(files["bom-jlcpcb.csv"]?.length).toBeGreaterThan(0);
+  for (const [name, data] of Object.entries(files)) {
+    expect(readFileSync(join(report.outputDir, name))).toEqual(Buffer.from(data));
+  }
+});
+
+test("clipboard proposals preview without mutating and reject stale edits", () => {
+  const { text } = app.buildClipboardPrompt({
+    prompt: "Rename",
+    selectedIds: ["U1"],
+    includeDrc: false,
+  });
+  expect(text).toContain('"selected":true');
+  expect(text).toContain('"baseRevision":0');
+  const input = { text: JSON.stringify(rename) };
+  expect(app.parseProposalJson(input).proposal?.previewDoc.meta.name).toBe("Mix");
+  expect(app.getProject().document.revision).toBe(0);
+  app.applyPatch(rename);
+  expect(app.parseProposalJson(input).error).toContain("Stale");
+});
+
+test("partial settings persist across controllers", () => {
+  app.saveSettings({ units: "mil", fullFrameRate: false });
+  app.saveSettings({ theme: "overload-ash" });
+  const reopened = createAppController({ configDir });
+  expect(reopened.getSettings().settings).toMatchObject({
+    units: "mil",
+    fullFrameRate: false,
+    theme: "overload-ash",
+  });
+  reopened.close();
+});
+
+test("the socket and webview share patches, revisions, and DRC", async () => {
+  app.newProject({ name: "Live", dir });
+  const socket = join(dir, "app.sock");
+  const server = await startCliServer(socket, app.handleCli);
+  try {
+    expect(await sendCliSocketRequest(socket, { command: "inspect" })).toMatchObject({
+      ok: true,
+      revision: 0,
+      meta: { name: "Live" },
+      airwires: [],
+    });
+    const result = await sendCliSocketRequest(socket, { command: "patch", patch: rename });
+    expect(result).toMatchObject({
+      ok: true,
+      revision: 1,
+      appliedOps: 1,
+      drcErrors: 0,
+      unroutedCount: 0,
+    });
+    expect(changes.at(-1)?.document.meta.name).toBe("Mix");
+    expect(await sendCliSocketRequest(socket, { command: "drc" })).toMatchObject({
+      revision: 1,
+      errors: 0,
+    });
+    expect(await sendCliSocketRequest(socket, { command: "status" })).toMatchObject({
+      dirty: false,
+      revision: 1,
+    });
+    expect(await sendCliSocketRequest(socket, { command: "save" })).toEqual({ ok: true });
+  } finally {
+    await server.close();
+  }
+});
+
+test("Pan follows a design conversation across first save, switching projects, and reopening", async () => {
+  const folder = join(dir, "Pico");
+  const ask: PanPromptRequest = { ...request, mode: "ask", prompt: "What is selected?" };
+  const expected = [{ prompt: ask.prompt, response: "Pico power rails" }];
+  pan.sendPrompt = async (_doc, req) => {
+    if (req.prompt !== ask.prompt) {
+      expect(req.history).toEqual(expected);
+      return { sessionId: "2", answer: "Use J2." };
+    }
+    return { sessionId: "1", answer: "Pico power rails" };
+  };
+  app.newProject({ name: "Pico", templateId: "pico-proto" });
+  await sendPrompt(ask);
+  expect(app.panHistory(conversation())).toEqual(expected);
+  expect(app.saveProject(folder).ok).toBe(true);
+  expect(readFileSync(join(folder, "board.pancb.json"), "utf8")).not.toContain(ask.prompt);
+  expect(app.handleCli({ command: "status" })).not.toHaveProperty("history");
+  app.newProject({ name: "Other", templateId: "pico-proto" });
+  expect(app.panHistory(conversation())).toEqual([]);
+  app.close();
+  app = createAppController({ configDir, pan });
+  app.openProject(folder);
+  expect(app.panHistory(conversation())).toEqual(expected);
+  await sendPrompt({ ...ask, prompt: "Which connector?" });
+  expect(app.panHistory(conversation()).at(-1)?.response).toBe("Use J2.");
+  app.clearPanHistory(conversation());
+  app.openProject(folder);
+  expect(app.panHistory(conversation())).toEqual([]);
+});
+
+test("a failed clear keeps saved history available for retry and isolates other projects", async () => {
+  pan.sendPrompt = async (_doc, req) => ({ sessionId: "ask", answer: req.prompt });
+  const other = join(dir, "other");
+  app.newProject({ name: "Other", dir: other });
+  await sendPrompt({ ...request, mode: "ask", prompt: "Other board" });
+  const current = join(dir, "current");
+  app.newProject({ name: "Current", dir: current });
+  await sendPrompt({ ...request, mode: "ask", prompt: "Current board" });
+
+  const folder = join(configDir, "conversations");
+  const backup = join(configDir, "backup");
+  renameSync(folder, backup);
+  writeFileSync(folder, "storage unavailable");
+  expect(app.clearPanHistory(conversation())).toMatchObject({
+    ok: false,
+    error: expect.any(String),
+  });
+  expect(app.panHistory(conversation())).toEqual([
+    { prompt: "Current board", response: "Current board" },
+  ]);
+  rmSync(folder);
+  renameSync(backup, folder);
+  expect(app.clearPanHistory(conversation())).toEqual({ ok: true });
+  app.openProject(current);
+  expect(app.panHistory(conversation())).toEqual([]);
+  app.openProject(other);
+  expect(app.panHistory(conversation())).toEqual([
+    { prompt: "Other board", response: "Other board" },
+  ]);
+});
+
+test("late replies cannot cross two unsaved boards and rejected turns are not remembered", async () => {
+  pan.sendPrompt = async () => {
+    app.newProject({ name: "Other", templateId: "pico-proto" });
+    return { sessionId: "old", answer: "Private to old project" };
+  };
+  expect((await sendPrompt({ ...request, mode: "ask" })).answer).toBeUndefined();
+  pan.sendPrompt = async () => ({ sessionId: "new", error: "cancelled" });
+  await sendPrompt({ ...request, mode: "ask" });
+  expect(app.panHistory(conversation())).toEqual([]);
+});
+
+test("follow-ups use a redacted design summary and the latest accepted board", async () => {
+  const design: PanPromptRequest = {
+    ...request,
+    mode: "proposal",
+    prompt: "Rename. API_KEY=private",
+  };
+  pan.sendPrompt = async (doc, req) => {
+    if (req.prompt === design.prompt) {
+      const text = JSON.stringify({ ...rename, label: "Rename to Mix" });
+      return { sessionId: "design", ...app.parseProposalJson({ text }) };
+    }
+    expect(doc.meta.name).toBe("Mix");
+    expect(req.history?.[0]?.response).toContain("Rename to Mix");
+    expect(JSON.stringify(req.history)).not.toContain("private");
+    return { sessionId: "ask", answer: "Mix" };
+  };
+  const proposal = await sendPrompt(design);
+  expect(proposal.answer).toContain("Rename to Mix");
+  expect(app.getProject().document.meta.name).not.toBe("Mix");
+  if (proposal.proposal) {
+    expect(app.applyPatch(proposal.proposal.patch).ok).toBe(true);
+  }
+  await sendPrompt({ ...design, mode: "ask", prompt: "What is its name now?" });
+  expect(app.panHistory(conversation())).toHaveLength(2);
+});
+
+test("first save keeps a design preview in flight on the same board", async () => {
+  app.newProject({ name: "Original" });
+  pan.sendPrompt = async () => {
+    const { proposal } = app.parseProposalJson({ text: JSON.stringify(rename) });
+    expect(app.saveProject(join(dir, "Chosen")).ok).toBe(true);
+    return { sessionId: "design", proposal };
+  };
+  const result = await sendPrompt({ ...request, mode: "proposal" });
+  expect(result.proposal?.previewDoc.meta.name).toBe("Mix");
+  app.openProject(join(dir, "Chosen"));
+  expect(app.panHistory(conversation())).toHaveLength(1);
+});
+
+test.each(["before", "after"])(
+  "switching projects %s session start interrupts the abandoned turn",
+  async (when) => {
+    const interrupts: string[] = [];
+    pan.cancelSession = async (id) => {
+      interrupts.push(id);
+      return { ok: true };
+    };
+    pan.sendPrompt = async (_doc, _req, callbacks) => {
+      if (when === "before") {
+        app.newProject({ name: "Other" });
+      }
+      callbacks?.onStart?.("old");
+      if (when === "after") {
+        app.newProject({ name: "Other", dir });
+      }
+      callbacks?.onChunk?.({ sessionId: "old", text: "private", done: false });
+      callbacks?.onPermissionResolved?.("old", "edit");
+      return { sessionId: "old", answer: "private" };
+    };
+    const result = await sendPrompt({ ...request, mode: "ask" });
+    expect(interrupts).toEqual(["old"]);
+    expect(result.error).toContain("changed");
+    expect(chunks).not.toContain("private");
+    expect(resolutions).toEqual([]);
+    expect(app.panHistory(conversation())).toEqual([]);
+  },
+);
+
+test("requests from a previous opening cannot read, clear or prompt the reopened project", async () => {
+  app.newProject({ name: "Local", dir });
+  const old = conversation();
+  pan.sendPrompt = async () => ({ sessionId: "current", answer: "private" });
+  app.openProject(dir);
+  await sendPrompt({ ...request, mode: "ask" });
+  expect(app.panHistory(old)).toEqual([]);
+  expect(app.clearPanHistory(old)).toEqual({ ok: false });
+  const stale = await app.panSendPrompt({ ...request, mode: "ask", ...old });
+  expect(stale.error).toContain("changed");
+  expect(app.panHistory(conversation())).toEqual([{ prompt: request.prompt, response: "private" }]);
+});
+
+test("a connecting turn protects history and keeps its permission events through first save", async () => {
+  const current = conversation();
+  pan.sendPrompt = async () => ({ sessionId: "prior", answer: "Earlier" });
+  await sendPrompt({ ...request, mode: "ask" });
+  pan.sendPrompt = async (_doc, _req, callbacks) => {
+    expect(app.clearPanHistory(current)).toEqual({ ok: false });
+    expect(app.saveProject(join(dir, "Power")).ok).toBe(true);
+    callbacks?.onStart?.("active");
+    callbacks?.onPermissionResolved?.("active", "edit");
+    return { sessionId: "active", answer: "Later" };
+  };
+  await sendPrompt({ ...request, mode: "ask" });
+  expect(resolutions).toEqual([{ sessionId: "active", promptId: "edit" }]);
+  expect(app.panHistory(current).map((item) => item.response)).toEqual(["Earlier", "Later"]);
+});
+
+test("a stale permission reply cannot authorize a session from the previous project", async () => {
+  pan.replyPermission = async () => ({ ok: true });
+  pan.cancelSession = async () => ({ ok: true });
+  pan.sendPrompt = async (_doc, _req, callbacks) => {
+    callbacks?.onStart?.("old");
+    app.newProject({ name: "Next" });
+    const reply = await app.panReplyPrompt({ sessionId: "old", promptId: "edit", choice: "once" });
+    expect(reply.ok).toBe(false);
+    return { sessionId: "old" };
+  };
+  await sendPrompt({ ...request, mode: "ask" });
+});
+
+test("a reply for a different session cannot enter project history", async () => {
+  pan.sendPrompt = async (_doc, _req, callbacks) => {
+    callbacks?.onStart?.("active");
+    return { sessionId: "old", answer: "Stale" };
+  };
+  const result = await sendPrompt({ ...request, mode: "ask" });
+  expect(result.answer).toBeUndefined();
+  expect(app.panHistory(conversation())).toEqual([]);
+});
