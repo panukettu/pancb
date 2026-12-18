@@ -28,7 +28,9 @@ import {
   cancelPlacement,
   confirmPlacement,
   finishEscape,
+  hasModalOverlay,
   runCommand,
+  shellState,
   shortcut,
   toggleDock,
   updateShell,
@@ -73,14 +75,17 @@ const handlers = {
   onHoverChange: (hover: HoverTarget) => updateShell({ hover }),
   onRouteHint: (route: RouteSessionHint) => updateShell({ route }),
   onActiveSideChange: (activeSide: BoardSide) => updateShell({ activeSide }),
+  onCamera3dChange: (camera3d: boolean) => updateShell({ camera3d }),
   onTogglePhoto: () => studio.update({ photoMode: !studio.getState().photoMode }),
   onToggleBacklight: () => studio.update({ backlight: !studio.getState().backlight }),
   onToggleCutouts: () => studio.update({ showCutoutTools: !studio.getState().showCutoutTools }),
   onToggleParts: () => studio.update({ showParts: !studio.getState().showParts }),
+  onToggleAirwires: () => updateShell({ showAirwires: !shellState().showAirwires }),
 };
 
 function useStudioEffects() {
   useEffect(() => {
+    globalThis.focus?.();
     document.addEventListener("keydown", shortcut, true);
     document.body.addEventListener("keydown", finishEscape);
     return () => {
@@ -123,7 +128,7 @@ function useViewportBoard() {
   };
 }
 function useViewportFlags() {
-  const inactive = useStudioStore((s) => s.viewMode === "schematic");
+  const inactive = useStudioStore((s) => s.viewMode === "schematic" || hasModalOverlay(s));
   const panOpen = useStudioStore((s) => s.panDrawerOpen);
   const gridMm = useStudioStore((s) => s.settings.gridMm);
   const units = useStudioStore((s) => s.settings.units);
@@ -152,11 +157,13 @@ function ViewportHostView({ Viewport }: StudioShellProps) {
   const showAirwires = useShell((x) => x.showAirwires);
   const dark = useShell((x) => x.dark);
   const camera = useShell((x) => x.camera);
+  const settingsOpen = useShell((x) => x.settingsOpen);
   return (
     <Viewport
       {...handlers}
       {...board}
       {...flags}
+      inactive={flags.inactive || settingsOpen}
       placement={placement}
       activeSide={activeSide}
       showAirwires={showAirwires}

@@ -18,6 +18,7 @@ import {
   updateEditorPad,
   validateFootprint,
 } from "../src/shared/footprints/index.ts";
+import { applyBoardPatch, createEmptyBoard } from "../src/shared/model/index.ts";
 import type { BBox2D, BodyPrimitive3D, EmbeddedFootprint, IpcDensity } from "../src/types.ts";
 
 const errorsOf = (fp: EmbeddedFootprint) =>
@@ -72,6 +73,30 @@ describe("parametric footprint families", () => {
       }
     }
     expect(outputsById.size).toBeGreaterThan(200);
+  });
+
+  test("all enum variants and boundary parameter models pass board schema validation", () => {
+    const empty = createEmptyBoard();
+    const cases: [string, Partial<FootprintParams>][] = [
+      ["tht-led", { orientation: "right-angle" }],
+      ["amass-xt30u", { style: "right-angle" }],
+      ["potentiometer", { shaftHeight: 10 }],
+      ["bga", { height: 0.2 }],
+      ["wlcsp", { land: 1 }],
+    ];
+    for (const family of listFootprintFamilies()) {
+      for (const params of variantsOf(family.id)) {
+        cases.push([family.id, params]);
+      }
+    }
+    for (const [familyId, params] of cases) {
+      const footprint = generateFootprint(familyId, params);
+      const result = applyBoardPatch(empty, {
+        baseRevision: empty.revision,
+        ops: [{ op: "upsert-footprint", footprint }],
+      });
+      expect(result.ok, `${familyId} ${JSON.stringify(params)}`).toBe(true);
+    }
   });
 
   const PAD_COUNTS: [string, Partial<FootprintParams>, number][] = [

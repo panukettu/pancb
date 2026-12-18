@@ -78,8 +78,10 @@ export interface UnifiedViewportProps {
   onHoverChange: (target: HoverTarget) => void;
   onRouteHint: (hint: RouteSessionHint) => void;
   onActiveSideChange: (side: BoardSide) => void;
+  onCamera3dChange?: (in3d: boolean) => void;
   onTogglePhoto: () => void;
   onToggleBacklight: () => void;
   onToggleCutouts: () => void;
   onToggleParts?: () => void;
+  onToggleAirwires: () => void;
 }

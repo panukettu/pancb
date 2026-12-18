@@ -392,7 +392,8 @@ function shaftCutout(spec: ShaftSpec): BodyPrimitive3D {
 
 function shaftModel(spec: ShaftSpec): Pick<FootprintDraft, "detailed" | "cutoutTools"> {
   const at = { x: 0, y: 0 };
-  const top = spec.housingHeight + 5;
+  const bushingHeight = Math.min(5, spec.shaftHeight - spec.housingHeight - 1);
+  const top = spec.housingHeight + bushingHeight;
   const column = { at, axis: "z" as const, color: COLORS.metal };
   return {
     detailed: [
@@ -408,7 +409,7 @@ function shaftModel(spec: ShaftSpec): Pick<FootprintDraft, "detailed" | "cutoutT
         ...column,
         z: spec.housingHeight,
         radius: spec.bushing,
-        height: 5,
+        height: bushingHeight,
         name: "bushing",
       }),
       cylinder3d({

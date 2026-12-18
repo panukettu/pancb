@@ -65,20 +65,24 @@ function available({ command, key }: KeybindingEntry) {
   );
 }
 
+function addKey(keys: Map<string, string[]>, command: string, key: string) {
+  keys.set(command, [...(keys.get(command) ?? []), key]);
+}
+
 function activeKeys(bindings: KeybindingEntry[]) {
   const keys = new Map<string, string[]>();
   const taken = new Set([SETTINGS_KEY.toLowerCase()]);
   for (const binding of bindings) {
     const chord = binding.key.toLowerCase();
     if (!taken.has(chord) && available(binding)) {
-      keys.set(binding.command, [...(keys.get(binding.command) ?? []), binding.key]);
+      addKey(keys, binding.command, binding.key);
     }
     taken.add(chord);
   }
-  keys.set("settings.open", [...(keys.get("settings.open") ?? []), SETTINGS_KEY]);
+  addKey(keys, "settings.open", SETTINGS_KEY);
   for (const [key, dock] of Object.entries(dockKeys)) {
     if (!taken.has(key)) {
-      keys.set(`dock.${dock}`, [key]);
+      addKey(keys, `dock.${dock}`, key);
     }
   }
   return keys;

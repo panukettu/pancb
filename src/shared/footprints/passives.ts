@@ -653,19 +653,19 @@ function rightAngleLed(led: ThtLedSize): BodyPrimitive3D[] {
   const zc = led.flange / 2 + 0.5;
   return [
     cylinder3d({
-      at: { x: 0, y: -RA_LED_OFFSET },
+      at: { x: 0, y: -RA_LED_OFFSET - 1 },
       z: zc,
       radius: led.flange / 2,
-      height: -1,
+      height: 1,
       axis: "y",
       color: COLORS.led,
       name: "flange",
     }),
     cylinder3d({
-      at: { x: 0, y: -RA_LED_OFFSET - 1 },
+      at: { x: 0, y: -RA_LED_OFFSET - led.length },
       z: zc,
       radius: led.diameter / 2,
-      height: 1 - led.length,
+      height: led.length - 1,
       axis: "y",
       color: COLORS.led,
       name: "lens",
@@ -676,10 +676,10 @@ function rightAngleLed(led: ThtLedSize): BodyPrimitive3D[] {
 function ledCutout(led: ThtLedSize, rightAngle: boolean): BodyPrimitive3D {
   if (rightAngle) {
     return cutoutCylinder({
-      at: { x: 0, y: -RA_LED_OFFSET - led.length },
+      at: { x: 0, y: -RA_LED_OFFSET - led.length - 20 },
       z: led.flange / 2 + 0.5,
       radius: led.diameter / 2,
-      height: -20,
+      height: 20,
       axis: "y",
       name: "led-lens",
     });

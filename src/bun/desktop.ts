@@ -17,7 +17,7 @@ import { createAppController } from "./app-controller.ts";
 import { startCliServer } from "./cli-server.ts";
 import { createCloseGuard } from "./close-guard.ts";
 import { dialogs } from "./dialogs.ts";
-import { setFullFrameRate, type FrameRateResult } from "./frame-rate.ts";
+import { focusWebView, setFullFrameRate, type FrameRateResult } from "./frame-rate.ts";
 import { createAppUpdater } from "./updater.ts";
 import { loadWindowFrame, saveWindowFrame } from "./window-state.ts";
 
@@ -55,6 +55,10 @@ const editMenu = [
 ];
 
 const viewMenu = [
+  { label: "Items", action: "dock.items", accelerator: "Cmd+1" },
+  { label: "Parts", action: "dock.parts", accelerator: "Cmd+2" },
+  { label: "Finish & Art", action: "dock.finish", accelerator: "Cmd+3" },
+  { label: "Manufacturing", action: "dock.fab", accelerator: "Cmd+4" },
   { label: "2D", action: "view.2d" },
   { label: "3D", action: "view.3d" },
   { label: "3D Parts", action: "view.parts" },
@@ -276,6 +280,14 @@ export async function startDesktop(stepEntry: string) {
     const frameRateResult = applySettings(app.getSettings().settings);
     if (check) {
       void smokeCheck(rpc, frameRateResult);
+      return;
+    }
+    if (win.webview.ptr) {
+      try {
+        focusWebView(win.webview.ptr);
+      } catch (error) {
+        logError(error);
+      }
     }
   });
   if (!check) {

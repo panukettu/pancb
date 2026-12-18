@@ -12,7 +12,7 @@ import {
   rpc,
 } from "./rpc.ts";
 import { prepareClose, studio } from "./store.ts";
-import { runCommand } from "./studio/shell-store.ts";
+import { runMenuCommand } from "./studio/shell-store.ts";
 
 async function initialize() {
   listen();
@@ -31,7 +31,7 @@ function listen() {
   onDrcResult(studio.receiveDrc);
   onSettingsChanged(studio.update);
   onPrepareClose(prepareClose);
-  onMenuAction(runCommand);
+  onMenuAction(runMenuCommand);
   onUpdateState((state) => {
     if (state.error) {
       studio.fail(state.error);

@@ -13,7 +13,12 @@ import {
   placePartOps,
   presetOps,
 } from "../src/mainview/studio/actions.ts";
-import { openStarter, runCommand, startPlacement } from "../src/mainview/studio/shell-store.ts";
+import {
+  openStarter,
+  runCommand,
+  runMenuCommand,
+  startPlacement,
+} from "../src/mainview/studio/shell-store.ts";
 import { StudioShell } from "../src/mainview/studio/StudioShell.tsx";
 import type { PartCategory, SelectionTarget } from "../src/mainview/studio/types.ts";
 import { barPosition, emptyDrc, footprintThumbnail } from "../src/mainview/studio/view-model.ts";
@@ -574,6 +579,87 @@ test("a removed pin can be inspected in review without becoming a live selection
     render();
     expect(viewport?.selection).toEqual([]);
     expect(viewport?.netId).toBeUndefined();
+  } finally {
+    studio.update(saved);
+  }
+});
+
+test("dock commands toggle docks directly while menu actions honor key overrides without recursion", () => {
+  const saved = studio.getState();
+  try {
+    studio.update({ activePanel: "inspector", collapsed: true, photoMode: false });
+    runMenuCommand("dock.items");
+    expect(studio.getState()).toMatchObject({ activePanel: "netlist", collapsed: false });
+    runMenuCommand("dock.items");
+    expect(studio.getState().collapsed).toBe(true);
+    runMenuCommand("dock.parts");
+    expect(studio.getState()).toMatchObject({ activePanel: "footprints", collapsed: false });
+    runMenuCommand("dock.finish");
+    expect(studio.getState()).toMatchObject({ activePanel: "art", collapsed: false });
+    runMenuCommand("dock.fab");
+    expect(studio.getState()).toMatchObject({ activePanel: "drc", collapsed: false });
+    studio.update({
+      keybindings: [
+        { command: "view.photoMode", key: "Meta+2" },
+        { command: "dock.parts", key: "p" },
+      ],
+      collapsed: true,
+    });
+    runMenuCommand("dock.parts");
+    expect(studio.getState()).toMatchObject({ photoMode: true, collapsed: true });
+    runCommand("dock.parts");
+    expect(studio.getState()).toMatchObject({ activePanel: "footprints", collapsed: false });
+    studio.update({
+      keybindings: [
+        { command: "dock.parts", key: "Meta+1" },
+        { command: "dock.items", key: "Meta+2" },
+      ],
+      collapsed: true,
+    });
+    runMenuCommand("dock.items");
+    expect(studio.getState()).toMatchObject({ activePanel: "footprints", collapsed: false });
+    runMenuCommand("dock.parts");
+    expect(studio.getState()).toMatchObject({ activePanel: "netlist", collapsed: false });
+  } finally {
+    studio.update(saved);
+  }
+});
+
+test("viewport stays inactive behind modals and syncs 3D camera and airwire toggles with studio shell", () => {
+  const saved = studio.getState();
+  try {
+    studio.update({ viewMode: "2d", paletteOpen: false, templatePicker: null });
+    render();
+    expect(viewport?.inactive).toBe(false);
+    for (const patch of [
+      { paletteOpen: true },
+      { paletteOpen: false, templatePicker: "choose" as const },
+      { templatePicker: null, viewMode: "gerber" as const },
+    ]) {
+      studio.update(patch);
+      render();
+      expect(viewport?.inactive).toBe(true);
+    }
+    studio.update({ viewMode: "2d" });
+    render();
+    expect(viewport?.inactive).toBe(false);
+
+    viewport?.onCamera3dChange?.(true);
+    runCommand("view.toggle3d");
+    render();
+    expect(viewport?.cameraRequest?.preset).toBe("top");
+    viewport?.onCamera3dChange?.(false);
+    runCommand("view.toggle3d");
+    render();
+    expect(viewport?.cameraRequest?.preset).toBe("iso");
+
+    const beforeAirwires = viewport?.showAirwires;
+    viewport?.onToggleAirwires();
+    render();
+    expect(viewport?.showAirwires).toBe(!beforeAirwires);
+    viewport?.onToggleAirwires();
+    render();
+    expect(viewport?.showAirwires).toBe(beforeAirwires);
   } finally {
     studio.update(saved);
   }

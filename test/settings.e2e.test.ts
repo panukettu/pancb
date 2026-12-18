@@ -338,3 +338,35 @@ test("view shortcuts in an external keymap are listed as active", async () => {
   expect(keys).toMatch(/Isometric view\s*I/u);
   expect(keys).toMatch(/Backlight\s*B/u);
 });
+
+test("Templates and Gerber modals block board shortcuts and Keybindings reflects current pan gestures", async () => {
+  using view = new Bun.WebView(desktop);
+  await mount(view);
+  await view.evaluate('key(",",{metaKey:true}), key("ArrowRight")');
+  const ref = await view.evaluate<string>("dialog().innerText");
+  expect(ref).toContain("Quit pancb");
+  expect(ref).toContain("⇧Right drag");
+  expect(ref).not.toContain("Two-finger scroll");
+  await view.click(close);
+
+  await view.evaluate('menu("templates.open")');
+  await view.evaluate('key("r"), key("f")');
+  expect(await view.evaluate("state().project.dirty")).toBe(false);
+  await view.click('[aria-label="Close templates"]');
+
+  await view.click('[aria-label="Gerber"]');
+  await view.evaluate('key("r"), key("f")');
+  expect(await view.evaluate("state().project.dirty")).toBe(false);
+  await view.click('[aria-label="Close Gerber"]');
+
+  await view.evaluate('update({keybindings:[{command:"dock.parts",key:"o"}]})');
+  await view.evaluate('key(",",{metaKey:true}), key("ArrowRight")');
+  const docks = await view.evaluate<string>(
+    `[...dialog().querySelectorAll('section')].find(el=>el.querySelector('h3').textContent==="Board docks").innerText`,
+  );
+  const unavailable = await view.evaluate<string>(
+    `[...dialog().querySelectorAll('section')].find(el=>el.querySelector('h3').textContent==="Unavailable in this studio")?.innerText ?? ""`,
+  );
+  expect(docks).toMatch(/Parts[\s\S]*O[\s\S]*⌘2/u);
+  expect(unavailable).not.toContain("Parts");
+});

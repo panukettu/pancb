@@ -32,6 +32,7 @@ export interface ShellState {
   route: RouteSessionHint | null;
   hover: HoverTarget;
   camera: { preset: CameraPreset; nonce: number } | null;
+  camera3d: boolean;
 }
 
 export interface SelectionTarget {

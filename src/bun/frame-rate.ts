@@ -50,6 +50,20 @@ function findWKWebView(view: ObjectId) {
   return isKindOf(inner, "WKWebView") ? inner : null;
 }
 
+export function focusWebView(view: ObjectId): void {
+  withPool(() => {
+    const webview = findWKWebView(view);
+    if (webview === null) {
+      return;
+    }
+    const window = onMainThread(webview, "window", [], true);
+    if (window === null || !responds(window, "makeFirstResponder:")) {
+      return;
+    }
+    onMainThread(window, "makeFirstResponder:", [{ id: webview }]);
+  });
+}
+
 export function setFullFrameRate(view: ObjectId, full: boolean): FrameRateResult {
   return withPool(() => {
     const webview = findWKWebView(view);

@@ -408,6 +408,15 @@ function ModPreview(source: ImportSource) {
     </>
   );
 }
+function readModFile(
+  file: File,
+  setSource: (update: (prev: ImportSource) => ImportSource) => void,
+) {
+  void attempt(async () => {
+    const text = await file.text();
+    setSource((prev) => ({ ...prev, originPath: file.name, text }));
+  });
+}
 function ImportMod() {
   const [source, setSource] = useState({ text: "", originPath: "Clipboard", license: "" });
   return (
@@ -419,10 +428,9 @@ function ImportMod() {
           accept=".kicad_mod"
           onChange={(e) => {
             const file = e.target.files?.[0];
+            e.currentTarget.value = "";
             if (file) {
-              void attempt(async () =>
-                setSource({ ...source, originPath: file.name, text: await file.text() }),
-              );
+              readModFile(file, setSource);
             }
           }}
         />

@@ -59,12 +59,12 @@ function frontContact(plan: ShroudPlan, x: number, index: number): BodyPrimitive
   const z = shroud.height / 2;
   const name = `contact-${index + 1}`;
   if (plan.round) {
-    const start = { x, y: back };
+    const start = { x, y: back - length };
     return cylinder3d({
       at: start,
       z,
       radius: plan.pin / 2,
-      height: -length,
+      height: length,
       axis: "y",
       color: plan.pinColor,
       name,

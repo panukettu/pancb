@@ -597,7 +597,8 @@ function generateGrid(d: GridDefaults, params: FootprintParams): EmbeddedFootpri
     w: num(params, "bodyWidth") || mm((cols - 1 + 2 * d.margin) * pitch),
     h: num(params, "bodyLength") || mm((rows - 1 + 2 * d.margin) * pitch),
   };
-  const standoff = d.pads ? 0 : mm(num(params, "land") * 0.6);
+  const height = num(params, "height");
+  const standoff = d.pads ? 0 : mm(Math.min(num(params, "land") * 0.6, height * 0.5));
   return assembleFootprint({
     name: `${d.label}-${rows * cols}_${rows}x${cols}_${fmt(body.w)}x${fmt(body.h)}mm_P${fmt(pitch)}mm_${text(params, "maskMode").toUpperCase()}_${density}`,
     family: d.id,
@@ -605,7 +606,7 @@ function generateGrid(d: GridDefaults, params: FootprintParams): EmbeddedFootpri
     mount: "smd",
     density,
     pads: gridPads(d, params, density),
-    body: { size: body, height: num(params, "height"), standoff, color: COLORS.body },
+    body: { size: body, height, standoff, color: COLORS.body },
     courtyardExcess: IPC_BGA[density].courtyard,
     pin1Mark: true,
     pin1Number: "A1",

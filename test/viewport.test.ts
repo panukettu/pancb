@@ -225,7 +225,7 @@ const browserEntry = `
   const props = {
     doc, drc: { violations: [issue] }, activeSide: "top", selection: [], units: "mm",
     onHoverChange: target => hover.push(target.kind), onCursorMove() {}, onActiveSideChange() {},
-    onSelect() {}, onRouteHint() {}, onDispatch: ops => edits.push(...ops),
+    onSelect() {}, onRouteHint() {}, onToggleAirwires() {}, onDispatch: ops => edits.push(...ops),
   };
   const mount = (focusPoint, options) => flushSync(() =>
     root.render(<UnifiedViewport {...props} focusPoint={focusPoint} {...options} />));
@@ -1249,4 +1249,53 @@ test("Shapr3D navigation orbits on right-drag, pans with Shift/middle, and zooms
     smallWheelZoomed: true,
     largeWheelZoomed: true,
   });
+});
+
+test("Alt+wheel clamps extreme deltas, line-mode Shift+wheel pans, and invalid pinch scales are ignored", async () => {
+  using view = new Bun.WebView({ width: 960, height: 720 });
+  await loadViewport(view);
+  const result = await view.evaluate<{
+    clampedPitch: number;
+    linePanDelta: number;
+    pinchSafe: boolean;
+  }>(`(() => {
+    mount({x: 5, y: 35});
+    const canvas = document.querySelector("canvas");
+    const angle = () => document.querySelector(".cube-face").parentElement.style.transform;
+    const pinX = () => parseFloat(document.querySelector(".drc-pin button").style.left);
+    flushSync(() => canvas.dispatchEvent(new WheelEvent("wheel", {altKey: true, deltaY: 1000})));
+    const pitchMatch = /rotateX\\(([\\d.]+)deg\\)/.exec(angle());
+    const clampedPitch = pitchMatch ? parseFloat(pitchMatch[1]) : NaN;
+    const beforePan = pinX();
+    flushSync(() => canvas.dispatchEvent(new WheelEvent("wheel", {shiftKey: true, deltaMode: 1, deltaX: -3, deltaY: 0})));
+    const linePanDelta = pinX() - beforePan;
+    const beforePinch = pinX();
+    const bad = new Event("gesturechange", {cancelable: true});
+    Object.defineProperty(bad, "scale", {value: 0});
+    flushSync(() => canvas.dispatchEvent(bad));
+    const afterPinch = pinX();
+    return {clampedPitch, linePanDelta, pinchSafe: Number.isFinite(afterPinch) && Math.abs(afterPinch - beforePinch) < 0.01};
+  })()`);
+  expect(result.clampedPitch).toBeCloseTo(26.4, 1);
+  expect(result.linePanDelta).toBeGreaterThan(20);
+  expect(result.pinchSafe).toBe(true);
+});
+
+test("interrupting an iso-to-top tween reports actual 3D camera state back", async () => {
+  using view = new Bun.WebView({ width: 960, height: 720 });
+  await loadViewport(view);
+  const reported = await view.evaluate<boolean[]>(`(() => {
+    const events = [];
+    const frames = [];
+    window.requestAnimationFrame = cb => frames.push(cb);
+    window.cancelAnimationFrame = () => {};
+    mount(null, {cameraRequest: {preset: "iso", nonce: 1}, onCamera3dChange: v => events.push(v)});
+    mount(null, {cameraRequest: {preset: "top", nonce: 2}, onCamera3dChange: v => events.push(v)});
+    const cb = frames.pop();
+    if (cb) cb(performance.now() + 100);
+    const canvas = document.querySelector("canvas");
+    flushSync(() => canvas.dispatchEvent(new WheelEvent("wheel", {clientX: 480, clientY: 360, deltaY: -40})));
+    return events;
+  })()`);
+  expect(reported.at(-1)).toBe(true);
 });

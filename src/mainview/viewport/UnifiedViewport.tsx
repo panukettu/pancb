@@ -306,18 +306,27 @@ function shortcut(props: Props, id: string, key: string) {
 }
 const ORBIT_DEG_PER_PX = 0.22;
 
-function clampDelta(value: number, max: number) {
-  return Math.max(-max, Math.min(max, value));
+function wheelDelta(value: number, deltaMode: number, max: number) {
+  const scaled = deltaMode === 0 ? value : value * 16;
+  return Math.max(-max, Math.min(max, scaled));
 }
 function wheelCamera(e: WheelEvent, cam: Camera, pos: Point2D, z: number) {
   if (e.shiftKey) {
-    return panCamera(cam, -clampDelta(e.deltaX, 120) * 0.75, -clampDelta(e.deltaY, 120) * 0.75);
+    return panCamera(
+      cam,
+      -wheelDelta(e.deltaX, e.deltaMode, 120) * 0.75,
+      -wheelDelta(e.deltaY, e.deltaMode, 120) * 0.75,
+    );
   }
   if (e.altKey) {
-    return orbitCamera(cam, -e.deltaX, e.deltaY, ORBIT_DEG_PER_PX);
+    return orbitCamera(
+      cam,
+      -wheelDelta(e.deltaX, e.deltaMode, 120),
+      wheelDelta(e.deltaY, e.deltaMode, 120),
+      ORBIT_DEG_PER_PX,
+    );
   }
-  const raw = e.deltaMode === 0 ? e.deltaY : e.deltaY * 16;
-  const delta = clampDelta(raw, e.ctrlKey ? 60 : 120);
+  const delta = wheelDelta(e.deltaY, e.deltaMode, e.ctrlKey ? 60 : 120);
   const rate = e.ctrlKey ? 0.005 : 0.0012;
   return zoomCameraAtPointer(cam, pos.x, pos.y, Math.exp(-delta * rate), z);
 }
@@ -374,15 +383,14 @@ function sameHover(a: HoverTarget, b: HoverTarget) {
   }
   return a.kind === b.kind && hoverId(a) === hoverId(b);
 }
-function editableKey(e: KeyboardEvent) {
+function editableTarget(target: EventTarget | null) {
   return (
-    e.target instanceof HTMLInputElement ||
-    e.target instanceof HTMLTextAreaElement ||
-    e.target instanceof HTMLSelectElement ||
-    e.metaKey ||
-    e.ctrlKey ||
-    e.altKey
+    target instanceof HTMLElement &&
+    (target.matches("input,textarea,select") || target.isContentEditable)
   );
+}
+function editableKey(e: KeyboardEvent) {
+  return e.isComposing || editableTarget(e.target) || e.metaKey || e.ctrlKey || e.altKey;
 }
 interface TouchPair {
   center: Point2D;
@@ -420,6 +428,7 @@ class Studio {
   private pendingDraw?: PendingDraw;
   private pinchScale = 1;
   private sized = false;
+  private reported3d?: boolean;
   private lastOutline?: Point2D;
   private readonly events = new AbortController();
   private readonly observer = new ResizeObserver(() => this.resize());
@@ -467,9 +476,15 @@ class Studio {
   }
   private pinch(e: Event) {
     e.preventDefault();
-    if (this.touches.size || !("scale" in e) || typeof e.scale !== "number") {
+    if (
+      this.touches.size ||
+      !("scale" in e) ||
+      typeof e.scale !== "number" ||
+      !(e.scale > 0 && this.pinchScale > 0)
+    ) {
       return;
     }
+    globalThis.cancelAnimationFrame?.(this.animation);
     const { camera } = this.state;
     const pos =
       e instanceof MouseEvent
@@ -639,7 +654,15 @@ class Studio {
     const preset = this.props.cameraRequest?.preset ?? this.props.activeSide;
     const fitted = fitStudioCamera(this.props.doc, w, h, preset, this.props.panOpen);
     const point = this.props.focusPoint;
-    this.update({ camera: point ? focus(fitted, point) : fitted });
+    const camera = point ? focus(fitted, point) : fitted;
+    this.report3d(!flatView(camera));
+    this.update({ camera });
+  }
+  private report3d(in3d: boolean) {
+    if (in3d !== this.reported3d) {
+      this.reported3d = in3d;
+      this.props.onCamera3dChange?.(in3d);
+    }
   }
   private setCamera(camera: Camera) {
     this.lastOutline = undefined;
@@ -647,6 +670,7 @@ class Studio {
     if (side !== visibleSide(this.state.camera)) {
       this.props.onActiveSideChange(side);
     }
+    this.report3d(!flatView(camera));
     this.update({ camera, hover: none, hoveredHandle: undefined });
   }
   private animate(to: Camera) {
@@ -673,6 +697,7 @@ class Studio {
   }
   preset(preset: CameraPreset) {
     const { widthPx, heightPx } = this.state.camera;
+    this.report3d(preset !== "top" && preset !== "bottom");
     this.animate(fitStudioCamera(this.props.doc, widthPx, heightPx, preset, this.props.panOpen));
   }
   private fit() {
@@ -1097,15 +1122,6 @@ const fill: CSSProperties = {
   height: "100%",
   display: "block",
 };
-function useNets(value: boolean) {
-  const [nets, setNets] = useState(value);
-  const [external, setExternal] = useState(value);
-  if (value !== external) {
-    setExternal(value);
-    setNets(value);
-  }
-  return { nets, toggle: () => setNets(!nets) };
-}
 function overlayProps(props: Props, state: ViewState) {
   const doc = state.preview ?? props.doc;
   return {
@@ -1127,7 +1143,7 @@ function overlayProps(props: Props, state: ViewState) {
     dragging: Boolean(state.preview),
   };
 }
-function useViewportProps(input: UnifiedViewportProps, showAirwires: boolean): Props {
+function useViewportProps(input: UnifiedViewportProps): Props {
   const { doc, proposal } = input;
   const review = useMemo(() => {
     if (!proposal) {
@@ -1140,11 +1156,10 @@ function useViewportProps(input: UnifiedViewportProps, showAirwires: boolean): P
       markers: diffMarkers(boardIndex(doc), proposal, boardIndex(previewDoc)),
     };
   }, [doc, proposal]);
-  return useMemo(() => ({ ...input, ...review, showAirwires }), [input, review, showAirwires]);
+  return useMemo(() => ({ ...input, ...review }), [input, review]);
 }
 function Viewport(input: UnifiedViewportProps) {
-  const { nets, toggle } = useNets(input.showAirwires);
-  const props = useViewportProps(input, nets);
+  const props = useViewportProps(input);
   const canvas = useRef<HTMLCanvasElement>(null);
   const overlay = useRef<HTMLCanvasElement>(null);
   const { state, onPreset, onOrbit } = useStudio(canvas, overlay, props);
@@ -1167,7 +1182,7 @@ function Viewport(input: UnifiedViewportProps) {
         camera={state.camera}
         onPreset={onPreset}
         onOrbit={onOrbit}
-        onToggleNets={toggle}
+        onToggleNets={props.onToggleAirwires}
       />
     </div>
   );

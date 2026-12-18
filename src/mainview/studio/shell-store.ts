@@ -28,6 +28,7 @@ let state: ShellState = {
   route: null,
   hover: { kind: "none" },
   camera: null,
+  camera3d: false,
 };
 const listeners = new Set<() => void>();
 
@@ -103,7 +104,10 @@ export function confirmPlacement(point: Point2D, rotDeg: number, side: BoardSide
 }
 
 export function requestCamera(preset: CameraPreset) {
-  updateShell({ camera: { preset, nonce: (state.camera?.nonce ?? 0) + 1 } });
+  updateShell({
+    camera: { preset, nonce: (state.camera?.nonce ?? 0) + 1 },
+    camera3d: preset !== "top" && preset !== "bottom",
+  });
 }
 
 export function commit(ops: BoardOp[]) {
@@ -177,6 +181,10 @@ function escape() {
 }
 const studioCommands: Record<string, () => void> = {
   ...commands,
+  "dock.items": () => toggleDock("items"),
+  "dock.parts": () => toggleDock("parts"),
+  "dock.finish": () => toggleDock("finish"),
+  "dock.fab": () => toggleDock("fab"),
   "guides.open": openGuides,
   "settings.open": () => updateShell({ settingsOpen: true }),
   "tool.select": escape,
@@ -189,16 +197,22 @@ const studioCommands: Record<string, () => void> = {
   "view.3d": () => requestCamera("iso"),
   "view.backlight": () => studio.update({ backlight: !studio.getState().backlight }),
   "view.parts": () => studio.update({ showParts: !studio.getState().showParts }),
-  "view.toggle3d": () => requestCamera(state.camera?.preset === "iso" ? "top" : "iso"),
+  "view.toggle3d": () => requestCamera(state.camera3d ? "top" : "iso"),
   "tool.place": () => studio.showPanel(dockPanel("parts")),
 };
 export function hasCommand(id: string) {
   return Object.hasOwn(studioCommands, id);
 }
 
+export function hasModalOverlay(s = studio.getState()) {
+  return s.paletteOpen || Boolean(s.templatePicker) || s.viewMode === "gerber";
+}
 function allowed(id: string) {
   const { viewMode, pendingProposal } = studio.getState();
   if (pendingProposal && id.startsWith("edit.")) {
+    return false;
+  }
+  if (id.startsWith("dock.") && hasModalOverlay()) {
     return false;
   }
   return (
@@ -207,6 +221,20 @@ function allowed(id: string) {
     id.startsWith("edit.") ||
     ["settings.open", "guides.open", "templates.open", "pan.toggle", "tool.select"].includes(id)
   );
+}
+export function runMenuCommand(id: string) {
+  if (id.startsWith("dock.")) {
+    const dock = id.slice(5);
+    const chord = Object.entries(dockKeys).find(([, value]) => value === dock)?.[0];
+    const override = chord
+      ? studio.getState().keybindings.find((b) => b.key.toLowerCase() === chord)
+      : undefined;
+    if (override) {
+      runCommand(override.command);
+      return;
+    }
+  }
+  runCommand(id);
 }
 export function runCommand(id: string) {
   if (state.settingsOpen || !hasCommand(id) || !allowed(id)) {
@@ -238,15 +266,14 @@ function typing(event: KeyboardEvent) {
   return editing && ((!event.metaKey && !event.ctrlKey) || event.key.toLowerCase() === "z");
 }
 function ignored(event: KeyboardEvent) {
-  const { paletteOpen, templatePicker, viewMode, panDrawerOpen } = studio.getState();
-  if (paletteOpen || templatePicker || viewMode === "gerber") {
+  if (hasModalOverlay()) {
     if (event.key === "Escape") {
       event.stopPropagation();
     }
     return true;
   }
   if (event.key === "Escape") {
-    return yieldEscape(event, panDrawerOpen);
+    return yieldEscape(event, studio.getState().panDrawerOpen);
   }
   return Boolean(state.placement && ["r", "f"].includes(keyName(event))) || typing(event);
 }

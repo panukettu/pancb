@@ -69,6 +69,7 @@ function Routing() {
           accept=".ses"
           onChange={(e) => {
             const file = e.target.files?.[0];
+            e.currentTarget.value = "";
             if (file) {
               void attempt(async () => loadSes(file));
             }
