@@ -1214,6 +1214,13 @@ test("Shapr3D navigation orbits on right-drag, pans with Shift/middle, and zooms
     const afterOrbitPin = pinPos();
     const orbitPivotLocked = Math.hypot(afterOrbitPin.x - beforeOrbitPin.x, afterOrbitPin.y - beforeOrbitPin.y) < 1;
     const rightOrbit = angle();
+    // Middle-drag in 3D ISO view keeps the grabbed mouse spot glued 1:1 to the cursor
+    const beforeMidPin = pinPos();
+    flushSync(() => canvas.dispatchEvent(new PointerEvent("pointerdown", {pointerId: 5, clientX: beforeMidPin.x, clientY: beforeMidPin.y, button: 1})));
+    flushSync(() => canvas.dispatchEvent(new PointerEvent("pointermove", {pointerId: 5, clientX: beforeMidPin.x + 80, clientY: beforeMidPin.y - 50, button: 1})));
+    flushSync(() => canvas.dispatchEvent(new PointerEvent("pointerup", {pointerId: 5, clientX: beforeMidPin.x + 80, clientY: beforeMidPin.y - 50, button: 1})));
+    const afterMidPin = pinPos();
+    const middlePanLocked = Math.hypot(afterMidPin.x - (beforeMidPin.x + 80), afterMidPin.y - (beforeMidPin.y - 50)) < 1 && angle() === rightOrbit;
     // Shift + right-drag pans without changing orbit angle
     const beforeShiftX = pinX();
     flushSync(() => canvas.dispatchEvent(new PointerEvent("pointerdown", {pointerId: 2, clientX: 400, clientY: 300, button: 2, shiftKey: true})));
@@ -1227,15 +1234,16 @@ test("Shapr3D navigation orbits on right-drag, pans with Shift/middle, and zooms
     // Small fractional macOS scroll wheel tick AND large tick both zoom without orbiting
     const beforeSmallX = pinX();
     flushSync(() => canvas.dispatchEvent(new WheelEvent("wheel", {clientX: 480, clientY: 360, deltaY: -12.5})));
-    const smallWheelZoomed = angle() === rightOrbit && Math.abs(pinX() - beforeSmallX) > 0.5;
+    const smallWheelZoomed = angle() === rightOrbit && Math.abs(pinX() - beforeSmallX) > 0.2;
     const beforeLargeX = pinX();
     flushSync(() => canvas.dispatchEvent(new WheelEvent("wheel", {clientX: 480, clientY: 360, deltaY: -120})));
     const largeWheelZoomed = angle() === rightOrbit && Math.abs(pinX() - beforeLargeX) > 1;
-    return {rightOrbit, orbitPivotLocked, shiftRightPanned, shiftWheelPanned, smallWheelZoomed, largeWheelZoomed};
+    return {rightOrbit, orbitPivotLocked, middlePanLocked, shiftRightPanned, shiftWheelPanned, smallWheelZoomed, largeWheelZoomed};
   })()`);
   expect(result).toMatchObject({
     rightOrbit: expect.stringMatching(/rotateX\([1-9].*rotateZ\(-/u),
     orbitPivotLocked: true,
+    middlePanLocked: true,
     shiftRightPanned: true,
     shiftWheelPanned: true,
     smallWheelZoomed: true,

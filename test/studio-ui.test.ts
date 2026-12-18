@@ -522,7 +522,7 @@ test("view switch keeps both canvases mounted, fits beside Pan and resets the sh
   using view = new Bun.WebView({ width: 1280, height: 600 });
   await mountStudio(view);
   const angle = await view.evaluate<string>("boardAngle()");
-  expect(angle).toContain("40deg");
+  expect(angle).toContain("22deg");
   await view.click('[aria-label="Schematic"]');
   await view.evaluate(
     `void (window.sheet = document.querySelector('[aria-label="Schematic sheet"]'))`,

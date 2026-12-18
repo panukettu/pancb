@@ -29,6 +29,7 @@ import {
   orbitCamera,
   orbitCameraAround,
   panCamera,
+  panCameraAround,
   resizeStudioCamera,
   screenToBoardPlane,
   zoomCameraAtPointer,
@@ -303,18 +304,24 @@ function shortcut(props: Props, id: string, key: string) {
     props.onDispatch([{ op: "update-component", id, patch: { side } }], "Flip component");
   }
 }
+const ORBIT_DEG_PER_PX = 0.22;
+
+function clampDelta(value: number, max: number) {
+  return Math.max(-max, Math.min(max, value));
+}
 function wheelCamera(e: WheelEvent, cam: Camera, pos: Point2D, z: number) {
   if (e.shiftKey) {
-    return panCamera(cam, -e.deltaX, -e.deltaY);
+    return panCamera(cam, -clampDelta(e.deltaX, 120) * 0.75, -clampDelta(e.deltaY, 120) * 0.75);
   }
   if (e.altKey) {
-    return orbitCamera(cam, -e.deltaX, e.deltaY);
+    return orbitCamera(cam, -e.deltaX, e.deltaY, ORBIT_DEG_PER_PX);
   }
-  const rate = e.ctrlKey ? 0.01 : 0.002;
-  const delta = e.deltaMode === 0 ? e.deltaY : e.deltaY * 16;
+  const raw = e.deltaMode === 0 ? e.deltaY : e.deltaY * 16;
+  const delta = clampDelta(raw, e.ctrlKey ? 60 : 120);
+  const rate = e.ctrlKey ? 0.005 : 0.0012;
   return zoomCameraAtPointer(cam, pos.x, pos.y, Math.exp(-delta * rate), z);
 }
-function orbitPivot(doc: BoardDocument, camera: Camera, start: Point2D | null): Point3D {
+function navigationPivot(doc: BoardDocument, camera: Camera, start: Point2D | null): Point3D {
   const { minX, maxX, minY, maxY } = contourBBox(doc.board.outline);
   const pad = Math.max(maxX - minX, maxY - minY) * 0.5;
   const nearBoard =
@@ -331,11 +338,13 @@ function orbitPivot(doc: BoardDocument, camera: Camera, start: Point2D | null): 
 function navigationCamera(g: Gesture, p: Point2D) {
   const d = offset(p, g.screen, -1);
   if (g.navigation !== "orbit") {
-    return panCamera(g.camera, d.x, d.y);
+    return g.pivot
+      ? panCameraAround(g.camera, g.screen, p, g.pivot)
+      : panCamera(g.camera, d.x, d.y);
   }
   return g.pivot
-    ? orbitCameraAround(g.camera, d.x, -d.y, g.pivot)
-    : orbitCamera(g.camera, d.x, -d.y);
+    ? orbitCameraAround(g.camera, d.x, -d.y, g.pivot, ORBIT_DEG_PER_PX)
+    : orbitCamera(g.camera, d.x, -d.y, ORBIT_DEG_PER_PX);
 }
 function currentPreset(camera: Camera): CameraPreset {
   return flatView(camera) ? visibleSide(camera) : "iso";
@@ -385,7 +394,9 @@ function touchPair(points: Map<number, Point2D>): TouchPair | undefined {
 }
 function touchCamera(camera: Camera, from: TouchPair, to: TouchPair, z: number) {
   const d = offset(to.center, from.center, -1);
-  const moved = flatView(camera) ? panCamera(camera, d.x, d.y) : orbitCamera(camera, d.x, -d.y);
+  const moved = flatView(camera)
+    ? panCamera(camera, d.x, d.y)
+    : orbitCamera(camera, d.x, -d.y, ORBIT_DEG_PER_PX);
   return zoomCameraAtPointer(moved, to.center.x, to.center.y, to.span / Math.max(1, from.span), z);
 }
 
@@ -464,14 +475,9 @@ class Studio {
       e instanceof MouseEvent
         ? local(this.canvas, e)
         : { x: camera.widthPx / 2, y: camera.heightPx / 2 };
+    const factor = Math.max(0.85, Math.min(1.18, e.scale / this.pinchScale));
     this.setCamera(
-      zoomCameraAtPointer(
-        camera,
-        pos.x,
-        pos.y,
-        e.scale / this.pinchScale,
-        surfaceZ(this.props.doc, camera),
-      ),
+      zoomCameraAtPointer(camera, pos.x, pos.y, factor, surfaceZ(this.props.doc, camera)),
     );
     this.pinchScale = e.scale;
   }
@@ -724,7 +730,7 @@ class Studio {
       start: start ?? pos,
       camera,
       navigation: nav,
-      pivot: nav === "orbit" ? orbitPivot(this.props.doc, camera, start) : undefined,
+      pivot: nav ? navigationPivot(this.props.doc, camera, start) : undefined,
       target: none,
       handle: "move",
     });

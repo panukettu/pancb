@@ -209,11 +209,16 @@ export function screenToBoardPlane(
   const t = (planeZ - near.z) / dir.z;
   return t < 0 ? null : { x: near.x + t * dir.x, y: near.y + t * dir.y };
 }
-export function orbitCamera(s: StudioCameraState, dx: number, dy: number): StudioCameraState {
+export function orbitCamera(
+  s: StudioCameraState,
+  dx: number,
+  dy: number,
+  degPerPx = 0.4,
+): StudioCameraState {
   return {
     ...s,
-    yawDeg: (s.yawDeg - dx * 0.4) % 360,
-    pitchDeg: MathUtils.clamp(s.pitchDeg + dy * 0.4, 0, 180),
+    yawDeg: (s.yawDeg - dx * degPerPx) % 360,
+    pitchDeg: MathUtils.clamp(s.pitchDeg + dy * degPerPx, 0, 180),
   };
 }
 function orientationOf(s: StudioCameraState, out: Quaternion) {
@@ -232,8 +237,9 @@ export function orbitCameraAround(
   dx: number,
   dy: number,
   pivot: Point3D,
+  degPerPx = 0.4,
 ): StudioCameraState {
-  const next = orbitCamera(s, dx, dy);
+  const next = orbitCamera(s, dx, dy, degPerPx);
   const local = SCRATCH_V1.set(s.targetX - pivot.x, s.targetY - pivot.y, s.targetZ - pivot.z);
   local.applyQuaternion(orientationOf(s, SCRATCH_Q0).invert());
   const s0 = depthScale(s, local.z);
@@ -259,6 +265,38 @@ export function panCamera(s: StudioCameraState, dx: number, dy: number): StudioC
     targetZ: s.targetZ + offset.z,
   };
 }
+function panScreenAt(s: StudioCameraState, dx: number, dy: number, pivot: Point3D) {
+  const q = orientationOf(s, SCRATCH_Q0);
+  const inv = SCRATCH_Q1.copy(q).invert();
+  const local = SCRATCH_V1.set(s.targetX - pivot.x, s.targetY - pivot.y, s.targetZ - pivot.z);
+  local.applyQuaternion(inv);
+  const scale = MathUtils.clamp(depthScale(s, local.z), 0.1, 4) / s.orthoZoom;
+  const delta = SCRATCH_V2.set(-dx, dy, 0).applyQuaternion(q).multiplyScalar(scale);
+  return {
+    ...s,
+    targetX: s.targetX + delta.x,
+    targetY: s.targetY + delta.y,
+    targetZ: s.targetZ + delta.z,
+  };
+}
+export function panCameraAround(
+  s: StudioCameraState,
+  from: Point2D,
+  to: Point2D,
+  pivot: Point3D,
+): StudioCameraState {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  if (Math.abs(s.pitchDeg - 90) >= 18) {
+    const start = screenToBoardPlane(s, from.x, from.y, pivot.z);
+    const now = screenToBoardPlane(s, to.x, to.y, pivot.z);
+    const limit = (Math.hypot(dx, dy) * 3.5) / s.orthoZoom + 1;
+    if (start && now && Math.hypot(now.x - start.x, now.y - start.y) <= limit) {
+      return { ...s, targetX: s.targetX + start.x - now.x, targetY: s.targetY + start.y - now.y };
+    }
+  }
+  return panScreenAt(s, dx, dy, pivot);
+}
 export function zoomCameraAtPointer(
   s: StudioCameraState,
   x: number,
@@ -266,11 +304,15 @@ export function zoomCameraAtPointer(
   factor: number,
   z = s.targetZ,
 ): StudioCameraState {
-  const before = screenToBoardPlane(s, x, y, z);
   const orthoZoom = MathUtils.clamp(s.orthoZoom * factor, 0.02, 2000);
   const next = { ...s, orthoZoom, distance: Math.max(40, (s.distance * s.orthoZoom) / orthoZoom) };
+  if (Math.abs(s.pitchDeg - 90) < 12) {
+    return next;
+  }
+  const before = screenToBoardPlane(s, x, y, z);
   const after = screenToBoardPlane(next, x, y, z);
-  if (!before || !after) {
+  const shift = before && after ? Math.hypot(before.x - after.x, before.y - after.y) : Infinity;
+  if (!before || !after || shift > Math.max(s.widthPx, s.heightPx) / orthoZoom) {
     return next;
   }
   return {
