@@ -527,7 +527,7 @@ test("a fresh DRC focus request recenters the same violation after panning", asy
   await view.evaluate("mount({x:5, y:35})");
   expect(await view.evaluate(pin)).toBeCloseTo(480);
   await view.evaluate(`flushSync(() => document.querySelector("canvas").dispatchEvent(
-    new WheelEvent("wheel", {deltaX: 80})))`);
+    new WheelEvent("wheel", {shiftKey: true, deltaX: 80})))`);
   expect(await view.evaluate(pin)).not.toBeCloseTo(480);
   await view.evaluate("window.requestAnimationFrame = cb => cb(performance.now() + 400)");
   await view.evaluate("mount({x:5, y:35})");
@@ -1186,5 +1186,46 @@ test("hiding 3D parts reveals the bare board and skips hidden body raycasts", as
     hiddenHit: undefined,
     changed: true,
     restored: true,
+  });
+});
+
+test("Shapr3D navigation orbits on right-drag/trackpad, pans with Shift/middle, and zooms on mouse wheel", async () => {
+  using view = new Bun.WebView({ width: 960, height: 720 });
+  await loadViewport(view);
+  const result = await view.evaluate(`(() => {
+    mount({x: 5, y: 35});
+    const canvas = document.querySelector("canvas");
+    const angle = () => document.querySelector(".cube-face").parentElement.style.transform;
+    const pinX = () => parseFloat(document.querySelector(".drc-pin button").style.left);
+    const startX = pinX();
+    // Right-drag right & up orbits turntable right (yaw < 0) and tilts into 3D (pitch > 0)
+    drag(30, 15, 35, 30, 2);
+    const rightOrbit = angle();
+    // Shift + right-drag pans without changing orbit angle
+    canvas.setPointerCapture = () => {};
+    flushSync(() => canvas.dispatchEvent(new PointerEvent("pointerdown", {pointerId: 2, clientX: 400, clientY: 300, button: 2, shiftKey: true})));
+    flushSync(() => canvas.dispatchEvent(new PointerEvent("pointermove", {pointerId: 2, clientX: 460, clientY: 300, button: 2, shiftKey: true})));
+    flushSync(() => canvas.dispatchEvent(new PointerEvent("pointerup", {pointerId: 2, clientX: 460, clientY: 300, button: 2, shiftKey: true})));
+    const shiftRightPanned = pinX() > startX + 30 && angle() === rightOrbit;
+    // Two-finger trackpad scroll orbits; Shift + trackpad scroll pans
+    flushSync(() => canvas.dispatchEvent(new WheelEvent("wheel", {deltaX: -20, deltaY: 15})));
+    const trackpadOrbited = angle() !== rightOrbit;
+    const beforeShiftPan = pinX();
+    const beforeShiftAngle = angle();
+    flushSync(() => canvas.dispatchEvent(new WheelEvent("wheel", {shiftKey: true, deltaX: -50, deltaY: 0})));
+    const shiftTrackpadPanned = pinX() > beforeShiftPan + 20 && angle() === beforeShiftAngle;
+    // Discrete mouse wheel zooms without changing orbit angle
+    const beforeWheelAngle = angle();
+    const beforeWheelX = pinX();
+    flushSync(() => canvas.dispatchEvent(new WheelEvent("wheel", {clientX: 480, clientY: 360, deltaY: -120})));
+    const wheelZoomed = angle() === beforeWheelAngle && Math.abs(pinX() - beforeWheelX) > 1;
+    return {rightOrbit, shiftRightPanned, trackpadOrbited, shiftTrackpadPanned, wheelZoomed};
+  })()`);
+  expect(result).toMatchObject({
+    rightOrbit: expect.stringMatching(/rotateX\([1-9].*rotateZ\(-/u),
+    shiftRightPanned: true,
+    trackpadOrbited: true,
+    shiftTrackpadPanned: true,
+    wheelZoomed: true,
   });
 });

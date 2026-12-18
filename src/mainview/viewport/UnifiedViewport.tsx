@@ -151,7 +151,7 @@ function itemFor(doc: BoardDocument, state: ViewState, props: Props) {
   return manipulator(doc, id, camera.orthoZoom);
 }
 function navigation(e: PointerEvent) {
-  if (e.button === 1 || e.shiftKey) {
+  if (e.button === 1 || (e.button === 2 && e.shiftKey)) {
     return "pan";
   }
   if (e.button === 2 || e.altKey) {
@@ -295,25 +295,36 @@ function shortcut(props: Props, id: string, key: string) {
     props.onDispatch([{ op: "update-component", id, patch: { side } }], "Flip component");
   }
 }
-function isScroll(e: WheelEvent) {
-  return e.deltaMode === 0 && (e.deltaX !== 0 || Math.abs(e.deltaY) < 45);
+function wheelStep(e: WheelEvent) {
+  return "wheelDeltaY" in e && typeof e.wheelDeltaY === "number" ? Math.abs(e.wheelDeltaY) : 0;
+}
+function isTrackpad(e: WheelEvent) {
+  if (e.deltaMode !== 0) {
+    return false;
+  }
+  if (e.deltaX !== 0 || !Number.isInteger(e.deltaY)) {
+    return true;
+  }
+  const step = wheelStep(e);
+  return step >= 120 && step % 120 === 0 ? false : Math.abs(e.deltaY) < 40;
 }
 function wheelCamera(e: WheelEvent, cam: Camera, pos: Point2D, z: number) {
-  const scroll = isScroll(e);
-  if (e.altKey) {
-    return orbitCamera(cam, e.deltaX, e.deltaY);
+  if (e.ctrlKey || e.metaKey) {
+    return zoomCameraAtPointer(cam, pos.x, pos.y, Math.exp(-e.deltaY * 0.01), z);
   }
-  if (e.shiftKey || (scroll && !e.ctrlKey && !e.metaKey)) {
+  if (e.shiftKey) {
     return panCamera(cam, -e.deltaX, -e.deltaY);
   }
-  const rate = e.ctrlKey ? 0.01 : 0.002;
+  if (e.altKey || isTrackpad(e)) {
+    return orbitCamera(cam, -e.deltaX, e.deltaY);
+  }
   const delta = e.deltaMode === 0 ? e.deltaY : e.deltaY * 16;
-  return zoomCameraAtPointer(cam, pos.x, pos.y, Math.exp(-delta * rate), z);
+  return zoomCameraAtPointer(cam, pos.x, pos.y, Math.exp(-delta * 0.002), z);
 }
 function navigationCamera(g: Gesture, p: Point2D) {
   const d = offset(p, g.screen, -1);
   return g.navigation === "orbit"
-    ? orbitCamera(g.camera, -d.x, -d.y)
+    ? orbitCamera(g.camera, d.x, -d.y)
     : panCamera(g.camera, d.x, d.y);
 }
 function currentPreset(camera: Camera): CameraPreset {
@@ -364,7 +375,7 @@ function touchPair(points: Map<number, Point2D>): TouchPair | undefined {
 }
 function touchCamera(camera: Camera, from: TouchPair, to: TouchPair, z: number) {
   const d = offset(to.center, from.center, -1);
-  const moved = flatView(camera) ? panCamera(camera, d.x, d.y) : orbitCamera(camera, d.x, d.y);
+  const moved = flatView(camera) ? panCamera(camera, d.x, d.y) : orbitCamera(camera, d.x, -d.y);
   return zoomCameraAtPointer(moved, to.center.x, to.center.y, to.span / Math.max(1, from.span), z);
 }
 
