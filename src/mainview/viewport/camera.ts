@@ -1,4 +1,12 @@
-import { type Camera, MathUtils, OrthographicCamera, PerspectiveCamera, Vector3 } from "three";
+import {
+  type Camera,
+  Euler,
+  MathUtils,
+  OrthographicCamera,
+  PerspectiveCamera,
+  Quaternion,
+  Vector3,
+} from "three";
 
 import { contourBBox } from "../../shared/model/geometry.ts";
 import { localToBoard } from "../../shared/model/units.ts";
@@ -21,7 +29,7 @@ export interface StudioCameraState extends CameraFrame {
   distance: number;
   orthoZoom: number;
 }
-interface Point3D extends Point2D {
+export interface Point3D extends Point2D {
   z: number;
 }
 export const PRESET_CAMERAS = {
@@ -130,6 +138,9 @@ const SCRATCH_PERSP = new PerspectiveCamera();
 const SCRATCH_TARGET = new Vector3();
 const SCRATCH_V1 = new Vector3();
 const SCRATCH_V2 = new Vector3();
+const SCRATCH_EULER = new Euler();
+const SCRATCH_Q0 = new Quaternion();
+const SCRATCH_Q1 = new Quaternion();
 
 function lens(cam: Camera, s: StudioCameraState, d: number) {
   const x = s.widthPx / (2 * s.orthoZoom);
@@ -203,6 +214,39 @@ export function orbitCamera(s: StudioCameraState, dx: number, dy: number): Studi
     ...s,
     yawDeg: (s.yawDeg - dx * 0.4) % 360,
     pitchDeg: MathUtils.clamp(s.pitchDeg + dy * 0.4, 0, 180),
+  };
+}
+function orientationOf(s: StudioCameraState, out: Quaternion) {
+  SCRATCH_EULER.set(MathUtils.degToRad(s.pitchDeg), 0, MathUtils.degToRad(s.yawDeg), "ZYX");
+  return out.setFromEuler(SCRATCH_EULER);
+}
+function depthScale(s: StudioCameraState, localZ: number) {
+  if (flatView(s)) {
+    return 1;
+  }
+  const d = cameraDistance(s);
+  return (d + localZ) / d;
+}
+export function orbitCameraAround(
+  s: StudioCameraState,
+  dx: number,
+  dy: number,
+  pivot: Point3D,
+): StudioCameraState {
+  const next = orbitCamera(s, dx, dy);
+  const local = SCRATCH_V1.set(s.targetX - pivot.x, s.targetY - pivot.y, s.targetZ - pivot.z);
+  local.applyQuaternion(orientationOf(s, SCRATCH_Q0).invert());
+  const s0 = depthScale(s, local.z);
+  const s1 = depthScale(next, local.z);
+  if (s0 > 0.05 && s1 > 0.05) {
+    local.set(local.x * (s1 / s0), local.y * (s1 / s0), local.z);
+  }
+  local.applyQuaternion(orientationOf(next, SCRATCH_Q1));
+  return {
+    ...next,
+    targetX: pivot.x + local.x,
+    targetY: pivot.y + local.y,
+    targetZ: pivot.z + local.z,
   };
 }
 export function panCamera(s: StudioCameraState, dx: number, dy: number): StudioCameraState {

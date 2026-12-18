@@ -1198,15 +1198,28 @@ test("Shapr3D navigation orbits on right-drag, pans with Shift/middle, and zooms
     const angle = () => document.querySelector(".cube-face").parentElement.style.transform;
     const pinX = () => parseFloat(document.querySelector(".drc-pin button").style.left);
     const startX = pinX();
-    // Right-drag right & up orbits turntable right (yaw < 0) and tilts into 3D (pitch > 0)
-    drag(30, 15, 35, 30, 2);
+    // Right-drag right & up on corner pin orbits around that mouse spot without drifting it
+    const pinPos = () => {
+      const b = document.querySelector(".drc-pin button").style;
+      return { x: parseFloat(b.left), y: parseFloat(b.top) };
+    };
+    canvas.setPointerCapture = () => {};
+    flushSync(() => canvas.dispatchEvent(new PointerEvent("pointerdown", {pointerId: 3, clientX: 400, clientY: 300, button: 2, shiftKey: true})));
+    flushSync(() => canvas.dispatchEvent(new PointerEvent("pointermove", {pointerId: 3, clientX: 520, clientY: 380, button: 2, shiftKey: true})));
+    flushSync(() => canvas.dispatchEvent(new PointerEvent("pointerup", {pointerId: 3, clientX: 520, clientY: 380, button: 2, shiftKey: true})));
+    const beforeOrbitPin = pinPos();
+    flushSync(() => canvas.dispatchEvent(new PointerEvent("pointerdown", {pointerId: 4, clientX: beforeOrbitPin.x, clientY: beforeOrbitPin.y, button: 2})));
+    flushSync(() => canvas.dispatchEvent(new PointerEvent("pointermove", {pointerId: 4, clientX: beforeOrbitPin.x + 60, clientY: beforeOrbitPin.y - 90, button: 2})));
+    flushSync(() => canvas.dispatchEvent(new PointerEvent("pointerup", {pointerId: 4, clientX: beforeOrbitPin.x + 60, clientY: beforeOrbitPin.y - 90, button: 2})));
+    const afterOrbitPin = pinPos();
+    const orbitPivotLocked = Math.hypot(afterOrbitPin.x - beforeOrbitPin.x, afterOrbitPin.y - beforeOrbitPin.y) < 1;
     const rightOrbit = angle();
     // Shift + right-drag pans without changing orbit angle
-    canvas.setPointerCapture = () => {};
+    const beforeShiftX = pinX();
     flushSync(() => canvas.dispatchEvent(new PointerEvent("pointerdown", {pointerId: 2, clientX: 400, clientY: 300, button: 2, shiftKey: true})));
     flushSync(() => canvas.dispatchEvent(new PointerEvent("pointermove", {pointerId: 2, clientX: 460, clientY: 300, button: 2, shiftKey: true})));
     flushSync(() => canvas.dispatchEvent(new PointerEvent("pointerup", {pointerId: 2, clientX: 460, clientY: 300, button: 2, shiftKey: true})));
-    const shiftRightPanned = pinX() > startX + 30 && angle() === rightOrbit;
+    const shiftRightPanned = pinX() > beforeShiftX + 30 && angle() === rightOrbit;
     // Shift + wheel pans without changing orbit angle
     const beforeShiftPan = pinX();
     flushSync(() => canvas.dispatchEvent(new WheelEvent("wheel", {shiftKey: true, deltaX: -50, deltaY: 0})));
@@ -1218,10 +1231,11 @@ test("Shapr3D navigation orbits on right-drag, pans with Shift/middle, and zooms
     const beforeLargeX = pinX();
     flushSync(() => canvas.dispatchEvent(new WheelEvent("wheel", {clientX: 480, clientY: 360, deltaY: -120})));
     const largeWheelZoomed = angle() === rightOrbit && Math.abs(pinX() - beforeLargeX) > 1;
-    return {rightOrbit, shiftRightPanned, shiftWheelPanned, smallWheelZoomed, largeWheelZoomed};
+    return {rightOrbit, orbitPivotLocked, shiftRightPanned, shiftWheelPanned, smallWheelZoomed, largeWheelZoomed};
   })()`);
   expect(result).toMatchObject({
     rightOrbit: expect.stringMatching(/rotateX\([1-9].*rotateZ\(-/u),
+    orbitPivotLocked: true,
     shiftRightPanned: true,
     shiftWheelPanned: true,
     smallWheelZoomed: true,

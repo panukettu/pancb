@@ -9,7 +9,12 @@ import {
 } from "react";
 
 import { runDrc } from "../../shared/drc/index.ts";
-import { pointInPolygon, sampleContour, segmentDistanceMm } from "../../shared/model/geometry.ts";
+import {
+  contourBBox,
+  pointInPolygon,
+  sampleContour,
+  segmentDistanceMm,
+} from "../../shared/model/geometry.ts";
 import { applyBoardPatch } from "../../shared/model/ops.ts";
 import { normalizeDeg } from "../../shared/model/units.ts";
 import { getBoardCopper } from "../../shared/routing/connectivity.ts";
@@ -22,10 +27,12 @@ import {
   flatView,
   lerpCameraState,
   orbitCamera,
+  orbitCameraAround,
   panCamera,
   resizeStudioCamera,
   screenToBoardPlane,
   zoomCameraAtPointer,
+  type Point3D,
   type StudioCameraState,
 } from "./camera.ts";
 import { GizmoOverlay } from "./GizmoOverlay.tsx";
@@ -72,6 +79,7 @@ interface Gesture {
   item?: Manipulator;
   camera: Camera;
   navigation?: "pan" | "orbit";
+  pivot?: Point3D;
 }
 interface Route {
   pad: PadTarget;
@@ -306,11 +314,28 @@ function wheelCamera(e: WheelEvent, cam: Camera, pos: Point2D, z: number) {
   const delta = e.deltaMode === 0 ? e.deltaY : e.deltaY * 16;
   return zoomCameraAtPointer(cam, pos.x, pos.y, Math.exp(-delta * rate), z);
 }
+function orbitPivot(doc: BoardDocument, camera: Camera, start: Point2D | null): Point3D {
+  const { minX, maxX, minY, maxY } = contourBBox(doc.board.outline);
+  const pad = Math.max(maxX - minX, maxY - minY) * 0.5;
+  const nearBoard =
+    start !== null &&
+    start.x >= minX - pad &&
+    start.x <= maxX + pad &&
+    start.y >= minY - pad &&
+    start.y <= maxY + pad;
+  if (nearBoard) {
+    return { x: start.x, y: start.y, z: surfaceZ(doc, camera) };
+  }
+  return { x: (minX + maxX) / 2, y: (minY + maxY) / 2, z: doc.stackup.thicknessMm / 2 };
+}
 function navigationCamera(g: Gesture, p: Point2D) {
   const d = offset(p, g.screen, -1);
-  return g.navigation === "orbit"
-    ? orbitCamera(g.camera, d.x, -d.y)
-    : panCamera(g.camera, d.x, d.y);
+  if (g.navigation !== "orbit") {
+    return panCamera(g.camera, d.x, d.y);
+  }
+  return g.pivot
+    ? orbitCameraAround(g.camera, d.x, -d.y, g.pivot)
+    : orbitCamera(g.camera, d.x, -d.y);
 }
 function currentPreset(camera: Camera): CameraPreset {
   return flatView(camera) ? visibleSide(camera) : "iso";
@@ -699,6 +724,7 @@ class Studio {
       start: start ?? pos,
       camera,
       navigation: nav,
+      pivot: nav === "orbit" ? orbitPivot(this.props.doc, camera, start) : undefined,
       target: none,
       handle: "move",
     });
