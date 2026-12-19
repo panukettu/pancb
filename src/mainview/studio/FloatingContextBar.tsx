@@ -1,11 +1,23 @@
-import { useLayoutEffect, useRef, useState, type ToggleEvent } from "react";
+import { useLayoutEffect, useRef, useState, type MouseEvent, type ToggleEvent } from "react";
 
-import type { BoardDocument, ComponentInstance, Point2D } from "../../types.ts";
-import { Field, TextField } from "../panels/InspectorPanel.tsx";
+import type {
+  ArtGeometry,
+  ArtItem,
+  BoardDocument,
+  ComponentInstance,
+  Point2D,
+} from "../../types.ts";
+import { Field, TextField, Toggle } from "../panels/InspectorPanel.tsx";
 import { attempt, togglePan, useStudioStore } from "../store.ts";
 import { assignNetOps, contextActions, quickActions } from "./actions.ts";
 import { KeyHint } from "./KeyHint.tsx";
 import { commit, runAction, toggleDock, useShell } from "./shell-store.ts";
+import {
+  SILKSCREEN_MARKS,
+  type SilkscreenMarkKind,
+  defaultMarkForPart,
+  silkscreenMarkOps,
+} from "./silkscreen-marks.ts";
 import type { ContextAction, SelectionTarget } from "./types.ts";
 import { barPosition, resolveTarget } from "./view-model.ts";
 
@@ -58,13 +70,153 @@ interface PartProps {
 function patch(part: ComponentInstance, changes: Partial<ComponentInstance>) {
   void attempt(() => commit([{ op: "update-component", id: part.id, patch: changes }]));
 }
+const OPEN_POPOVER = ".specs[open],.marks[open]";
+
+function closeSiblingSpecs(panel: HTMLDetailsElement) {
+  for (const other of panel.parentElement?.querySelectorAll<HTMLDetailsElement>(OPEN_POPOVER) ??
+    []) {
+    if (other !== panel) {
+      other.open = false;
+    }
+  }
+}
 function focusSpecs(event: ToggleEvent<HTMLDetailsElement>) {
   const panel = event.currentTarget;
-  if (panel.open) {
-    const input = panel.querySelector("input");
-    input?.focus({ preventScroll: true });
-    input?.select();
+  if (!panel.open) {
+    return;
   }
+  closeSiblingSpecs(panel);
+  const input = panel.querySelector("input");
+  input?.focus({ preventScroll: true });
+  input?.select();
+}
+function orderedMarks(defaultKind: SilkscreenMarkKind) {
+  return [
+    ...SILKSCREEN_MARKS.filter((m) => m.kind === defaultKind),
+    ...SILKSCREEN_MARKS.filter((m) => m.kind !== defaultKind),
+  ];
+}
+function MarksPopover({ doc, part }: PartProps & DocProps) {
+  const defaultKind = defaultMarkForPart(doc.footprints[part.footprintId]);
+  const pick = (kind: SilkscreenMarkKind, event: MouseEvent<HTMLButtonElement>) => {
+    void attempt(() =>
+      commit(silkscreenMarkOps(kind, { doc, recipe: "silkscreen", side: part.side, part })),
+    );
+    event.currentTarget.closest("details")?.removeAttribute("open");
+  };
+  return (
+    <details
+      className="marks"
+      onToggle={(event) => event.currentTarget.open && closeSiblingSpecs(event.currentTarget)}
+    >
+      <summary title="Silkscreen marks">Marks</summary>
+      <div className="pair glass marks-grid">
+        {orderedMarks(defaultKind).map((mark) => (
+          <button
+            type="button"
+            key={mark.kind}
+            className={mark.kind === defaultKind ? "key primary" : "key"}
+            onClick={(event) => pick(mark.kind, event)}
+          >
+            {mark.buttonLabel}
+          </button>
+        ))}
+      </div>
+    </details>
+  );
+}
+interface ArtProps {
+  art: ArtItem;
+}
+interface TextMarkFieldsProps extends ArtProps {
+  g: Extract<ArtGeometry, { kind: "text" }>;
+}
+interface DialMarkFieldsProps extends ArtProps {
+  g: Extract<ArtGeometry, { kind: "radial-ticks" }>;
+}
+interface RulerMarkFieldsProps extends ArtProps {
+  g: Extract<ArtGeometry, { kind: "linear-ruler" }>;
+}
+function patchArt(art: ArtItem, geometry: ArtGeometry) {
+  void attempt(() => commit([{ op: "update-art", id: art.id, patch: { geometry } }]));
+}
+function TextMarkFields({ art, g }: TextMarkFieldsProps) {
+  return (
+    <>
+      <TextField label="Text" value={g.text} change={(text) => patchArt(art, { ...g, text })} />
+      <Field
+        label="Size mm"
+        value={g.fontSizeMm}
+        change={(fontSizeMm) => fontSizeMm > 0 && patchArt(art, { ...g, fontSizeMm })}
+      />
+      <Field label="Rot °" value={g.rotDeg} change={(rotDeg) => patchArt(art, { ...g, rotDeg })} />
+      <Toggle
+        label="Pill"
+        value={Boolean(g.pill)}
+        change={(pill) => patchArt(art, { ...g, pill })}
+      />
+    </>
+  );
+}
+function DialMarkFields({ art, g }: DialMarkFieldsProps) {
+  const span = g.outerRadiusMm - g.innerRadiusMm;
+  return (
+    <>
+      <Field
+        label="Ticks"
+        value={g.count}
+        change={(n) => n >= 2 && patchArt(art, { ...g, count: Math.round(n) })}
+      />
+      <Field
+        label="Radius mm"
+        value={g.innerRadiusMm}
+        change={(r) => r > 0 && patchArt(art, { ...g, innerRadiusMm: r, outerRadiusMm: r + span })}
+      />
+      <Field
+        label="Start °"
+        value={g.startAngleDeg}
+        change={(startAngleDeg) => patchArt(art, { ...g, startAngleDeg })}
+      />
+      <Field
+        label="End °"
+        value={g.endAngleDeg}
+        change={(endAngleDeg) => patchArt(art, { ...g, endAngleDeg })}
+      />
+    </>
+  );
+}
+function RulerMarkFields({ art, g }: RulerMarkFieldsProps) {
+  return (
+    <>
+      <Field
+        label="Length mm"
+        value={g.lengthMm}
+        change={(lengthMm) => lengthMm > 0 && patchArt(art, { ...g, lengthMm })}
+      />
+      <Field
+        label="Ticks"
+        value={g.count}
+        change={(n) => n >= 2 && patchArt(art, { ...g, count: Math.round(n) })}
+      />
+      <Field label="Rot °" value={g.rotDeg} change={(rotDeg) => patchArt(art, { ...g, rotDeg })} />
+    </>
+  );
+}
+function ArtSpecs({ art }: ArtProps) {
+  const g = art.geometry;
+  if (g.kind !== "text" && g.kind !== "radial-ticks" && g.kind !== "linear-ruler") {
+    return null;
+  }
+  return (
+    <details className="specs" onToggle={focusSpecs}>
+      <summary title="Mark specs">Specs</summary>
+      <fieldset className="pair glass" disabled={art.locked}>
+        {g.kind === "text" && <TextMarkFields art={art} g={g} />}
+        {g.kind === "radial-ticks" && <DialMarkFields art={art} g={g} />}
+        {g.kind === "linear-ruler" && <RulerMarkFields art={art} g={g} />}
+      </fieldset>
+    </details>
+  );
 }
 function Specs({ part, doc }: PartProps & DocProps) {
   const sourcing = part.sourcing ?? {};
@@ -168,11 +320,26 @@ const LABELS: Record<SelectionTarget["kind"], string> = {
 interface TargetProps extends DocProps {
   target: SelectionTarget;
 }
+interface TargetExtrasProps extends TargetProps {
+  part?: ComponentInstance;
+}
+function TargetExtras({ doc, target, part }: TargetExtrasProps) {
+  if (target.kind === "component" && part) {
+    return (
+      <>
+        <MarksPopover doc={doc} part={part} />
+        <Specs key={part.id} doc={doc} part={part} />
+      </>
+    );
+  }
+  const art = target.kind === "art" ? doc.art.find((a) => a.id === target.id) : undefined;
+  return art ? <ArtSpecs key={art.id} art={art} /> : null;
+}
 function Body({ doc, target }: TargetProps) {
-  const part = doc.components.find((c) => c.id === target.id);
   if (target.kind === "none") {
     return <QuickBar doc={doc} />;
   }
+  const part = doc.components.find((c) => c.id === target.id);
   if (target.kind === "pad" && part) {
     return <PadBar doc={doc} part={part} pin={target.padNumber} />;
   }
@@ -183,7 +350,7 @@ function Body({ doc, target }: TargetProps) {
         {badge}
       </b>
       <Actions actions={contextActions(doc, target)} />
-      {part && target.kind === "component" && <Specs key={part.id} doc={doc} part={part} />}
+      <TargetExtras doc={doc} target={target} part={part} />
     </>
   );
 }

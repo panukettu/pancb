@@ -12,6 +12,7 @@ import {
   partCards,
   placePartOps,
   presetOps,
+  quickActions,
 } from "../src/mainview/studio/actions.ts";
 import {
   openStarter,
@@ -19,11 +20,17 @@ import {
   runMenuCommand,
   startPlacement,
 } from "../src/mainview/studio/shell-store.ts";
+import {
+  SILKSCREEN_MARKS,
+  defaultMarkForPart,
+  silkscreenMarkOps,
+} from "../src/mainview/studio/silkscreen-marks.ts";
 import { StudioShell } from "../src/mainview/studio/StudioShell.tsx";
 import type { PartCategory, SelectionTarget } from "../src/mainview/studio/types.ts";
 import { barPosition, emptyDrc, footprintThumbnail } from "../src/mainview/studio/view-model.ts";
 import { PartCard } from "../src/mainview/studio/VisualPartsDock.tsx";
 import type { UnifiedViewportProps } from "../src/mainview/viewport/types.ts";
+import { compileAllArt } from "../src/shared/art/index.ts";
 import { runDrc } from "../src/shared/drc/index.ts";
 import { generateFootprint } from "../src/shared/footprints/index.ts";
 import {
@@ -33,6 +40,7 @@ import {
   applyBoardPatch,
   computeProposalDiff,
   createDialReferenceBoard,
+  parseBoardDocument,
   createStarterTemplate,
 } from "../src/shared/model/index.ts";
 import type { BoardDocument, BoardOp, DrcViolation } from "../src/types.ts";
@@ -264,7 +272,8 @@ test("viewport selection drives the floating context bar", () => {
   viewport?.onSelect([part?.id ?? ""], { kind: "component", id: part?.id });
   const html = render();
   expect(html).toContain(`${part?.ref} · ${part?.value}`);
-  expect(html).toContain("◎ 41-Tick Dial");
+  expect(html).toContain("+ Dial Scale");
+  expect(html).toContain("Marks</summary>");
   viewport?.onSelect([], { kind: "edge", edgeIndex: 0 });
   expect(render()).toContain("Hanger Tab");
   viewport?.onRouteHint({ active: true, netName: "GND", layer: "F.Cu", segmentCount: 2 });
@@ -660,6 +669,68 @@ test("viewport stays inactive behind modals and syncs 3D camera and airwire togg
     viewport?.onToggleAirwires();
     render();
     expect(viewport?.showAirwires).toBe(beforeAirwires);
+  } finally {
+    studio.update(saved);
+  }
+});
+
+test("silkscreen marks pick sensible per-part defaults and compile cleanly", () => {
+  const doc = createDialReferenceBoard();
+  expect(quickActions(doc, "top").map((a) => a.label)).toContain("+ Label");
+  expect(quickActions(doc, "top").map((a) => a.label)).not.toContain("+ Dial");
+
+  const byRef = (ref: string) => {
+    const part = doc.components.find((c) => c.ref === ref);
+    if (!part) {
+      throw new Error(`missing ${ref}`);
+    }
+    return contextActions(doc, { kind: "component", id: part.id, padNumber: "" }).map(
+      (a) => a.label,
+    );
+  };
+  expect(byRef("SW_ENC1")).toContain("+ Dial Scale");
+  expect(byRef("J1")).toContain("+ Pin 1");
+  expect(byRef("D1")).toContain("+ Polarity +");
+  expect(byRef("R_DNP")).toContain("+ Ref Label");
+  expect(byRef("SW1")).toContain("+ Ref Label");
+
+  expect(defaultMarkForPart(generateFootprint("fader"))).toBe("fader-scale");
+  expect(defaultMarkForPart(generateFootprint("battery-holder"))).toBe("polarity");
+  expect(defaultMarkForPart(generateFootprint("jst-ph"))).toBe("pin1");
+  expect(defaultMarkForPart(generateFootprint("soic"))).toBe("pin1");
+  expect(defaultMarkForPart(generateFootprint("ec11"))).toBe("dial-300");
+  expect(defaultMarkForPart(generateFootprint("chip"))).toBe("label");
+
+  const part = doc.components.find((c) => c.ref === "D1")!;
+  let next = doc;
+  for (const spec of SILKSCREEN_MARKS) {
+    const anchoredOps = silkscreenMarkOps(spec.kind, {
+      doc: next,
+      recipe: "silkscreen",
+      side: part.side,
+      part,
+    });
+    const freeOps = silkscreenMarkOps(spec.kind, {
+      doc: next,
+      recipe: "silkscreen",
+      side: "top",
+    });
+    next = apply(next, [...anchoredOps, ...freeOps]);
+  }
+  expect(parseBoardDocument(next).ok).toBe(true);
+  expect(compileAllArt(next).layers.length).toBeGreaterThan(0);
+
+  const saved = studio.getState();
+  try {
+    const labelArt = next.art.find((a) => a.geometry.kind === "text" && a.geometry.text === "D1")!;
+    studio.update({
+      project: { ...saved.project, document: next },
+      selection: [labelArt.id],
+      target: { kind: "art", id: labelArt.id },
+    });
+    const html = render();
+    expect(html).toContain('title="Mark specs"');
+    expect(html).toContain('value="D1"');
   } finally {
     studio.update(saved);
   }

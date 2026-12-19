@@ -10,7 +10,6 @@ import {
 import { contourBBox, rectContour, roundedRectContour } from "../../shared/model/index.ts";
 import { createComponent, nextRef } from "../../shared/model/placement.ts";
 import type {
-  ArtGeometry,
   ArtItem,
   BoardDocument,
   BoardOp,
@@ -23,6 +22,7 @@ import type {
   MountingHole,
   Point2D,
 } from "../../types.ts";
+import { defaultMarkForPart, markSpec, silkscreenMarkOps } from "./silkscreen-marks.ts";
 import type {
   ContextAction,
   FinishPreset,
@@ -85,7 +85,6 @@ export const HOLE_SIZES: HoleSize[] = [
   { label: "M4 4.3", drillMm: 4.3 },
 ];
 const FILLETS = [0, 2, 4, 6];
-const DIAL_RADIUS_MM = 9;
 
 interface PartCardEntry {
   family: FootprintFamilyInfo;
@@ -323,52 +322,6 @@ export function presetOps(preset: FinishPreset): BoardOp[] {
   return [{ op: "set-stackup", stackup: { maskColor, finish, silkColor } }];
 }
 
-function artOp(
-  side: BoardSide,
-  finishRecipe: FinishRecipe,
-  geometry: ArtGeometry,
-  anchor?: string,
-) {
-  const art: ArtItem = {
-    id: crypto.randomUUID(),
-    side,
-    finishRecipe,
-    geometry,
-    anchorComponentId: anchor,
-    isolatedCopper: true,
-  };
-  return { op: "add-art", art } satisfies BoardOp;
-}
-
-export function dialOps(center: Point2D, recipe: FinishRecipe, side: BoardSide, anchor?: string) {
-  const geometry: ArtGeometry = {
-    kind: "radial-ticks",
-    count: 41,
-    cx: center.x,
-    cy: center.y,
-    innerRadiusMm: DIAL_RADIUS_MM,
-    outerRadiusMm: DIAL_RADIUS_MM + 1,
-    startAngleDeg: -60,
-    endAngleDeg: 240,
-    majorEvery: 5,
-    majorLengthMm: 2,
-    strokeWidthMm: 0.2,
-  };
-  return [artOp(side, recipe, geometry, anchor)];
-}
-
-export function pillLabelOps(point: Point2D, recipe: FinishRecipe, side: BoardSide) {
-  const geometry: ArtGeometry = {
-    ...point,
-    kind: "text",
-    text: "DIAL",
-    fontSizeMm: 2,
-    rotDeg: 0,
-    pill: true,
-  };
-  return [artOp(side, recipe, geometry)];
-}
-
 export function svgImportOps(text: string, point: Point2D, side: BoardSide, recipe: FinishRecipe) {
   const parsed = importSanitizedSvg(text, { ...point, side, defaultRecipe: recipe, recipeMap: {} });
   if (!parsed.ok) {
@@ -522,6 +475,8 @@ function removePartOps(doc: BoardDocument, part: ComponentInstance): BoardOp[] {
 
 function componentActions(doc: BoardDocument, part: ComponentInstance): ContextAction[] {
   const flip = part.side === "top" ? "bottom" : "top";
+  const defaultKind = defaultMarkForPart(doc.footprints[part.footprintId]);
+  const spec = markSpec(defaultKind);
   return [
     {
       label: "↻ 90°",
@@ -535,7 +490,11 @@ function componentActions(doc: BoardDocument, part: ComponentInstance): ContextA
       disabled: part.locked,
       ops: patchPart(part, { side: flip }),
     },
-    { label: "◎ 41-Tick Dial", ops: () => dialOps(part, "silkscreen", part.side, part.id) },
+    {
+      label: spec.buttonLabel,
+      ops: () =>
+        silkscreenMarkOps(defaultKind, { doc, recipe: "silkscreen", side: part.side, part }),
+    },
     { label: "🔒 Lock", pressed: part.locked, ops: patchPart(part, { locked: !part.locked }) },
     { label: "DNP", pressed: part.dnp, ops: patchPart(part, { dnp: !part.dnp }) },
     { label: "⧉ Dup", ops: () => duplicate(doc, part) },
@@ -610,7 +569,16 @@ export function quickActions(doc: BoardDocument, side: BoardSide): ContextAction
   return [
     { label: "+ Hole", ops: () => holeOps(doc) },
     { label: "+ Slot", ops: () => slotOps(doc) },
-    { label: "+ Dial", ops: () => dialOps(staggerPoint(doc), "silkscreen", side) },
+    {
+      label: "+ Label",
+      ops: () =>
+        silkscreenMarkOps("label", {
+          doc,
+          recipe: "silkscreen",
+          side,
+          point: staggerPoint(doc),
+        }),
+    },
   ];
 }
 

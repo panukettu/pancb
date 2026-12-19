@@ -18,7 +18,7 @@ Dragging across the canvas or choosing Select All on the board leaves the worksp
 | Board and Schematic | Switch between the physical layout and logical circuit. Select a symbol, pad or net to follow it between views. |
 | Items | Filter the board by kind, reference or value. Select an item to locate it, or use its lock control to protect it during layout. |
 | Parts | Search for a footprint. Check pin count, pitch, size and pin 1 against the part drawing before placement. |
-| Finish | Pick the board colours and metal finish. Apply an artwork recipe to a dial, label or imported SVG. |
+| Finish | Pick the board colours and metal finish. Apply an artwork recipe to silkscreen marks or imported SVGs. |
 | Gerber | Preview outer layers, drill locations and available assembly placements for the current export target. |
 | Find | Click **Find** or press **⌘K** on Board to open the command palette. Search for tools, templates and fab profiles, move with the arrow keys and press **Enter**. |
 | DRC and Export | Choose the current board’s fabrication profile, check issues and write fabrication or mechanical files. |
@@ -31,7 +31,7 @@ Drag a board edge or corner to change the outline. Click a dimension, type a val
 
 Choose a footprint in **Parts**. Move the preview, press **R** to rotate or **F** to flip sides, then click to place. Right-click or press **Esc** to cancel. To move a placed part, select it and drag its handles. Use **Specs** for precise position, rotation, sourcing identifiers and JLCPCB angle correction. Duplicating a part gives it a new reference. **DNP** leaves the footprint on the board and excludes it from assembly lists. Check its paste openings separately.
 
-With nothing selected, the floating bar adds parts, mounting holes, slots and dial artwork. Select the new object to change its dimensions, side, finish or plating where applicable. A plated hole has a metal barrel. NPTH means non-plated through hole. Select a component before adding a dial to attach the artwork to it.
+With nothing selected, the floating bar adds parts, mounting holes, slots and silkscreen labels. Selecting a component offers its default silkscreen mark (such as a reference label, Pin 1 pointer, polarity `+`, dial scale or fader scale) plus a **Marks** menu with all available marks, attached so they move and rotate with the part. Select any mark to change its finish recipe, side or **Specs**. A plated hole has a metal barrel; NPTH means non-plated through hole.
 
 ## Artwork and fabrication layers
 

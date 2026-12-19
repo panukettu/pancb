@@ -1,5 +1,6 @@
 import { crc32, deflateSync } from "node:zlib";
 
+import { resolveAnchoredArt } from "../shared/art/motifs.ts";
 import type {
   FootprintGraphic,
   BoardDocument,
@@ -8,7 +9,6 @@ import type {
   Point2D,
   ContourEdge,
   ArtGeometry,
-  ArtItem,
   ComponentInstance,
   Pad,
   TrackSegment,
@@ -549,24 +549,6 @@ function horizontalCylinder(
   r.scan([near], p.color);
 }
 
-function anchored(doc: BoardDocument, item: ArtItem): ArtGeometry {
-  const g = item.geometry;
-  if (!item.anchorComponentId) {
-    return g;
-  }
-  const c = doc.components.find((part) => part.id === item.anchorComponentId);
-  if (!c) {
-    throw new Error(`Missing art anchor ${item.anchorComponentId}`);
-  }
-  const offset = item.anchorOffset ?? { x: 0, y: 0 };
-  const x = c.x + offset.x;
-  const y = c.y + offset.y;
-  if (g.kind === "radial-ticks") {
-    return { ...g, cx: x, cy: y };
-  }
-  return g.kind === "linear-ruler" ? { ...g, x, y } : g;
-}
-
 function finishes(r: Raster, doc: BoardDocument, silk: string) {
   const colors = {
     "enig-gold": "#e9b64d",
@@ -583,7 +565,7 @@ function finishes(r: Raster, doc: BoardDocument, silk: string) {
       item.finishRecipe === "light-window" ||
       item.finishRecipe === "cutout"
     ) {
-      paint(r, anchored(doc, item), colors[item.finishRecipe]);
+      paint(r, resolveAnchoredArt(doc, item).geometry, colors[item.finishRecipe]);
     }
   }
 }

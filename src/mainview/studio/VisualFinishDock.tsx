@@ -12,15 +12,18 @@ import { attempt, studio, useStudioStore } from "../store.ts";
 import {
   FINISH_PRESETS,
   RECIPE_SWATCHES,
-  dialOps,
   hangerOps,
-  pillLabelOps,
   presetOps,
   staggerPoint,
   svgImportOps,
 } from "./actions.ts";
 import { Sheet } from "./Sheet.tsx";
 import { commit, shellState } from "./shell-store.ts";
+import {
+  SILKSCREEN_MARKS,
+  type SilkscreenMarkKind,
+  silkscreenMarkOps,
+} from "./silkscreen-marks.ts";
 import type { FinishPreset } from "./types.ts";
 
 const MASK: Record<MaskColor, string> = {
@@ -95,30 +98,37 @@ function Recipes({ recipe, setRecipe }: RecipeProps) {
     </div>
   );
 }
-function dial(recipe: FinishRecipe) {
+function addMark(kind: SilkscreenMarkKind, recipe: FinishRecipe) {
   const { selection } = studio.getState();
   const part = studio.doc.components.find((c) => selection.includes(c.id));
-  const center = part ?? staggerPoint(studio.doc);
-  run(() => dialOps(center, recipe, part?.side ?? shellState().activeSide, part?.id));
+  const side = part?.side ?? shellState().activeSide;
+  const point = part ? undefined : staggerPoint(studio.doc);
+  run(() => silkscreenMarkOps(kind, { doc: studio.doc, recipe, side, part, point }));
 }
 async function importSvg(file: File, recipe: FinishRecipe) {
   const text = await file.text();
   commit(svgImportOps(text, staggerPoint(studio.doc), shellState().activeSide, recipe));
 }
 function Motifs({ recipe }: Pick<RecipeProps, "recipe">) {
-  const label = () => pillLabelOps(staggerPoint(studio.doc), recipe, shellState().activeSide);
   return (
-    <div className="chips">
-      <button type="button" className="key" onClick={() => dial(recipe)}>
-        + 41-Tick Encoder Dial
-      </button>
-      <button type="button" className="key" onClick={() => run(label)}>
-        + TE Pill Label
-      </button>
-      <button type="button" className="key" onClick={() => run(() => hangerOps(studio.doc))}>
-        + Hanger Tab
-      </button>
-    </div>
+    <>
+      <h3>Silkscreen &amp; art marks</h3>
+      <div className="chips">
+        {SILKSCREEN_MARKS.map((mark) => (
+          <button
+            type="button"
+            key={mark.kind}
+            className="key"
+            onClick={() => addMark(mark.kind, recipe)}
+          >
+            {mark.buttonLabel}
+          </button>
+        ))}
+        <button type="button" className="key" onClick={() => run(() => hangerOps(studio.doc))}>
+          + Hanger Tab
+        </button>
+      </div>
+    </>
   );
 }
 function Dropzone({ recipe }: Pick<RecipeProps, "recipe">) {

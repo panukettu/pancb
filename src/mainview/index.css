@@ -93,11 +93,11 @@ pre {
   padding: 6px 10px;
   min-height: 30px;
 }
-:where(button, .specs summary) {
+:where(button, :is(.specs, .marks) summary) {
   cursor: pointer;
   font-weight: 580;
 }
-:where(button:not(.canvas *), .specs summary) {
+:where(button:not(.canvas *), :is(.specs, .marks) summary) {
   box-shadow: var(--keycap);
   transition:
     background-color 120ms var(--ease),
@@ -106,11 +106,11 @@ pre {
     box-shadow 120ms var(--ease);
 }
 button:not(:where(.canvas *)):enabled:hover,
-.specs summary:hover {
+:is(.specs, .marks) summary:hover {
   background: var(--hover);
 }
 :where(button:not(.canvas *)):enabled:active,
-.specs summary:active {
+:is(.specs, .marks) summary:active {
   translate: 0 1px;
   box-shadow: inset 0 1px 3px #0002;
 }
@@ -665,7 +665,7 @@ button.pill[aria-expanded="true"] {
 .context.anchored {
   bottom: auto;
 }
-.context-area:has(.specs[open]) {
+.context-area:has(:is(.specs, .marks)[open]) {
   z-index: 7;
 }
 .context.anchored,
@@ -754,7 +754,7 @@ button.pill[aria-expanded="true"] {
   height: 30px;
   border-radius: 6px;
 }
-.specs summary {
+:is(.specs, .marks) summary {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -770,10 +770,10 @@ button.pill[aria-expanded="true"] {
   text-transform: none;
   letter-spacing: normal;
 }
-.specs summary::-webkit-details-marker {
+:is(.specs, .marks) summary::-webkit-details-marker {
   display: none;
 }
-.specs summary::after {
+:is(.specs, .marks) summary::after {
   content: "";
   width: 5px;
   height: 5px;
@@ -781,14 +781,14 @@ button.pill[aria-expanded="true"] {
   border-width: 1.5px 1.5px 0 0;
   transform: translateY(1px) rotate(-45deg);
 }
-.specs[open] summary {
+:is(.specs, .marks)[open] summary {
   border-color: var(--select);
   color: var(--select);
 }
-.specs[open] summary::after {
+:is(.specs, .marks)[open] summary::after {
   transform: translateY(-1px) rotate(135deg);
 }
-.specs > .pair {
+:is(.specs, .marks) > .pair {
   position: absolute;
   right: 0;
   bottom: calc(100% + 8px);
@@ -800,16 +800,16 @@ button.pill[aria-expanded="true"] {
   border-radius: 14px;
   animation: rise 150ms var(--ease);
 }
-.context[data-below] .specs > .pair {
+.context[data-below] :is(.specs, .marks) > .pair {
   top: calc(100% + 8px);
   bottom: auto;
 }
-.context[data-left] .specs > .pair {
+.context[data-left] :is(.specs, .marks) > .pair {
   left: 0;
   right: auto;
 }
 @container workspace (width < 940px) {
-  .context:not(.anchored) .specs > .pair {
+  .context:not(.anchored) :is(.specs, .marks) > .pair {
     right: 50%;
     transform: translateX(50%);
   }
@@ -817,6 +817,15 @@ button.pill[aria-expanded="true"] {
 .specs label {
   font-weight: 580;
   gap: 3px;
+}
+.marks .marks-grid {
+  width: min(260px, 100%);
+  padding: 10px;
+  gap: 6px;
+}
+.marks .marks-grid .key {
+  justify-content: flex-start;
+  width: 100%;
 }
 
 /* Slide-over docks */

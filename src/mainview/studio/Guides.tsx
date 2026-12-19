@@ -280,7 +280,9 @@ function GuideHeader({ busy }: Pick<Task, "busy">) {
 
 function editing() {
   const { placement, route } = shellState();
-  return placement || route?.active || document.querySelector("dialog[open],.specs[open]");
+  return (
+    placement || route?.active || document.querySelector("dialog[open],.specs[open],.marks[open]")
+  );
 }
 
 function handleEscape(event: KeyboardEvent) {

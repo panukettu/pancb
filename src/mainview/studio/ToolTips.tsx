@@ -2,6 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { rpc } from "../rpc.ts";
 import { useStudioStore } from "../store.ts";
+import { SILKSCREEN_MARKS } from "./silkscreen-marks.ts";
+
+const markHelp = Object.fromEntries(SILKSCREEN_MARKS.map((m) => [m.buttonLabel, m.tooltip]));
 
 const help: Record<string, string> = {
   Templates: "Start from an example design or a blank board.",
@@ -46,7 +49,8 @@ const help: Record<string, string> = {
   "+ Part": "Open the footprint library and choose a part to place.",
   "+ Hole": "Add a mounting hole. Select it to choose the drill size and plating.",
   "+ Slot": "Add a slot and adjust its position and dimensions on the board.",
-  "+ Dial": "Add a dial scale to the silkscreen on the active side.",
+  "+ Label": "Add a silkscreen text label on the active side.",
+  Marks: "Attach a silkscreen mark to this part so it follows the part.",
   Finish: "Choose board colours, finishes and artwork.",
   "ENIG Gold": "Use exposed copper for this artwork. Choose an ENIG board finish for gold plating.",
   "Raised Mask": "Leave copper under the solder mask to lift the surface.",
@@ -58,13 +62,10 @@ const help: Record<string, string> = {
   "Flip Side": "Move the selected artwork to the other face.",
   NPTH: "Non-plated through hole. Toggle to request plating.",
   Plated: "The hole wall receives metal plating. Toggle for an unplated hole.",
-  "+ 41-Tick Encoder Dial":
-    "Place a scale using the current recipe. Select an encoder first to attach it.",
-  "+ TE Pill Label": "Place a rounded label using the current artwork recipe.",
+  ...markHelp,
   "+ Hanger Tab": "Add a breakaway hanging tab to the board.",
   "↻ 90°": "Rotate the selected part by a quarter turn.",
   "⇄ Flip": "Move the selected part to the opposite face of the board.",
-  "◎ 41-Tick Dial": "Attach a dial scale to this part so it follows the part.",
   "🔒 Lock": "Toggle protection against moving or rotating this part.",
   DNP: "Do not populate. Keep the footprint on the board and omit it from assembly lists.",
   "⧉ Dup": "Create a copy with a new reference designator.",

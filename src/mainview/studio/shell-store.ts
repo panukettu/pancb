@@ -147,17 +147,21 @@ function toggleDrc() {
   commands["drc.run"]?.();
 }
 
+const OPEN_POPOVER = ".specs[open],.marks[open]";
+
 function dismissSpecs() {
-  const panel = globalThis.document?.querySelector<HTMLDetailsElement>(".specs[open]");
-  if (!panel) {
+  const panels = globalThis.document?.querySelectorAll<HTMLDetailsElement>(OPEN_POPOVER);
+  if (!panels?.length) {
     return false;
   }
-  const input = panel.querySelector<HTMLInputElement>("input:focus");
-  if (input) {
-    input.value = input.defaultValue;
+  for (const panel of panels) {
+    const input = panel.querySelector<HTMLInputElement>("input:focus");
+    if (input) {
+      input.value = input.defaultValue;
+    }
+    panel.open = false;
   }
-  panel.open = false;
-  panel.querySelector("summary")?.focus();
+  panels[0]?.querySelector("summary")?.focus();
   return true;
 }
 
@@ -290,7 +294,7 @@ function yieldEscape(event: KeyboardEvent, panOpen: boolean) {
   if (localEscape(event)) {
     return true;
   }
-  if (currentDock() || panOpen || state.placement || document.querySelector(".specs[open]")) {
+  if (currentDock() || panOpen || state.placement || document.querySelector(OPEN_POPOVER)) {
     return false;
   }
   return Boolean(state.route?.active);
@@ -304,7 +308,7 @@ export function finishEscape(event: KeyboardEvent) {
   if (event.target instanceof HTMLElement && event.target === document.activeElement) {
     event.target.blur();
   }
-  if (event.target instanceof Element && event.target.closest(".specs[open]")) {
+  if (event.target instanceof Element && event.target.closest(OPEN_POPOVER)) {
     dismissSpecs();
   }
 }
