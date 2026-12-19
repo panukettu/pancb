@@ -56,7 +56,7 @@
   --line: 1px solid var(--border);
   --hover: color-mix(in srgb, var(--ink) 7%, var(--surface));
   --pressed: color-mix(in srgb, var(--accent) 17%, var(--surface));
-  --edge: clamp(8px, 1.2vw, 14px);
+  --edge: 12px;
 }
 * {
   box-sizing: border-box;
@@ -476,7 +476,7 @@ button.pill[aria-expanded="true"] {
   right: var(--edge);
   z-index: 5;
   display: flex;
-  gap: clamp(4px, 0.6vw, 8px);
+  gap: 8px;
 }
 .hints {
   position: absolute;
@@ -515,7 +515,7 @@ button.pill[aria-expanded="true"] {
 .rail {
   position: absolute;
   left: var(--edge);
-  top: 50%;
+  top: clamp(64px, 42%, calc(50% - 24px));
   transform: translateY(-50%);
   z-index: 5;
   width: 56px;
@@ -647,16 +647,15 @@ button.pill[aria-expanded="true"] {
 }
 .context {
   position: absolute;
-  left: 50%;
-  bottom: 64px;
-  transform: translateX(-50%);
+  left: var(--edge);
+  bottom: 56px;
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   flex-wrap: wrap;
   gap: 5px;
   width: max-content;
-  max-width: min(820px, 100% - 32px);
+  max-width: min(820px, calc(100% - 2 * var(--edge)));
   padding: 6px;
   border-radius: 14px;
   pointer-events: auto;
@@ -664,13 +663,16 @@ button.pill[aria-expanded="true"] {
 }
 .context.anchored {
   bottom: auto;
+  transform: translateX(-50%);
 }
 .context-area:has(:is(.specs, .marks)[open]) {
   z-index: 7;
 }
-.context.anchored,
-.studio:has(.sheet, .pan) .context {
+.context.anchored {
   max-width: min(820px, 100% - 184px);
+}
+.studio:has(.sheet, .pan) .context:not(.anchored) {
+  max-width: min(820px, calc(100% - var(--edge)));
 }
 .context > form {
   display: contents;
@@ -804,14 +806,16 @@ button.pill[aria-expanded="true"] {
   top: calc(100% + 8px);
   bottom: auto;
 }
-.context[data-left] :is(.specs, .marks) > .pair {
+.context[data-left] :is(.specs, .marks) > .pair,
+.context:not(.anchored) :is(.specs, .marks) > .pair {
   left: 0;
   right: auto;
 }
 @container workspace (width < 940px) {
   .context:not(.anchored) :is(.specs, .marks) > .pair {
-    right: 50%;
-    transform: translateX(50%);
+    left: 0;
+    right: auto;
+    transform: none;
   }
 }
 .specs label {
@@ -890,13 +894,16 @@ dialog.command-palette {
   }
 }
 .studio:has(.sheet) .context-area {
-  left: 352px;
+  left: 424px;
+}
+.studio:has(.sheet) .context:not(.anchored) {
+  left: 0;
 }
 .studio:has(.pan) .context-area {
-  right: 274px;
+  right: 364px;
 }
 .studio:has(.pan-bar) .context-area {
-  bottom: 58px;
+  bottom: 56px;
 }
 .studio:has(.pan) .view-cube {
   translate: -352px;
@@ -929,6 +936,9 @@ dialog.command-palette {
     inset: auto 0 0;
     height: 154px;
   }
+  .studio:has(.sheet):has(.pan) .context:not(.anchored) {
+    left: var(--edge);
+  }
 }
 @container studio (width < 750px) {
   .studio:has(.sheet) .sheet {
@@ -941,15 +951,19 @@ dialog.command-palette {
     inset: auto 0 0;
     height: 160px;
   }
+  .studio:has(.sheet, .pan) .context:not(.anchored) {
+    left: var(--edge);
+  }
   .studio:has(.pan-bar) .context-area {
-    bottom: 58px;
+    bottom: 56px;
   }
 }
 @container workspace (height <= 160px) {
   .context.anchored {
     top: auto !important;
-    left: 50% !important;
-    bottom: 64px;
+    left: var(--edge) !important;
+    transform: none;
+    bottom: 56px;
   }
 }
 
@@ -1430,15 +1444,17 @@ details > summary small {
 .pan-bar {
   position: absolute;
   z-index: 4;
-  inset: auto 14px 62px;
-  width: min(540px, 100% - 28px);
-  margin-inline: auto;
+  left: var(--edge);
+  right: auto;
+  bottom: 56px;
+  width: min(480px, calc(100% - 2 * var(--edge)));
+  margin: 0;
   border-radius: 16px;
 }
 @container studio (width >= 750px) {
   .studio:has(.sheet) .pan-bar {
     left: 424px;
-    width: min(540px, 100% - 438px);
+    width: min(480px, calc(100% - 424px - var(--edge)));
   }
 }
 .pan-title,
@@ -2146,22 +2162,27 @@ dialog.templates .chips {
     display: none;
   }
   .studio-header .pill {
-    padding-inline: 5px;
-    gap: 2px;
-  }
-  .studio-header .pill > button:not(.icon) {
     padding-inline: 6px;
+    gap: 4px;
   }
-}
-@container header (width < 650px) {
-  .studio-header .top-right {
-    gap: 2px;
+  .studio-header button.pill {
+    padding-inline: 11px;
   }
   .studio-header .pill > button:not(.icon) {
-    padding-inline: 5px;
+    padding-inline: 9px;
   }
 }
 @container header (width < 720px) {
+  .studio-header .top-right {
+    gap: 3px;
+  }
+  .studio-header .pill {
+    padding-inline: 4px;
+    gap: 1px;
+  }
+  .studio-header button.pill {
+    padding-inline: 7px;
+  }
   .studio-header button.pill.icon {
     min-width: 32px;
     height: 34px;
@@ -2171,6 +2192,20 @@ dialog.templates .chips {
   .studio-header .view-switch {
     gap: 0;
     padding-inline: 3px;
+  }
+  .studio-header .pill > button:not(.icon) {
+    padding-inline: 5px;
+  }
+}
+@container header (width < 650px) {
+  .studio-header .top-right {
+    gap: 2px;
+  }
+  .studio-header button.pill {
+    padding-inline: 5px;
+  }
+  .studio-header .pill > button:not(.icon) {
+    padding-inline: 4px;
   }
 }
 @media (width <= 830px) {
@@ -2657,8 +2692,8 @@ dialog.settings[open] {
   right: var(--guide-space);
 }
 .studio[data-schematic="false"]:has(> .guide-panel) > .pan-bar {
-  right: calc(var(--guide-space) + var(--edge));
-  width: min(540px, 100% - var(--guide-space) - 2 * var(--edge));
+  right: auto;
+  width: min(480px, calc(100% - var(--guide-space) - 2 * var(--edge)));
 }
 .studio:has(> .guide-panel) .hints {
   left: calc(50% - var(--guide-space) / 2);

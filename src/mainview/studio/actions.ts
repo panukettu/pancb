@@ -1,3 +1,4 @@
+import { rotatePoint } from "../../shared/art/geometry.ts";
 import { generateHangerTabFeature, importSanitizedSvg } from "../../shared/art/index.ts";
 import {
   type FamilyGroup,
@@ -339,24 +340,37 @@ export function svgImportOps(text: string, point: Point2D, side: BoardSide, reci
   }));
 }
 
-export function holeOps(doc: BoardDocument): BoardOp[] {
+export function holeOps(
+  doc: BoardDocument,
+  at?: Point2D,
+  drillMm = 3.2,
+  plated = false,
+): BoardOp[] {
   const hole: MountingHole = {
-    ...staggerPoint(doc),
+    ...(at ?? staggerPoint(doc)),
     id: crypto.randomUUID(),
-    drillMm: 3.2,
-    plated: false,
+    drillMm,
+    plated,
   };
   return [{ op: "add-mounting-hole", hole }];
 }
 
-export function slotOps(doc: BoardDocument): BoardOp[] {
-  const { x, y } = staggerPoint(doc);
+export function slotOps(
+  doc: BoardDocument,
+  at?: Point2D,
+  rotDeg = 0,
+  lengthMm = 6,
+  widthMm = 1,
+  plated = false,
+): BoardOp[] {
+  const center = at ?? staggerPoint(doc);
+  const half = rotatePoint({ x: lengthMm / 2, y: 0 }, rotDeg);
   const slot: BoardSlot = {
     id: crypto.randomUUID(),
-    start: { x: x - 3, y },
-    end: { x: x + 3, y },
-    widthMm: 1,
-    plated: false,
+    start: { x: center.x - half.x, y: center.y - half.y },
+    end: { x: center.x + half.x, y: center.y + half.y },
+    widthMm,
+    plated,
   };
   return [{ op: "add-slot", slot }];
 }
@@ -579,23 +593,6 @@ function artActions(doc: BoardDocument, art: ArtItem): ContextAction[] {
     },
     ...detach,
     { label: "⌫ Delete", ops: () => [...unlockFirst(art, "art"), { op: "remove-art", id }] },
-  ];
-}
-
-export function quickActions(doc: BoardDocument, side: BoardSide): ContextAction[] {
-  return [
-    { label: "+ Hole", ops: () => holeOps(doc) },
-    { label: "+ Slot", ops: () => slotOps(doc) },
-    {
-      label: "+ Label",
-      ops: () =>
-        silkscreenMarkOps("label", {
-          doc,
-          recipe: "silkscreen",
-          side,
-          point: staggerPoint(doc),
-        }),
-    },
   ];
 }
 

@@ -10,9 +10,16 @@ import type {
 import { Field, TextField, Toggle } from "../panels/InspectorPanel.tsx";
 import { attempt, togglePan, useStudioStore } from "../store.ts";
 import { manipulator, moveOps } from "../viewport/hit-test.ts";
-import { assignNetOps, contextActions, quickActions } from "./actions.ts";
+import { assignNetOps, contextActions } from "./actions.ts";
 import { KeyHint } from "./KeyHint.tsx";
-import { commit, runAction, toggleDock, useShell } from "./shell-store.ts";
+import {
+  commit,
+  runAction,
+  startHolePlacement,
+  startLabelPlacement,
+  startSlotPlacement,
+  toggleDock,
+} from "./shell-store.ts";
 import {
   type AnchorSnap,
   SILKSCREEN_MARKS,
@@ -50,14 +57,21 @@ function Actions({ actions }: ActionsProps) {
 interface DocProps {
   doc: BoardDocument;
 }
-function QuickBar({ doc }: DocProps) {
-  const side = useShell((s) => s.activeSide);
+function QuickBar() {
   return (
     <>
       <button type="button" className="key primary" onClick={() => toggleDock("parts")}>
         + Part <KeyHint command="tool.place" />
       </button>
-      <Actions actions={quickActions(doc, side)} />
+      <button type="button" className="key" onClick={startHolePlacement}>
+        + Hole
+      </button>
+      <button type="button" className="key" onClick={startSlotPlacement}>
+        + Slot
+      </button>
+      <button type="button" className="key" onClick={startLabelPlacement}>
+        + Label
+      </button>
       <button type="button" className="key" onClick={() => toggleDock("finish")}>
         Finish <KeyHint command="dock.finish" />
       </button>
@@ -387,7 +401,7 @@ function TargetExtras({ doc, target, part }: TargetExtrasProps) {
 }
 function Body({ doc, target }: TargetProps) {
   if (target.kind === "none") {
-    return <QuickBar doc={doc} />;
+    return <QuickBar />;
   }
   const part = doc.components.find((c) => c.id === target.id);
   if (target.kind === "pad" && part) {

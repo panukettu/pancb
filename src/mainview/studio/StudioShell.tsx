@@ -38,7 +38,7 @@ import {
 } from "./shell-store.ts";
 import { TemplatePicker } from "./TemplatePicker.tsx";
 import { ToolTips } from "./ToolTips.tsx";
-import type { Dock, RailEntry, StudioShellProps } from "./types.ts";
+import type { Dock, RailEntry, ShellPlacement, StudioShellProps } from "./types.ts";
 import {
   activeDock,
   boardSizeLabel,
@@ -129,6 +129,7 @@ function useViewportBoard() {
 }
 function useViewportFlags() {
   const inactive = useStudioStore((s) => s.viewMode === "schematic" || hasModalOverlay(s));
+  const dockOpen = useStudioStore((s) => !s.collapsed);
   const panOpen = useStudioStore((s) => s.panDrawerOpen);
   const gridMm = useStudioStore((s) => s.settings.gridMm);
   const units = useStudioStore((s) => s.settings.units);
@@ -139,6 +140,7 @@ function useViewportFlags() {
   const showParts = useStudioStore((s) => s.showParts);
   return {
     inactive,
+    dockOpen,
     panOpen,
     gridMm,
     units,
@@ -581,6 +583,18 @@ function OverlaysView() {
   );
 }
 const Overlays = memo(OverlaysView);
+function placementLabel(placement: ShellPlacement) {
+  if (placement.kind === "hole") {
+    return `Mounting Hole (${placement.drillMm} mm)`;
+  }
+  if (placement.kind === "slot") {
+    return `Slot (${placement.lengthMm} × ${placement.widthMm} mm)`;
+  }
+  if (placement.kind === "label") {
+    return "Silkscreen Label";
+  }
+  return placement.footprint.name;
+}
 function Hints() {
   const schematic = useStudioStore((s) => s.viewMode === "schematic");
   const reviewing = useStudioStore((s) => Boolean(s.pendingProposal));
@@ -589,7 +603,7 @@ function Hints() {
     <div className="hints">
       {placement && !schematic && !reviewing && (
         <div role="status" className="hint glass placement">
-          <b>Placing {placement.footprint.name}</b>
+          <b>Placing {placementLabel(placement)}</b>
           <button type="button" className="key" onClick={cancelPlacement}>
             Cancel
           </button>

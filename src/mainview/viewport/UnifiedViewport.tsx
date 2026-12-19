@@ -25,6 +25,7 @@ import { studioRenderer } from "./board-scene.ts";
 import {
   fitStudioCamera,
   flatView,
+  focusStudioCamera,
   lerpCameraState,
   orbitCamera,
   orbitCameraAround,
@@ -362,14 +363,6 @@ function navigationCamera(g: Gesture, p: Point2D) {
 function currentPreset(camera: Camera): CameraPreset {
   return flatView(camera) ? visibleSide(camera) : "iso";
 }
-function focus(camera: Camera, point: Point2D) {
-  return {
-    ...camera,
-    targetX: point.x,
-    targetY: point.y,
-    orthoZoom: Math.max(camera.orthoZoom, 30),
-  };
-}
 function hoverId(target: HoverTarget) {
   if ("id" in target) {
     return target.id;
@@ -621,7 +614,9 @@ class Studio {
       props.focusPoint &&
       old.focusPoint !== props.focusPoint
     ) {
-      this.animate(focus(this.state.camera, props.focusPoint));
+      this.animate(
+        focusStudioCamera(props.doc, this.state.camera, props.focusPoint, props.dockOpen),
+      );
     }
   }
   private syncPreset(props: Props, old: Props) {
@@ -658,7 +653,9 @@ class Studio {
     const preset = this.props.cameraRequest?.preset ?? this.props.activeSide;
     const fitted = fitStudioCamera(this.props.doc, w, h, preset, this.props.panOpen);
     const point = this.props.focusPoint;
-    const camera = point ? focus(fitted, point) : fitted;
+    const camera = point
+      ? focusStudioCamera(this.props.doc, fitted, point, this.props.dockOpen)
+      : fitted;
     this.report3d(!flatView(camera));
     this.update({ camera });
   }

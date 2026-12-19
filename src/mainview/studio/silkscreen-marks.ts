@@ -48,6 +48,7 @@ export interface MarkTarget {
   side: BoardSide;
   part?: ComponentInstance;
   point?: Point2D;
+  rotDeg?: number;
 }
 
 interface MarkShape {
@@ -697,16 +698,17 @@ export function detachArtOps(doc: BoardDocument, art: ArtItem): BoardOp[] {
 }
 
 export function silkscreenMarkOps(kind: SilkscreenMarkKind, target: MarkTarget): BoardOp[] {
-  const { doc, recipe, side, part, point } = target;
+  const { doc, recipe, side, part, point, rotDeg = 0 } = target;
   const fp = part ? doc.footprints[part.footprintId] : undefined;
   const origin = point ?? (part ? { x: part.x, y: part.y } : boardCenter(doc));
   const shape = SHAPE_BUILDERS[kind](origin, part, fp);
+  const geometry = rotDeg ? rotateArtGeometry(shape.geometry, rotDeg) : shape.geometry;
   const art: ArtItem = {
     id: crypto.randomUUID(),
     name: shape.name,
     side,
     finishRecipe: recipe,
-    geometry: shape.geometry,
+    geometry,
     anchorComponentId: part?.id,
     anchorOffset: shape.anchorOffset,
     isolatedCopper: true,

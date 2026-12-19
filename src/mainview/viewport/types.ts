@@ -39,18 +39,43 @@ export interface RouteSessionHint {
   segmentCount: number;
 }
 
-export interface Placement {
+export interface PartPlacement {
+  kind?: "part";
   footprint: EmbeddedFootprint;
   category: string;
   rotDeg: number;
   side: BoardSide;
 }
+export interface HolePlacement {
+  kind: "hole";
+  drillMm: number;
+  plated: boolean;
+  rotDeg: number;
+  side: BoardSide;
+}
+export interface SlotPlacement {
+  kind: "slot";
+  lengthMm: number;
+  widthMm: number;
+  plated: boolean;
+  rotDeg: number;
+  side: BoardSide;
+}
+export interface LabelPlacement {
+  kind: "label";
+  text: string;
+  fontSizeMm: number;
+  rotDeg: number;
+  side: BoardSide;
+}
+export type Placement = PartPlacement | HolePlacement | SlotPlacement | LabelPlacement;
 
 export interface UnifiedViewportProps {
   inactive?: boolean;
   removedFrom?: BoardDocument;
   netId?: string;
   padNumber?: string;
+  dockOpen?: boolean;
   panOpen?: boolean;
   placement?: Placement | null;
   onConfirmPlacement?: (point: Point2D, rotDeg: number, side: BoardSide) => void;

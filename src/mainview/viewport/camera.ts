@@ -17,6 +17,7 @@ import type { CameraPreset } from "./types.ts";
 interface CameraFrame {
   widthPx: number;
   heightPx: number;
+  insetLeft?: number;
   insetRight?: number;
   insetBottom?: number;
 }
@@ -79,7 +80,7 @@ function isoZoom(box: BBox2D, width: number, height: number) {
 function frame(widthPx: number, heightPx: number, open?: boolean): CameraFrame {
   const insetBottom = open === false ? Math.min(104, heightPx * 0.2) : 0;
   const insetRight = open ? Math.min(352, widthPx * 0.52) : 0;
-  return { widthPx, heightPx, insetRight, insetBottom };
+  return { widthPx, heightPx, insetLeft: 0, insetRight, insetBottom };
 }
 function frameZoom(doc: BoardDocument, box: BBox2D, view: CameraFrame, iso: boolean) {
   const width = view.widthPx - (view.insetRight ?? 0);
@@ -164,8 +165,8 @@ function lens(cam: Camera, s: StudioCameraState, d: number) {
 export function syncThreeCamera(cam: Camera, s: StudioCameraState) {
   const d = cameraDistance(s);
   const projection = lens(cam, s, d);
-  const { widthPx: w, heightPx: h, insetRight = 0, insetBottom = 0 } = s;
-  projection.setViewOffset(w, h, insetRight / 2, insetBottom / 2, w, h);
+  const { widthPx: w, heightPx: h, insetLeft = 0, insetRight = 0, insetBottom = 0 } = s;
+  projection.setViewOffset(w, h, (insetRight - insetLeft) / 2, insetBottom / 2, w, h);
   cam.projectionMatrix.copy(projection.projectionMatrix);
   cam.projectionMatrixInverse.copy(projection.projectionMatrixInverse);
   cam.rotation.set(MathUtils.degToRad(s.pitchDeg), 0, MathUtils.degToRad(s.yawDeg), "ZYX");
@@ -285,17 +286,29 @@ export function panCameraAround(
   to: Point2D,
   pivot: Point3D,
 ): StudioCameraState {
-  const dx = to.x - from.x;
-  const dy = to.y - from.y;
-  if (Math.abs(s.pitchDeg - 90) >= 18) {
-    const start = screenToBoardPlane(s, from.x, from.y, pivot.z);
-    const now = screenToBoardPlane(s, to.x, to.y, pivot.z);
-    const limit = (Math.hypot(dx, dy) * 3.5) / s.orthoZoom + 1;
-    if (start && now && Math.hypot(now.x - start.x, now.y - start.y) <= limit) {
-      return { ...s, targetX: s.targetX + start.x - now.x, targetY: s.targetY + start.y - now.y };
-    }
-  }
-  return panScreenAt(s, dx, dy, pivot);
+  return panScreenAt(s, to.x - from.x, to.y - from.y, pivot);
+}
+export function focusStudioCamera(
+  doc: BoardDocument,
+  s: StudioCameraState,
+  point: Point2D,
+  dockOpen = false,
+): StudioCameraState {
+  const orthoZoom = Math.max(s.orthoZoom, 30);
+  const distance = Math.max(40, (s.distance * s.orthoZoom) / orthoZoom);
+  const targetZ = s.pitchDeg > 90 ? 0 : doc.stackup.thicknessMm;
+  const insetLeft = dockOpen && s.widthPx >= 750 ? Math.min(424, s.widthPx * 0.45) : 0;
+  const insetBottom = Math.max(s.insetBottom ?? 0, Math.min(136, s.heightPx * 0.22));
+  return {
+    ...s,
+    targetX: point.x,
+    targetY: point.y,
+    targetZ,
+    orthoZoom,
+    distance,
+    insetLeft,
+    insetBottom,
+  };
 }
 export function zoomCameraAtPointer(
   s: StudioCameraState,
@@ -321,6 +334,9 @@ export function zoomCameraAtPointer(
     targetY: s.targetY + before.y - after.y,
   };
 }
+function lerpInset(a: number | undefined, b: number | undefined, t: number) {
+  return MathUtils.lerp(a ?? 0, b ?? 0, t);
+}
 export function lerpCameraState(
   a: StudioCameraState,
   b: StudioCameraState,
@@ -342,6 +358,9 @@ export function lerpCameraState(
     targetX: MathUtils.lerp(a.targetX, b.targetX, t),
     targetY: MathUtils.lerp(a.targetY, b.targetY, t),
     targetZ: MathUtils.lerp(a.targetZ, b.targetZ, t),
+    insetLeft: lerpInset(a.insetLeft, b.insetLeft, t),
+    insetRight: lerpInset(a.insetRight, b.insetRight, t),
+    insetBottom: lerpInset(a.insetBottom, b.insetBottom, t),
   };
 }
 

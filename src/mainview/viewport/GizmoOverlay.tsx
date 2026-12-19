@@ -1,6 +1,7 @@
 import { useId, useMemo, useState, type CSSProperties, type KeyboardEvent } from "react";
 
-import { fromPaths64, strokePaths } from "../../shared/art/geometry.ts";
+import { circlePolygon, fromPaths64, rotatePoint, strokePaths } from "../../shared/art/geometry.ts";
+import { textGeometryPolygons } from "../../shared/art/typography.ts";
 import { localToBoard } from "../../shared/model/units.ts";
 import { computeConnectivity } from "../../shared/routing/connectivity.ts";
 import type { BoardOp, DrcViolation, Point2D } from "../../types.ts";
@@ -24,9 +25,7 @@ import {
 } from "./hit-test.ts";
 import type { HoverTarget, UnifiedViewportProps, Placement } from "./types.ts";
 
-interface Ghost extends Placement, Point2D {
-  guides: AlignmentGuide[];
-}
+type Ghost = Placement & Point2D & { guides: AlignmentGuide[] };
 interface OverlayProps extends Pick<
   UnifiedViewportProps,
   | "selection"
@@ -948,32 +947,68 @@ function alignment(v: Drawing, guides: AlignmentGuide[]) {
     <path key={g.axis} d={segment(v, g.from, g.to)} stroke="#ed4c99" strokeWidth={1.5} />
   ));
 }
-function ghostShape(v: Drawing, g: Ghost, outline: Point2D[], pads: Point2D[][]) {
-  const { footprint } = g;
-  const pin = footprint.pin1Pos ?? footprint.pads[0];
+function isPartPlacement(p?: Placement | null): p is Extract<Placement, { footprint: unknown }> {
+  return Boolean(p && "footprint" in p);
+}
+function slotGhostOutline(g: Extract<Ghost, { kind: "slot" }>) {
+  const half = rotatePoint({ x: g.lengthMm / 2, y: 0 }, g.rotDeg);
+  const a = { x: g.x - half.x, y: g.y - half.y };
+  const b = { x: g.x + half.x, y: g.y + half.y };
+  return fromPaths64(strokePaths([[a, b]], g.widthMm))[0] ?? [];
+}
+function ghostOutlines(g: Ghost): Point2D[][] {
+  if (isPartPlacement(g)) {
+    return [boxCorners(g.footprint.courtyard).map((pt) => localToBoard(pt, g))];
+  }
+  if (g.kind === "hole") {
+    return [circlePolygon(g, g.drillMm / 2)];
+  }
+  if (g.kind === "slot") {
+    return [slotGhostOutline(g)];
+  }
+  return textGeometryPolygons({
+    kind: "text",
+    text: g.text,
+    x: g.x,
+    y: g.y,
+    fontSizeMm: g.fontSizeMm,
+    rotDeg: g.rotDeg,
+  }).polygons;
+}
+function ghostPads(v: Drawing, g: Extract<Ghost, { footprint: unknown }>, pads: Point2D[][]) {
+  return (
+    <g stroke="#ffdc8d" fill="#eaa634" fillOpacity={0.82}>
+      {pads.map((pad, i) => (
+        <polygon
+          key={i}
+          points={projected(
+            v,
+            pad.map((p) => localToBoard(p, g)),
+          )}
+        />
+      ))}
+    </g>
+  );
+}
+function ghostShape(v: Drawing, g: Ghost, outlines: Point2D[][], pads: Point2D[][]) {
+  const pin = isPartPlacement(g) ? (g.footprint.pin1Pos ?? g.footprint.pads[0]) : undefined;
   const dot = pin && v.project(localToBoard(pin, g));
   return (
     <g style={{ filter: "drop-shadow(0 1px 2px #0006)" }}>
       {alignment(v, g.guides)}
-      <polygon points={projected(v, outline)} fill="none" stroke="#092748" strokeWidth={4} />
-      <polygon
-        points={projected(v, outline)}
-        stroke="#bee6ff"
-        strokeWidth={2}
-        fill={blue}
-        fillOpacity={0.28}
-      />
-      <g stroke="#ffdc8d" fill="#eaa634" fillOpacity={0.82}>
-        {pads.map((pad, i) => (
+      {outlines.map((pts, i) => (
+        <g key={i}>
+          <polygon points={projected(v, pts)} fill="none" stroke="#092748" strokeWidth={4} />
           <polygon
-            key={i}
-            points={projected(
-              v,
-              pad.map((p) => localToBoard(p, g)),
-            )}
+            points={projected(v, pts)}
+            stroke="#bee6ff"
+            strokeWidth={2}
+            fill={blue}
+            fillOpacity={0.28}
           />
-        ))}
-      </g>
+        </g>
+      ))}
+      {isPartPlacement(g) && ghostPads(v, g, pads)}
       {crosshair(v.project(g))}
       {dot && (
         <circle cx={dot.x} cy={dot.y} r={3.5} fill={orange} stroke="white" strokeWidth={1.5} />
@@ -994,9 +1029,9 @@ function crosshair({ x, y }: Point2D) {
 function placementOverlay(v: Drawing, pads: Point2D[][]) {
   const g = v.ghost;
   const { widthPx, heightPx } = v.camera;
-  const outline = g ? boxCorners(g.footprint.courtyard).map((pt) => localToBoard(pt, g)) : [];
+  const outlines = g ? ghostOutlines(g) : [];
   const lower = heightPx - 146;
-  const low = outline.some((pt) => v.project(pt).y > lower - 28);
+  const low = outlines.some((pts) => pts.some((pt) => v.project(pt).y > lower - 28));
   const upper = widthPx <= 550 ? 196 : 138;
   const pos = { x: widthPx / 2, y: low ? Math.min(upper, lower) : lower };
   const style: CSSProperties = {
@@ -1009,7 +1044,7 @@ function placementOverlay(v: Drawing, pads: Point2D[][]) {
     <div style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
       <svg width="100%" height="100%" aria-hidden="true">
         {selectedGeometry(v)}
-        {g && ghostShape(v, g, outline, pads)}
+        {g && ghostShape(v, g, outlines, pads)}
       </svg>
       <output style={style} className="placement-keys hint glass">
         <span>
@@ -1022,7 +1057,7 @@ function placementOverlay(v: Drawing, pads: Point2D[][]) {
 }
 export function GizmoOverlay(props: OverlayProps) {
   const { doc, camera, activeSide, showAirwires } = props;
-  const footprint = props.placement?.footprint;
+  const footprint = isPartPlacement(props.placement) ? props.placement.footprint : undefined;
   const pads = useMemo(() => footprint?.pads.map(padPolygon) ?? [], [footprint]);
   const wires = useMemo(
     () => (showAirwires ? computeConnectivity(doc).airwires : []),

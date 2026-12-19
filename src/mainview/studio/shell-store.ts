@@ -6,9 +6,10 @@ import { SETTINGS_KEY } from "../../shared/settings.ts";
 import type { BoardOp, BoardSide, EmbeddedFootprint, Point2D } from "../../types.ts";
 import { attempt, commands, loadStarterTemplate, studio, togglePan } from "../store.ts";
 import type { CameraPreset } from "../viewport/types.ts";
-import { addedIds, placePartOps } from "./actions.ts";
+import { addedIds, holeOps, placePartOps, slotOps } from "./actions.ts";
 import { openGuides } from "./guides-store.ts";
-import type { ContextAction, Dock, ShellState, PartCategory } from "./types.ts";
+import { silkscreenMarkOps } from "./silkscreen-marks.ts";
+import type { ContextAction, Dock, PartCategory, ShellPlacement, ShellState } from "./types.ts";
 import { activeDock, dockPanel } from "./view-model.ts";
 
 export const dockKeys: Record<string, Dock> = {
@@ -77,26 +78,60 @@ export function startPlacement(
 ) {
   closeDock();
   updateShell({
-    placement: { footprint, category, params, side: state.activeSide, rotDeg: 0 },
+    placement: { kind: "part", footprint, category, params, side: state.activeSide, rotDeg: 0 },
+    hover: { kind: "none" },
+  });
+}
+export function startHolePlacement() {
+  closeDock();
+  updateShell({
+    placement: { kind: "hole", drillMm: 3.2, plated: false, side: state.activeSide, rotDeg: 0 },
+    hover: { kind: "none" },
+  });
+}
+export function startSlotPlacement() {
+  closeDock();
+  updateShell({
+    placement: {
+      kind: "slot",
+      lengthMm: 6,
+      widthMm: 1,
+      plated: false,
+      side: state.activeSide,
+      rotDeg: 0,
+    },
+    hover: { kind: "none" },
+  });
+}
+export function startLabelPlacement() {
+  closeDock();
+  updateShell({
+    placement: { kind: "label", text: "LABEL", fontSizeMm: 1.5, side: state.activeSide, rotDeg: 0 },
     hover: { kind: "none" },
   });
 }
 export function cancelPlacement() {
   updateShell({ placement: null });
 }
+function placementOps(placement: ShellPlacement, point: Point2D, rotDeg: number, side: BoardSide) {
+  const { doc } = studio;
+  if (placement.kind === "hole") {
+    return holeOps(doc, point, placement.drillMm, placement.plated);
+  }
+  if (placement.kind === "slot") {
+    return slotOps(doc, point, rotDeg, placement.lengthMm, placement.widthMm, placement.plated);
+  }
+  if (placement.kind === "label") {
+    return silkscreenMarkOps("label", { doc, recipe: "silkscreen", side, point, rotDeg });
+  }
+  return placePartOps(doc, placement.footprint, placement.category, side, point, rotDeg);
+}
 export function confirmPlacement(point: Point2D, rotDeg: number, side: BoardSide) {
   const { placement } = state;
   if (!placement) {
     return;
   }
-  const ops = placePartOps(
-    studio.doc,
-    placement.footprint,
-    placement.category,
-    side,
-    point,
-    rotDeg,
-  );
+  const ops = placementOps(placement, point, rotDeg, side);
   if (studio.edit(ops)) {
     selectAdded(ops);
     updateShell({ placement: null, activeSide: side });

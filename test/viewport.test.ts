@@ -31,8 +31,10 @@ import {
   boardToScreenPoint,
   cubeOrbit,
   fitStudioCamera,
+  focusStudioCamera,
   lerpCameraState,
   panCamera,
+  panCameraAround,
   screenToBoardPlane,
   syncThreeCamera,
   zoomCameraAtPointer,
@@ -1337,4 +1339,27 @@ test("anchored silkscreen marks inside a component pick and drag independently",
   const moved = applied(board, moveOps(board, handle, { x: part.x + 2, y: part.y - 1 }));
   expect(moved.art.find((a) => a.id === "mark-cross")?.anchorOffset).toEqual({ x: 2, y: -1 });
   expect(moved.components.find((c) => c.id === part.id)).toMatchObject({ x: part.x, y: part.y });
+});
+
+test("oblique panCameraAround tracks cursor smoothly and focusStudioCamera centers above bottom chrome", () => {
+  const iso = fitStudioCamera(doc, 1000, 800, "iso", false);
+  for (const pitchDeg of [46, 65, 78]) {
+    const cam = { ...iso, pitchDeg };
+    const pivot = { x: cam.targetX, y: cam.targetY, z: doc.stackup.thicknessMm };
+    const from = boardToScreenPoint(cam, pivot);
+    const to = { x: from.x + 80, y: from.y - 220 };
+    const after = panCameraAround(cam, from, to, pivot);
+    const projected = boardToScreenPoint(after, pivot);
+    expect(projected.x).toBeCloseTo(to.x, 1);
+    expect(projected.y).toBeCloseTo(to.y, 1);
+  }
+
+  const shifted = { ...iso, targetZ: 18 };
+  const focused = focusStudioCamera(doc, shifted, { x: 19, y: 20 }, true);
+  expect(focused.targetZ).toBe(doc.stackup.thicknessMm);
+  const screen = boardToScreenPoint(focused, { x: 19, y: 20, z: doc.stackup.thicknessMm });
+  expect(screen.x).toBeGreaterThan(600);
+  expect(screen.x).toBeLessThan(800);
+  expect(screen.y).toBeGreaterThan(250);
+  expect(screen.y).toBeLessThan(380);
 });

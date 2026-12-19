@@ -12,13 +12,15 @@ import {
   partCards,
   placePartOps,
   presetOps,
-  quickActions,
 } from "../src/mainview/studio/actions.ts";
 import {
   openStarter,
   runCommand,
   runMenuCommand,
+  startHolePlacement,
+  startLabelPlacement,
   startPlacement,
+  startSlotPlacement,
 } from "../src/mainview/studio/shell-store.ts";
 import {
   SILKSCREEN_MARKS,
@@ -391,7 +393,9 @@ test("parts dock offers variants and card click previews before confirming a fli
   });
   card.props.onClick();
   expect(render()).toContain(`Placing ${footprint.name}`);
-  expect(viewport?.placement?.footprint).toEqual(footprint);
+  expect(
+    viewport?.placement && "footprint" in viewport.placement && viewport.placement.footprint,
+  ).toEqual(footprint);
   expect(studio.getState().collapsed).toBe(true);
   expect(studio.doc).toBe(before);
   viewport?.onCancelPlacement?.();
@@ -676,8 +680,35 @@ test("viewport stays inactive behind modals and syncs 3D camera and airwire togg
 
 test("silkscreen marks pick sensible per-part defaults and compile cleanly", () => {
   const doc = createDialReferenceBoard();
-  expect(quickActions(doc, "top").map((a) => a.label)).toContain("+ Label");
-  expect(quickActions(doc, "top").map((a) => a.label)).not.toContain("+ Dial");
+  const savedQuick = studio.getState();
+  try {
+    studio.update({ selection: [], target: null });
+    const quickHtml = render();
+    expect(quickHtml).toContain("+ Label");
+    expect(quickHtml).not.toContain("+ Dial");
+
+    startHolePlacement();
+    expect(render()).toContain("Placing Mounting Hole");
+    viewport?.onConfirmPlacement?.({ x: 14, y: 12 }, 0, "top");
+    expect(studio.doc.board.mountingHoles.at(-1)).toMatchObject({ x: 14, y: 12, drillMm: 3.2 });
+
+    startSlotPlacement();
+    expect(render()).toContain("Placing Slot");
+    viewport?.onConfirmPlacement?.({ x: 24, y: 18 }, 90, "top");
+    const placedSlot = studio.doc.board.slots.at(-1);
+    expect(placedSlot?.start.x).toBeCloseTo(24, 4);
+    expect((placedSlot?.end.y ?? 0) - (placedSlot?.start.y ?? 0)).toBeCloseTo(6, 4);
+
+    startLabelPlacement();
+    expect(render()).toContain("Placing Silkscreen Label");
+    viewport?.onConfirmPlacement?.({ x: 30, y: 22 }, 90, "bottom");
+    expect(studio.doc.art.at(-1)).toMatchObject({
+      side: "bottom",
+      geometry: { kind: "text", text: "LABEL", x: 30, y: 22, rotDeg: 90 },
+    });
+  } finally {
+    studio.update(savedQuick);
+  }
 
   const byRef = (ref: string) => {
     const part = doc.components.find((c) => c.ref === ref);

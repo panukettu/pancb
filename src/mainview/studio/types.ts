@@ -12,9 +12,12 @@ import type {
 } from "../../types.ts";
 import type {
   CameraPreset,
+  HolePlacement,
   HoverTarget,
-  Placement,
+  LabelPlacement,
+  PartPlacement,
   RouteSessionHint,
+  SlotPlacement,
   UnifiedViewportProps,
 } from "../viewport/types.ts";
 
@@ -22,8 +25,15 @@ export type Dock = "items" | "parts" | "finish" | "fab";
 export type PartCategory = "HMI & Synth" | "Connectors" | "Passives" | "ICs" | "Mechanical";
 export type SelectionKind = "none" | "component" | "pad" | "hole" | "slot" | "art" | "board";
 
+export type ShellPartPlacement = PartPlacement & {
+  kind: "part";
+  category: PartCategory;
+  params: Partial<FootprintParams>;
+};
+export type ShellPlacement = ShellPartPlacement | HolePlacement | SlotPlacement | LabelPlacement;
+
 export interface ShellState {
-  placement: (Placement & { category: PartCategory; params: Partial<FootprintParams> }) | null;
+  placement: ShellPlacement | null;
   dark: boolean;
   settingsOpen: boolean;
   activeSide: UnifiedViewportProps["activeSide"];

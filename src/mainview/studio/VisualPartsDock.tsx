@@ -25,7 +25,7 @@ import {
   updateShell,
   useShell,
 } from "./shell-store.ts";
-import type { PartCategory, ShellState } from "./types.ts";
+import type { PartCategory, ShellPartPlacement } from "./types.ts";
 import { footprintThumbnail } from "./view-model.ts";
 
 interface ThumbProps {
@@ -74,7 +74,7 @@ interface VariantProps extends ThumbProps {
   category: PartCategory;
   family: FootprintFamilyInfo;
   initial: Partial<FootprintParams>;
-  placement?: ShellState["placement"];
+  placement?: ShellPartPlacement;
 }
 function variant({ family, footprint }: VariantProps, params: Partial<FootprintParams>) {
   try {
@@ -192,7 +192,8 @@ interface BrowserFilter {
 }
 function Results({ category, group, query }: BrowserFilter) {
   const cards = partCatalog();
-  const placement = useShell((s) => s.placement);
+  const rawPlacement = useShell((s) => s.placement);
+  const placement = rawPlacement?.kind === "part" ? rawPlacement : null;
   const matches = useMemo(
     () => searchParts(cards, category, group, query),
     [cards, category, group, query],
@@ -226,9 +227,10 @@ function Results({ category, group, query }: BrowserFilter) {
   );
 }
 export function VisualPartsDock() {
-  const [category, setCategory] = useState<PartCategory>(
-    () => shellState().placement?.category ?? "HMI & Synth",
-  );
+  const [category, setCategory] = useState<PartCategory>(() => {
+    const p = shellState().placement;
+    return p?.kind === "part" ? p.category : "HMI & Synth";
+  });
   const [group, setGroup] = useState<ConnectorFilter>("All");
   const [query, setQuery] = useState("");
   const choose = (c: PartCategory) => {
