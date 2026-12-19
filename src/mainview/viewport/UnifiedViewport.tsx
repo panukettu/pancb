@@ -139,13 +139,17 @@ function selection(target: HoverTarget, screenPos: Point2D): ActiveSelectionTarg
   }
   return { ...target, screenPos };
 }
-function anchored(doc: BoardDocument, target: HoverTarget): HoverTarget {
-  if (target.kind !== "art") {
-    return target;
+function isAnchorOf(doc: BoardDocument, artId: string, target: HoverTarget) {
+  return (
+    target.kind === "component" &&
+    doc.art.some((a) => a.id === artId && a.anchorComponentId === target.id)
+  );
+}
+function resolve3dHit(doc: BoardDocument, hit: HoverTarget, body?: HoverTarget) {
+  if (!body) {
+    return hit;
   }
-  const id = doc.art.find((a) => a.id === target.id)?.anchorComponentId;
-  const c = doc.components.find((part) => part.id === id);
-  return c ? { kind: "component", id: c.id, ref: c.ref } : target;
+  return hit.kind === "art" && isAnchorOf(doc, hit.id, body) ? hit : body;
 }
 function itemFor(doc: BoardDocument, state: ViewState, props: Props) {
   const { camera } = state;
@@ -792,7 +796,7 @@ class Studio {
     const { doc, showAirwires } = this.props;
     const target = this.target(g.start, g.screen);
     if (!showAirwires || target.kind !== "none") {
-      return anchored(doc, target);
+      return target;
     }
     const { airwires } = getBoardCopper(doc).connectivity;
     const wire = airwires.find(
@@ -871,15 +875,16 @@ class Studio {
     );
   }
   private target(p: Point2D, pos: Point2D) {
+    const { doc } = this.props;
     const { camera } = this.state;
-    const hit = pick(this.props.doc, camera, p);
+    const hit = pick(doc, camera, p);
     if (hit.kind === "pad" || hit.kind === "hole" || hit.kind === "slot" || flatView(camera)) {
       return hit;
     }
     if (this.sceneStale()) {
       this.drawImmediate(this.state, this.props);
     }
-    return this.renderer.body(pos, camera, visibleSide(camera)) ?? hit;
+    return resolve3dHit(doc, hit, this.renderer.body(pos, camera, visibleSide(camera)));
   }
   private hover(p: Point2D, pos: Point2D) {
     const hoveredHandle = this.handleAt(p)?.handle;

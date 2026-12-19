@@ -9,12 +9,15 @@ import type {
 } from "../../types.ts";
 import { Field, TextField, Toggle } from "../panels/InspectorPanel.tsx";
 import { attempt, togglePan, useStudioStore } from "../store.ts";
+import { manipulator, moveOps } from "../viewport/hit-test.ts";
 import { assignNetOps, contextActions, quickActions } from "./actions.ts";
 import { KeyHint } from "./KeyHint.tsx";
 import { commit, runAction, toggleDock, useShell } from "./shell-store.ts";
 import {
+  type AnchorSnap,
   SILKSCREEN_MARKS,
   type SilkscreenMarkKind,
+  anchorSnapOffset,
   defaultMarkForPart,
   silkscreenMarkOps,
 } from "./silkscreen-marks.ts";
@@ -202,15 +205,62 @@ function RulerMarkFields({ art, g }: RulerMarkFieldsProps) {
     </>
   );
 }
-function ArtSpecs({ art }: ArtProps) {
-  const g = art.geometry;
-  if (g.kind !== "text" && g.kind !== "radial-ticks" && g.kind !== "linear-ruler") {
+const ANCHOR_SNAPS: readonly { snap: AnchorSnap; label: string }[] = [
+  { snap: "top", label: "Top" },
+  { snap: "bottom", label: "Bottom" },
+  { snap: "left", label: "Left" },
+  { snap: "right", label: "Right" },
+  { snap: "center", label: "Center" },
+];
+function patchArtItem(art: ArtItem, changes: Partial<ArtItem>) {
+  void attempt(() => commit([{ op: "update-art", id: art.id, patch: changes }]));
+}
+function AnchoredPositionFields({ doc, art }: DocProps & ArtProps) {
+  const offset = art.anchorOffset ?? { x: 0, y: 0 };
+  const setOffset = (next: Point2D) => patchArtItem(art, { anchorOffset: next });
+  return (
+    <>
+      <Field label="Offset X mm" value={offset.x} change={(x) => setOffset({ ...offset, x })} />
+      <Field label="Offset Y mm" value={offset.y} change={(y) => setOffset({ ...offset, y })} />
+      <div className="snap-row" aria-label="Snap around component">
+        {ANCHOR_SNAPS.map(({ snap, label }) => (
+          <button
+            type="button"
+            key={snap}
+            className="key"
+            onClick={() => setOffset(anchorSnapOffset(doc, art, snap))}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+function FreePositionFields({ doc, art }: DocProps & ArtProps) {
+  const handle = manipulator(doc, art.id, 10);
+  if (!handle) {
     return null;
   }
+  const move = (next: Point2D) => void attempt(() => commit(moveOps(doc, handle, next)));
+  return (
+    <>
+      <Field label="X mm" value={handle.center.x} change={(x) => move({ ...handle.center, x })} />
+      <Field label="Y mm" value={handle.center.y} change={(y) => move({ ...handle.center, y })} />
+    </>
+  );
+}
+function ArtSpecs({ doc, art }: DocProps & ArtProps) {
+  const g = art.geometry;
   return (
     <details className="specs" onToggle={focusSpecs}>
       <summary title="Mark specs">Specs</summary>
       <fieldset className="pair glass" disabled={art.locked}>
+        {art.anchorComponentId ? (
+          <AnchoredPositionFields doc={doc} art={art} />
+        ) : (
+          <FreePositionFields doc={doc} art={art} />
+        )}
         {g.kind === "text" && <TextMarkFields art={art} g={g} />}
         {g.kind === "radial-ticks" && <DialMarkFields art={art} g={g} />}
         {g.kind === "linear-ruler" && <RulerMarkFields art={art} g={g} />}
@@ -333,7 +383,7 @@ function TargetExtras({ doc, target, part }: TargetExtrasProps) {
     );
   }
   const art = target.kind === "art" ? doc.art.find((a) => a.id === target.id) : undefined;
-  return art ? <ArtSpecs key={art.id} art={art} /> : null;
+  return art ? <ArtSpecs key={art.id} doc={doc} art={art} /> : null;
 }
 function Body({ doc, target }: TargetProps) {
   if (target.kind === "none") {

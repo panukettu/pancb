@@ -1,3 +1,6 @@
+import { circlePolygon, rotatePoint } from "../../shared/art/geometry.ts";
+import { resolveAnchoredArt } from "../../shared/art/motifs.ts";
+import { pointsBBox } from "../../shared/model/index.ts";
 import type {
   ArtGeometry,
   ArtItem,
@@ -16,13 +19,21 @@ export type SilkscreenMarkKind =
   | "label"
   | "pill"
   | "pin1"
+  | "dot"
   | "polarity"
+  | "minus"
+  | "cathode"
   | "outline"
+  | "ring"
   | "arrow"
+  | "bolt"
   | "dial-300"
   | "dial-360"
   | "fader-scale"
-  | "crosshair";
+  | "crosshair"
+  | "rev";
+
+export type AnchorSnap = "top" | "bottom" | "left" | "right" | "center";
 
 export interface SilkscreenMarkSpec {
   kind: SilkscreenMarkKind;
@@ -64,11 +75,29 @@ const MARK_BY_KIND: Record<SilkscreenMarkKind, SilkscreenMarkSpec> = {
     buttonLabel: "+ Pin 1",
     tooltip: "Add a triangular Pin 1 orientation pointer.",
   },
+  dot: {
+    kind: "dot",
+    name: "Pin 1 Dot",
+    buttonLabel: "+ Pin 1 Dot",
+    tooltip: "Add a circular Pin 1 silkscreen dot.",
+  },
   polarity: {
     kind: "polarity",
     name: "Polarity +",
     buttonLabel: "+ Polarity +",
     tooltip: "Add a plus polarity mark next to the positive pin.",
+  },
+  minus: {
+    kind: "minus",
+    name: "Polarity −",
+    buttonLabel: "+ Polarity −",
+    tooltip: "Add a minus polarity bar opposite the positive pin.",
+  },
+  cathode: {
+    kind: "cathode",
+    name: "Cathode Bar",
+    buttonLabel: "+ Cathode",
+    tooltip: "Add a diode/LED cathode stripe.",
   },
   outline: {
     kind: "outline",
@@ -76,11 +105,23 @@ const MARK_BY_KIND: Record<SilkscreenMarkKind, SilkscreenMarkSpec> = {
     buttonLabel: "+ Outline",
     tooltip: "Add a silkscreen outline frame around the part or region.",
   },
+  ring: {
+    kind: "ring",
+    name: "Halo Ring",
+    buttonLabel: "+ Halo Ring",
+    tooltip: "Add a circular silkscreen ring around a button, LED or hole.",
+  },
   arrow: {
     kind: "arrow",
     name: "Direction Arrow",
     buttonLabel: "+ Arrow",
     tooltip: "Add a directional silkscreen arrow.",
+  },
+  bolt: {
+    kind: "bolt",
+    name: "Power Bolt",
+    buttonLabel: "+ Power Bolt",
+    tooltip: "Add a lightning-bolt power or high-voltage warning icon.",
   },
   "dial-300": {
     kind: "dial-300",
@@ -105,6 +146,12 @@ const MARK_BY_KIND: Record<SilkscreenMarkKind, SilkscreenMarkSpec> = {
     name: "Crosshair",
     buttonLabel: "+ Crosshair",
     tooltip: "Add a center alignment crosshair mark.",
+  },
+  rev: {
+    kind: "rev",
+    name: "Rev Stamp",
+    buttonLabel: "+ Rev Stamp",
+    tooltip: "Add a REV 1.0 silkscreen revision stamp.",
   },
 };
 
@@ -440,6 +487,116 @@ function faderShape(origin: Point2D, part?: ComponentInstance, fp?: EmbeddedFoot
   };
 }
 
+function dotShape(origin: Point2D, part?: ComponentInstance, fp?: EmbeddedFootprint): MarkShape {
+  const box = fp?.courtyard ?? DEFAULT_COURTYARD;
+  const pin = fp?.pin1Pos ?? { x: box.minX, y: box.maxY };
+  const edge = part ? pin1Edge(box, pin, 1) : { offset: origin, dir: { x: 1, y: 0 } };
+  const pts = circlePolygon({ x: 0, y: 0 }, 0.5);
+  return {
+    name: "Pin 1 Dot",
+    geometry: { kind: "polygon", points: part ? pts : shiftPoints(pts, origin) },
+    anchorOffset: part ? edge.offset : undefined,
+  };
+}
+
+function oppositeEdge(
+  origin: Point2D,
+  part: ComponentInstance | undefined,
+  fp: EmbeddedFootprint | undefined,
+  margin: number,
+) {
+  if (!part) {
+    return { offset: origin, dir: { x: -1, y: 0 } };
+  }
+  const box = fp?.courtyard ?? DEFAULT_COURTYARD;
+  const pin = fp?.pin1Pos ?? { x: box.minX, y: 0 };
+  return pin1Edge(box, { x: -pin.x, y: -pin.y }, margin);
+}
+
+function rectPoints(halfW: number, halfH: number): Point2D[] {
+  return [
+    { x: -halfW, y: -halfH },
+    { x: halfW, y: -halfH },
+    { x: halfW, y: halfH },
+    { x: -halfW, y: halfH },
+  ];
+}
+
+function minusShape(origin: Point2D, part?: ComponentInstance, fp?: EmbeddedFootprint): MarkShape {
+  const edge = oppositeEdge(origin, part, fp, 1.3);
+  const pts = rectPoints(0.8, 0.18);
+  return {
+    name: "Polarity −",
+    geometry: { kind: "polygon", points: part ? pts : shiftPoints(pts, origin) },
+    anchorOffset: part ? edge.offset : undefined,
+  };
+}
+
+function cathodeShape(
+  origin: Point2D,
+  part?: ComponentInstance,
+  fp?: EmbeddedFootprint,
+): MarkShape {
+  const edge = oppositeEdge(origin, part, fp, 0.7);
+  const horizontal = Math.abs(edge.dir.y) > Math.abs(edge.dir.x);
+  const pts = horizontal ? rectPoints(1.1, 0.18) : rectPoints(0.18, 1.1);
+  return {
+    name: "Cathode",
+    geometry: { kind: "polygon", points: part ? pts : shiftPoints(pts, origin) },
+    anchorOffset: part ? edge.offset : undefined,
+  };
+}
+
+function ringShape(origin: Point2D, part?: ComponentInstance, fp?: EmbeddedFootprint): MarkShape {
+  const box = fp?.courtyard ?? DEFAULT_COURTYARD;
+  const halfDiag = Math.hypot((box.maxX - box.minX) / 2, (box.maxY - box.minY) / 2);
+  const radius = part ? Math.max(2.5, Math.round((halfDiag + 0.8) * 4) / 4) : 4;
+  const pts = circlePolygon({ x: 0, y: 0 }, radius);
+  return {
+    name: "Halo Ring",
+    geometry: {
+      kind: "polyline",
+      points: part ? pts : shiftPoints(pts, origin),
+      widthMm: 0.2,
+      closed: true,
+    },
+    anchorOffset: part ? { x: 0, y: 0 } : undefined,
+  };
+}
+
+function boltShape(origin: Point2D, part?: ComponentInstance, fp?: EmbeddedFootprint): MarkShape {
+  const box = fp?.courtyard ?? DEFAULT_COURTYARD;
+  const pts: Point2D[] = [
+    { x: 0.2, y: 1.5 },
+    { x: -0.9, y: -0.1 },
+    { x: -0.05, y: -0.1 },
+    { x: -0.35, y: -1.5 },
+    { x: 0.9, y: 0.2 },
+    { x: 0.05, y: 0.2 },
+  ];
+  return {
+    name: "Power Bolt",
+    geometry: { kind: "polygon", points: part ? pts : shiftPoints(pts, origin) },
+    anchorOffset: part ? { x: 0, y: box.maxY + 2 } : undefined,
+  };
+}
+
+function revShape(origin: Point2D, part?: ComponentInstance, fp?: EmbeddedFootprint): MarkShape {
+  const box = fp?.courtyard ?? DEFAULT_COURTYARD;
+  return {
+    geometry: {
+      kind: "text",
+      text: "REV 1.0",
+      x: part ? 0 : origin.x,
+      y: part ? 0 : origin.y,
+      fontSizeMm: 1.4,
+      rotDeg: 0,
+      pill: false,
+    },
+    anchorOffset: part ? { x: 0, y: box.minY - 1.6 } : undefined,
+  };
+}
+
 function crosshairShape(origin: Point2D, part?: ComponentInstance): MarkShape {
   const pts = crossPolygon(1.6, 0.14);
   return {
@@ -459,14 +616,85 @@ const SHAPE_BUILDERS: Record<SilkscreenMarkKind, ShapeBuilder> = {
   label: (origin, part, fp) => textShape(false, origin, part, fp),
   pill: (origin, part, fp) => textShape(true, origin, part, fp),
   pin1: pin1Shape,
+  dot: dotShape,
   polarity: polarityShape,
+  minus: minusShape,
+  cathode: cathodeShape,
   outline: outlineShape,
+  ring: ringShape,
   arrow: arrowShape,
+  bolt: boltShape,
   "dial-300": (origin, part, fp) => dialShape(DIAL_300, origin, part, fp),
   "dial-360": (origin, part, fp) => dialShape(DIAL_360, origin, part, fp),
   "fader-scale": faderShape,
   crosshair: crosshairShape,
+  rev: revShape,
 };
+
+function rotateAbout(points: Point2D[], center: Point2D, deg: number): Point2D[] {
+  return points.map((p) => {
+    const rotated = rotatePoint({ x: p.x - center.x, y: p.y - center.y }, deg);
+    return { x: center.x + rotated.x, y: center.y + rotated.y };
+  });
+}
+
+function polygonCenter(points: Point2D[]): Point2D {
+  const b = pointsBBox(points);
+  return { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 };
+}
+
+export function rotateArtGeometry(g: ArtGeometry, deg: number): ArtGeometry {
+  if (g.kind === "text" || g.kind === "linear-ruler") {
+    return { ...g, rotDeg: (g.rotDeg + deg) % 360 };
+  }
+  if (g.kind === "radial-ticks") {
+    return { ...g, startAngleDeg: g.startAngleDeg + deg, endAngleDeg: g.endAngleDeg + deg };
+  }
+  if (g.kind === "polygon") {
+    const c = polygonCenter(g.points);
+    return {
+      ...g,
+      points: rotateAbout(g.points, c, deg),
+      holes: g.holes?.map((h) => rotateAbout(h, c, deg)),
+    };
+  }
+  if (g.kind === "polyline") {
+    return { ...g, points: rotateAbout(g.points, polygonCenter(g.points), deg) };
+  }
+  return g;
+}
+
+export function anchorSnapOffset(doc: BoardDocument, art: ArtItem, snap: AnchorSnap): Point2D {
+  const part = doc.components.find((c) => c.id === art.anchorComponentId);
+  const box = (part ? doc.footprints[part.footprintId]?.courtyard : undefined) ?? DEFAULT_COURTYARD;
+  const pad = 1.4;
+  const table: Record<AnchorSnap, Point2D> = {
+    top: { x: 0, y: box.maxY + pad },
+    bottom: { x: 0, y: box.minY - pad },
+    left: { x: box.minX - pad, y: 0 },
+    right: { x: box.maxX + pad, y: 0 },
+    center: { x: 0, y: 0 },
+  };
+  return table[snap];
+}
+
+export function detachArtOps(doc: BoardDocument, art: ArtItem): BoardOp[] {
+  if (!art.anchorComponentId) {
+    return [];
+  }
+  const resolved = resolveAnchoredArt(doc, art);
+  return [
+    {
+      op: "update-art",
+      id: art.id,
+      patch: {
+        geometry: resolved.geometry,
+        anchorComponentId: undefined,
+        anchorOffset: undefined,
+      },
+    },
+  ];
+}
 
 export function silkscreenMarkOps(kind: SilkscreenMarkKind, target: MarkTarget): BoardOp[] {
   const { doc, recipe, side, part, point } = target;

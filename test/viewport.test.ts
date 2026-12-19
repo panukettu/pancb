@@ -1299,3 +1299,42 @@ test("interrupting an iso-to-top tween reports actual 3D camera state back", asy
   })()`);
   expect(reported.at(-1)).toBe(true);
 });
+
+test("anchored silkscreen marks inside a component pick and drag independently", async () => {
+  const part = doc.components.find((c) => c.ref === "SW_ENC1")!;
+  const cross = {
+    id: "mark-cross",
+    name: "Crosshair",
+    side: "top" as const,
+    finishRecipe: "silkscreen" as const,
+    anchorComponentId: part.id,
+    anchorOffset: { x: 0, y: 0 },
+    isolatedCopper: true,
+    geometry: {
+      kind: "polygon" as const,
+      points: [
+        { x: -1.5, y: 0.2 },
+        { x: -0.2, y: 0.2 },
+        { x: -0.2, y: 1.5 },
+        { x: 0.2, y: 1.5 },
+        { x: 0.2, y: 0.2 },
+        { x: 1.5, y: 0.2 },
+        { x: 1.5, y: -0.2 },
+        { x: 0.2, y: -0.2 },
+        { x: 0.2, y: -1.5 },
+        { x: -0.2, y: -1.5 },
+        { x: -0.2, y: -0.2 },
+        { x: -1.5, y: -0.2 },
+      ],
+    },
+  };
+  const board = applied(doc, [{ op: "add-art", art: cross }]);
+  expect(hitTestBoard(board, "top", { x: part.x, y: part.y }, 0.1)).toMatchObject({
+    kind: "art",
+    id: "mark-cross",
+  });
+  const handle = manipulator(board, "mark-cross", 10)!;
+  const moved = applied(board, moveOps(board, handle, { x: part.x + 2, y: part.y - 1 }));
+  expect(moved.art.find((a) => a.id === "mark-cross")?.anchorOffset).toEqual({ x: 2, y: -1 });
+  expect(moved.components.find((c) => c.id === part.id)).toMatchObject({ x: part.x, y: part.y });
+});

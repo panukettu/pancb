@@ -31,7 +31,7 @@ Drag a board edge or corner to change the outline. Click a dimension, type a val
 
 Choose a footprint in **Parts**. Move the preview, press **R** to rotate or **F** to flip sides, then click to place. Right-click or press **Esc** to cancel. To move a placed part, select it and drag its handles. Use **Specs** for precise position, rotation, sourcing identifiers and JLCPCB angle correction. Duplicating a part gives it a new reference. **DNP** leaves the footprint on the board and excludes it from assembly lists. Check its paste openings separately.
 
-With nothing selected, the floating bar adds parts, mounting holes, slots and silkscreen labels. Selecting a component offers its default silkscreen mark (such as a reference label, Pin 1 pointer, polarity `+`, dial scale or fader scale) plus a **Marks** menu with all available marks, attached so they move and rotate with the part. Select any mark to change its finish recipe, side or **Specs**. A plated hole has a metal barrel; NPTH means non-plated through hole.
+With nothing selected, the floating bar adds parts, mounting holes, slots and silkscreen labels. Selecting a component offers its default silkscreen mark (such as a reference label, Pin 1 pointer, polarity `+`, dial scale or fader scale) plus a **Marks** menu with all available marks, attached so they move and rotate with the part. Drag any attached mark directly on the board to reposition it relative to its component, or select it to rotate, **Detach**, or edit its offset, snap side and **Specs**. A plated hole has a metal barrel; NPTH means non-plated through hole.
 
 ## Artwork and fabrication layers
 

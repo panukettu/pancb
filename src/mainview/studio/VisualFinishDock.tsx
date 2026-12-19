@@ -100,7 +100,10 @@ function Recipes({ recipe, setRecipe }: RecipeProps) {
 }
 function addMark(kind: SilkscreenMarkKind, recipe: FinishRecipe) {
   const { selection } = studio.getState();
-  const part = studio.doc.components.find((c) => selection.includes(c.id));
+  const selectedArt = studio.doc.art.find((a) => selection.includes(a.id));
+  const part =
+    studio.doc.components.find((c) => selection.includes(c.id)) ??
+    studio.doc.components.find((c) => c.id === selectedArt?.anchorComponentId);
   const side = part?.side ?? shellState().activeSide;
   const point = part ? undefined : staggerPoint(studio.doc);
   run(() => silkscreenMarkOps(kind, { doc: studio.doc, recipe, side, part, point }));

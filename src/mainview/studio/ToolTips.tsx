@@ -60,6 +60,7 @@ const help: Record<string, string> = {
     "Open the mask and clear copper on both outer faces. Check inner layers separately.",
   Cutout: "Route the shape through the board. Check its clearance from copper and mounting points.",
   "Flip Side": "Move the selected artwork to the other face.",
+  Detach: "Unanchor this mark from its component so it stays at its board position.",
   NPTH: "Non-plated through hole. Toggle to request plating.",
   Plated: "The hole wall receives metal plating. Toggle for an unplated hole.",
   ...markHelp,

@@ -161,11 +161,17 @@ function visiblePad(doc: BoardDocument, side: BoardSide, item: PickItem) {
   return pad?.mount === "tht" || (c?.side === side && pad?.mount === "smd");
 }
 const order = ["pad", "component", "hole", "slot", "art"] as const;
+function ownArt(doc: BoardDocument, items: PickItem[], compId: string) {
+  return items.find(
+    (i) => i.kind === "art" && doc.art.some((a) => a.id === i.id && a.anchorComponentId === compId),
+  );
+}
 function itemTarget(doc: BoardDocument, items: PickItem[]): HoverTarget | undefined {
   for (const kind of order) {
     const item = items.find((i) => i.kind === kind);
     if (item) {
-      return targetFor(doc, item, kind);
+      const mark = kind === "component" ? ownArt(doc, items, item.id) : undefined;
+      return mark ? targetFor(doc, mark, "art") : targetFor(doc, item, kind);
     }
   }
   const copper = items.find((item) => item.kind === "track" || item.kind === "via");

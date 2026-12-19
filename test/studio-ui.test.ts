@@ -719,9 +719,32 @@ test("silkscreen marks pick sensible per-part defaults and compile cleanly", () 
   }
   expect(parseBoardDocument(next).ok).toBe(true);
   expect(compileAllArt(next).layers.length).toBeGreaterThan(0);
+  expect(SILKSCREEN_MARKS.length).toBeGreaterThanOrEqual(16);
+
+  const pin1Art = next.art.find((a) => a.name === "Pin 1" && a.anchorComponentId === part.id)!;
+  const artTarget: SelectionTarget = { kind: "art", id: pin1Art.id, padNumber: "" };
+  const actions = contextActions(next, artTarget).map((a) => a.label);
+  expect(actions).toContain("↻ 90°");
+  expect(actions).toContain("Detach");
+
+  const rotated = act(next, artTarget, "↻ 90°");
+  expect(rotated.art.find((a) => a.id === pin1Art.id)?.geometry).not.toEqual(pin1Art.geometry);
+  const detached = act(next, artTarget, "Detach");
+  expect(detached.art.find((a) => a.id === pin1Art.id)?.anchorComponentId).toBeUndefined();
 
   const saved = studio.getState();
   try {
+    studio.update({
+      project: { ...saved.project, document: next },
+      selection: [pin1Art.id],
+      target: { kind: "art", id: pin1Art.id },
+    });
+    const pinHtml = render();
+    expect(pinHtml).toContain('title="Mark specs"');
+    expect(pinHtml).toContain("Offset X mm");
+    expect(pinHtml).toContain("Offset Y mm");
+    expect(pinHtml).toContain(">Center<");
+
     const labelArt = next.art.find((a) => a.geometry.kind === "text" && a.geometry.text === "D1")!;
     studio.update({
       project: { ...saved.project, document: next },

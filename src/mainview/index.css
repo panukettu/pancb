@@ -819,13 +819,24 @@ button.pill[aria-expanded="true"] {
   gap: 3px;
 }
 .marks .marks-grid {
-  width: min(260px, 100%);
+  width: min(280px, 100%);
   padding: 10px;
   gap: 6px;
 }
 .marks .marks-grid .key {
   justify-content: flex-start;
   width: 100%;
+}
+.specs .snap-row {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.specs .snap-row .key {
+  padding: 3px 7px;
+  min-height: 24px;
+  font-size: 11px;
 }
 
 /* Slide-over docks */

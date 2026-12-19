@@ -22,7 +22,13 @@ import type {
   MountingHole,
   Point2D,
 } from "../../types.ts";
-import { defaultMarkForPart, markSpec, silkscreenMarkOps } from "./silkscreen-marks.ts";
+import {
+  defaultMarkForPart,
+  detachArtOps,
+  markSpec,
+  rotateArtGeometry,
+  silkscreenMarkOps,
+} from "./silkscreen-marks.ts";
 import type {
   ContextAction,
   FinishPreset,
@@ -542,8 +548,11 @@ function slotActions(slot: BoardSlot): ContextAction[] {
   ];
 }
 
-function artActions(art: ArtItem): ContextAction[] {
+function artActions(doc: BoardDocument, art: ArtItem): ContextAction[] {
   const { id } = art;
+  const detach: ContextAction[] = art.anchorComponentId
+    ? [{ label: "Detach", ops: () => [...unlockFirst(art, "art"), ...detachArtOps(doc, art)] }]
+    : [];
   return [
     ...RECIPE_SWATCHES.map((swatch) => ({
       label: swatch.label,
@@ -555,12 +564,20 @@ function artActions(art: ArtItem): ContextAction[] {
       ],
     })),
     {
+      label: "↻ 90°",
+      ops: (): BoardOp[] => [
+        ...unlockFirst(art, "art"),
+        { op: "update-art", id, patch: { geometry: rotateArtGeometry(art.geometry, 90) } },
+      ],
+    },
+    {
       label: "Flip Side",
       ops: (): BoardOp[] => [
         ...unlockFirst(art, "art"),
         { op: "update-art", id, patch: { side: art.side === "top" ? "bottom" : "top" } },
       ],
     },
+    ...detach,
     { label: "⌫ Delete", ops: () => [...unlockFirst(art, "art"), { op: "remove-art", id }] },
   ];
 }
@@ -592,7 +609,7 @@ function itemActions(doc: BoardDocument, id: string): ContextAction[] {
     return slotActions(slot);
   }
   const art = doc.art.find((a) => a.id === id);
-  return art ? artActions(art) : [];
+  return art ? artActions(doc, art) : [];
 }
 
 export function contextActions(doc: BoardDocument, target: SelectionTarget): ContextAction[] {
