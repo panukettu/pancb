@@ -108,6 +108,23 @@ test("finish presets update the stackup as one undoable edit", () => {
     throw new Error("Expected at least two finish presets");
   }
   expect(store.doc.stackup.maskColor).toBe(previous.maskColor);
+  expect(FINISH_PRESETS.map((p) => p.label)).toContain("Royal Purple + ENIG");
+
+  const saved = studio.getState();
+  try {
+    studio.showPanel("art");
+    expect(render()).toContain("<span>Custom</span>");
+    studio.edit([
+      { op: "set-stackup", stackup: { maskColor: "yellow", finish: "osp", silkColor: "yellow" } },
+    ]);
+    const customHtml = render();
+    expect(customHtml).toContain("Solder mask");
+    expect(customHtml).toContain("Copper finish");
+    expect(customHtml).toContain("Silkscreen");
+    expect(customHtml).toContain("OSP Copper");
+  } finally {
+    studio.update(saved);
+  }
 });
 
 test("context actions edit components, holes, art and the board edge", () => {

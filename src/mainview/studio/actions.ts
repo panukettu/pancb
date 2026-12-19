@@ -76,6 +76,12 @@ export const FINISH_PRESETS: FinishPreset[] = [
     finish: "enig",
     silkColor: "black",
   },
+  {
+    label: "Royal Purple + ENIG",
+    maskColor: "purple",
+    finish: "enig",
+    silkColor: "white",
+  },
 ];
 export const RECIPE_SWATCHES: RecipeSwatch[] = [
   { recipe: "enig-gold", label: "ENIG Gold", color: "#d9a938" },

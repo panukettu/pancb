@@ -45,35 +45,137 @@ const FINISH: Record<SurfaceFinish, string> = {
 };
 const SILK: Record<SilkColor, string> = { white: "#f4f3ee", black: "#111110", yellow: "#f2d33c" };
 
+interface SwatchOption<T extends string> {
+  value: T;
+  label: string;
+  color: string;
+}
+const MASK_OPTIONS: readonly SwatchOption<MaskColor>[] = [
+  { value: "matte-black", label: "Matte Black", color: MASK["matte-black"] },
+  { value: "black", label: "Black", color: MASK.black },
+  { value: "green", label: "Green", color: MASK.green },
+  { value: "white", label: "White", color: MASK.white },
+  { value: "matte-white", label: "Matte White", color: MASK["matte-white"] },
+  { value: "red", label: "Red", color: MASK.red },
+  { value: "blue", label: "Blue", color: MASK.blue },
+  { value: "yellow", label: "Yellow", color: MASK.yellow },
+  { value: "purple", label: "Purple", color: MASK.purple },
+];
+const FINISH_OPTIONS: readonly SwatchOption<SurfaceFinish>[] = [
+  { value: "enig", label: "ENIG Gold", color: FINISH.enig },
+  { value: "hasl", label: "HASL", color: FINISH.hasl },
+  { value: "hasl-leadfree", label: "Lead-free HASL", color: FINISH["hasl-leadfree"] },
+  { value: "osp", label: "OSP Copper", color: FINISH.osp },
+];
+const SILK_OPTIONS: readonly SwatchOption<SilkColor>[] = [
+  { value: "white", label: "White", color: SILK.white },
+  { value: "black", label: "Black", color: SILK.black },
+  { value: "yellow", label: "Yellow", color: SILK.yellow },
+];
+
 function run(build: () => BoardOp[]) {
   void attempt(() => commit(build()));
+}
+function matchesPreset(stackup: Stackup, preset: FinishPreset) {
+  return (
+    stackup.maskColor === preset.maskColor &&
+    stackup.finish === preset.finish &&
+    stackup.silkColor === preset.silkColor
+  );
+}
+interface SampleProps {
+  maskColor: MaskColor;
+  finish: SurfaceFinish;
+  silkColor: SilkColor;
+}
+function FinishSample({ maskColor, finish, silkColor }: SampleProps) {
+  return (
+    <i className="finish-sample" style={{ backgroundColor: MASK[maskColor] }} aria-hidden="true">
+      <i className="finish-metal" style={{ backgroundColor: FINISH[finish] }} />
+      <i className="finish-silk" style={{ backgroundColor: SILK[silkColor] }} />
+    </i>
+  );
 }
 interface PresetProps {
   preset: FinishPreset;
   stackup: Stackup;
+  onSelect: () => void;
 }
-function PresetSwatch({ preset, stackup }: PresetProps) {
-  const active =
-    stackup.maskColor === preset.maskColor &&
-    stackup.finish === preset.finish &&
-    stackup.silkColor === preset.silkColor;
+function PresetSwatch({ preset, stackup, onSelect }: PresetProps) {
   return (
     <button
       type="button"
       className="card preset"
-      aria-pressed={active}
-      onClick={() => run(() => presetOps(preset))}
+      aria-pressed={matchesPreset(stackup, preset)}
+      onClick={() => {
+        onSelect();
+        run(() => presetOps(preset));
+      }}
     >
-      <i
-        className="finish-sample"
-        style={{ backgroundColor: MASK[preset.maskColor] }}
-        aria-hidden="true"
-      >
-        <i className="finish-metal" style={{ backgroundColor: FINISH[preset.finish] }} />
-        <i className="finish-silk" style={{ backgroundColor: SILK[preset.silkColor] }} />
-      </i>
+      <FinishSample
+        maskColor={preset.maskColor}
+        finish={preset.finish}
+        silkColor={preset.silkColor}
+      />
       <span>{preset.label}</span>
     </button>
+  );
+}
+interface PickerRowProps<T extends string> {
+  label: string;
+  value: T;
+  options: readonly SwatchOption<T>[];
+  onPick: (value: T) => void;
+}
+function SwatchRow<T extends string>({ label, value, options, onPick }: PickerRowProps<T>) {
+  return (
+    <div className="custom-row">
+      <span className="custom-label">{label}</span>
+      <div className="chips">
+        {options.map((opt) => (
+          <button
+            type="button"
+            key={opt.value}
+            className="key"
+            aria-pressed={opt.value === value}
+            onClick={() => onPick(opt.value)}
+          >
+            <i className="swatch" style={{ background: opt.color }} />
+            {opt.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+function setStackup(patch: Partial<Stackup>) {
+  run(() => [{ op: "set-stackup", stackup: patch }]);
+}
+interface CustomFinishProps {
+  stackup: Stackup;
+}
+function CustomFinish({ stackup }: CustomFinishProps) {
+  return (
+    <div className="custom-finish">
+      <SwatchRow
+        label="Solder mask"
+        value={stackup.maskColor}
+        options={MASK_OPTIONS}
+        onPick={(maskColor) => setStackup({ maskColor })}
+      />
+      <SwatchRow
+        label="Copper finish"
+        value={stackup.finish}
+        options={FINISH_OPTIONS}
+        onPick={(finish) => setStackup({ finish })}
+      />
+      <SwatchRow
+        label="Silkscreen"
+        value={stackup.silkColor}
+        options={SILK_OPTIONS}
+        onPick={(silkColor) => setStackup({ silkColor })}
+      />
+    </div>
   );
 }
 interface RecipeProps {
@@ -152,17 +254,46 @@ function Dropzone({ recipe }: Pick<RecipeProps, "recipe">) {
     </label>
   );
 }
+function BoardFinish({ stackup }: CustomFinishProps) {
+  const isCustomStackup = !FINISH_PRESETS.some((p) => matchesPreset(stackup, p));
+  const [customOpen, setCustomOpen] = useState(false);
+  const showCustom = customOpen || isCustomStackup;
+  return (
+    <>
+      <h3>Board finish</h3>
+      <div className="cards">
+        {FINISH_PRESETS.map((p) => (
+          <PresetSwatch
+            key={p.label}
+            preset={p}
+            stackup={stackup}
+            onSelect={() => setCustomOpen(false)}
+          />
+        ))}
+        <button
+          type="button"
+          className="card preset"
+          aria-pressed={showCustom}
+          onClick={() => setCustomOpen((open) => !open)}
+        >
+          <FinishSample
+            maskColor={stackup.maskColor}
+            finish={stackup.finish}
+            silkColor={stackup.silkColor}
+          />
+          <span>Custom</span>
+        </button>
+      </div>
+      {showCustom && <CustomFinish stackup={stackup} />}
+    </>
+  );
+}
 export function VisualFinishDock() {
   const { project } = useStudioStore();
   const [recipe, setRecipe] = useState<FinishRecipe>("enig-gold");
   return (
     <Sheet title="Finish & Art">
-      <h3>Board finish</h3>
-      <div className="cards">
-        {FINISH_PRESETS.map((p) => (
-          <PresetSwatch key={p.label} preset={p} stackup={project.document.stackup} />
-        ))}
-      </div>
+      <BoardFinish stackup={project.document.stackup} />
       <h3>Finish recipe</h3>
       <Recipes recipe={recipe} setRecipe={setRecipe} />
       <Motifs recipe={recipe} />
