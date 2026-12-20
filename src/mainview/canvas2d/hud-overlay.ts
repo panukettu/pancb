@@ -12,7 +12,13 @@ import type {
   TrackSegment,
   Via,
 } from "../../types.ts";
-import { boardToScreen, boxCorners, type AlignmentGuide, type Camera2D } from "./spatial.ts";
+import {
+  boardToScreen,
+  boxCorners,
+  type AlignmentGuide,
+  type Camera2D,
+  uiFont,
+} from "./spatial.ts";
 import type { DiffMarker } from "./webgl-renderer.ts";
 
 export interface Measurement {
@@ -246,7 +252,7 @@ export function drawHudOverlay(ctx: Context, state: HudState) {
   ctx.restore();
 }
 function style(ctx: Context) {
-  ctx.font = `11px ${getComputedStyle(ctx.canvas).fontFamily}`;
+  ctx.font = uiFont("11px");
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.lineJoin = "round";

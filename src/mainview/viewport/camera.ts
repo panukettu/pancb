@@ -134,6 +134,7 @@ function cameraDistance(s: StudioCameraState) {
   const tilt = Math.min(s.pitchDeg, 180 - s.pitchDeg);
   return s.distance / MathUtils.clamp((tilt - 1.5) / 32, 0.01, 1);
 }
+const PART_REACH_MM = 50;
 const SCRATCH_ORTHO = new OrthographicCamera();
 const SCRATCH_PERSP = new PerspectiveCamera();
 const SCRATCH_TARGET = new Vector3();
@@ -143,6 +144,11 @@ const SCRATCH_EULER = new Euler();
 const SCRATCH_Q0 = new Quaternion();
 const SCRATCH_Q1 = new Quaternion();
 
+// Layers sit microns apart, so the near plane follows the dolly while clearing parts and an off-board target.
+function nearPlane(s: StudioCameraState, d: number) {
+  const reach = 2 * (s.distance + Math.abs(s.targetZ)) + PART_REACH_MM;
+  return Math.max(d / 1000, d - reach);
+}
 function lens(cam: Camera, s: StudioCameraState, d: number) {
   const x = s.widthPx / (2 * s.orthoZoom);
   const y = s.heightPx / (2 * s.orthoZoom);
@@ -156,8 +162,7 @@ function lens(cam: Camera, s: StudioCameraState, d: number) {
   Object.assign(orbit, {
     fov: MathUtils.radToDeg(2 * Math.atan(y / d)),
     aspect: x / y,
-    // Follow the dolly: layers sit microns apart and need the depth precision.
-    near: d - 0.98 * s.distance,
+    near: nearPlane(s, d),
     far,
     zoom: 1,
   });

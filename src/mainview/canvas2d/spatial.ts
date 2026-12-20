@@ -34,6 +34,9 @@ export interface Camera2D {
   widthPx: number;
   heightPx: number;
 }
+export function uiFont(spec: string) {
+  return `${spec} ${getComputedStyle(document.documentElement).getPropertyValue("--font")}`;
+}
 export function boardToScreen(c: Camera2D, p: Point2D) {
   return {
     x: c.widthPx / 2 + (p.x - c.centerX) * c.zoomPxPerMm,

@@ -25,6 +25,16 @@
 }
 @font-face {
   font-family: term;
+  src: local("Erisevka-Term-Extrabold"), local("Erisevka Term Extrabold");
+  font-weight: 800;
+}
+@font-face {
+  font-family: term;
+  src: local("Erisevka-Term-Heavy"), local("Erisevka Term Heavy");
+  font-weight: 900;
+}
+@font-face {
+  font-family: term;
   src: local("Erisevka-Term-Italic"), local("Erisevka Term Italic");
   font-weight: 400;
   font-style: italic;
@@ -450,7 +460,7 @@ pre {
 }
 button.pill {
   padding-inline: 13px;
-  font-weight: 610;
+  font-weight: 600;
   justify-content: center;
 }
 button.pill.icon {

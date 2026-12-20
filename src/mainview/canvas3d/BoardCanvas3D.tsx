@@ -17,6 +17,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 
 import type { BoardDocument } from "../../types.ts";
 import { CanvasToolbar } from "../canvas2d/BoardCanvas2D.tsx";
+import { uiFont } from "../canvas2d/spatial.ts";
 import { disposeSceneGroup } from "../viewport/board-scene.ts";
 import { buildBoard3DGroup, type Board3DOptions } from "./mesh-builder.ts";
 
@@ -133,7 +134,7 @@ function unavailable(el: HTMLCanvasElement) {
   if (ctx) {
     el.width = el.clientWidth;
     el.height = el.clientHeight;
-    ctx.font = `13px ${getComputedStyle(el).fontFamily}`;
+    ctx.font = uiFont("13px");
     ctx.fillStyle = "#a5a6aa";
     ctx.textAlign = "center";
     ctx.fillText("3D requires WebGL2", el.width / 2, el.height / 2);

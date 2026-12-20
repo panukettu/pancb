@@ -34,7 +34,7 @@ import { padsOf } from "../../shared/export/excellon.ts";
 import { contourBBox, sampleContour } from "../../shared/model/geometry.ts";
 import { clearance, trackPoints } from "../../shared/routing/connectivity.ts";
 import type { BoardDocument, BoardOp, BoardSide, Pad, Point2D } from "../../types.ts";
-import { type PickItem, canvasArt, padPolygon } from "../canvas2d/spatial.ts";
+import { type PickItem, canvasArt, padPolygon, uiFont } from "../canvas2d/spatial.ts";
 import {
   boardVoids,
   type DiffMarker,
@@ -728,7 +728,7 @@ function changes(p: Paint, markers: DiffMarker[]) {
   const { ctx } = p;
   ctx.save();
   ctx.lineJoin = "round";
-  ctx.font = `bold 13px ${getComputedStyle(ctx.canvas).fontFamily}`;
+  ctx.font = uiFont("bold 13px");
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   for (const marker of markers) {

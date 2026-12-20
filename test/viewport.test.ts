@@ -127,6 +127,22 @@ test("panCamera preserves target on zero delta and pans accurately on top and is
     expect(after.y - before.y).toBeCloseTo(0, 4);
   }
 });
+test("a target panned off the board keeps the board in front of the near plane at low tilt", () => {
+  const iso = fitStudioCamera(doc, 1280, 720, "iso");
+  const panned = panCamera(iso, 0, -600);
+  const close = {
+    ...panned,
+    pitchDeg: 5,
+    targetX: iso.targetX,
+    targetY: iso.targetY,
+    distance: 40,
+  };
+  const point = screenToBoardPlane(close, 640, 360, doc.stackup.thicknessMm);
+  const camera = syncThreeCamera(new PerspectiveCamera(), close);
+  const depth = new Vector3(point?.x, point?.y, doc.stackup.thicknessMm).project(camera).z;
+  expect(point).not.toBeNull();
+  expect(depth).toBeGreaterThan(-1);
+});
 function hit(x: number, y: number) {
   return hitTestBoard(doc, "top", { x, y }, 0.1);
 }
