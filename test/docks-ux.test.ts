@@ -709,11 +709,20 @@ test("select all leaves the board unhighlighted and still selects a Pan draft", 
   expect(await view.evaluate("document.activeElement.value")).toBe("Check ground");
 });
 
+/** A late resize or blur event dismisses a pending tip, so hover again as a pointer would. */
 async function hoverTool(selector: string) {
-  await view.evaluate(
-    `document.querySelector('${selector}').dispatchEvent(new PointerEvent('pointerover', {bubbles:true}))`,
-  );
-  await Bun.sleep(550);
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    await view.evaluate(
+      `document.querySelector('${selector}').dispatchEvent(new PointerEvent('pointerover', {bubbles:true}))`,
+    );
+    await Bun.sleep(550);
+    const shown = await view.evaluate(
+      `!!document.querySelector('${selector}').closest('[aria-describedby~="studio-help"]')`,
+    );
+    if (shown) {
+      return;
+    }
+  }
 }
 
 test("floating tools explain their actions, follow focus and respect each visibility switch", async () => {
@@ -729,6 +738,7 @@ test("floating tools explain their actions, follow focus and respect each visibi
   await view.evaluate(
     `document.querySelector('${part}').dispatchEvent(new PointerEvent("pointerout",{bubbles:true}))`,
   );
+  await Bun.sleep(50);
   expect(await text('[role="tooltip"]')).toBe("");
   await view.evaluate("document.querySelector('button[aria-label=\"Settings\"]').focus()");
   await Bun.sleep(550);
