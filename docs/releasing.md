@@ -5,7 +5,7 @@
 Requires macOS on Apple Silicon. Quit pancb before reinstalling.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/panukettu/pancb/main/install.sh | bash
+curl -fsSL https://2p.gs/pancb.sh | bash
 ```
 
 This installs the latest release to `/Applications/pancb.app` and clears its quarantine flag. Builds are not notarized, so macOS blocks a DMG downloaded in a browser. Set `PANCB_VERSION=v0.2.0` for a specific release or `PANCB_INSTALL_DIR` for another folder.

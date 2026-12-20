@@ -1,5 +1,5 @@
 # pancb
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/panukettu/pancb/main/install.sh | bash
+curl -fsSL https://2p.gs/pancb.sh | bash
 ```
