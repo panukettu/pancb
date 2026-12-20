@@ -6,6 +6,7 @@ import type {
   PanelFeature,
   Point2D,
 } from "../../types.ts";
+import { mouseBites } from "../routing/board-area.ts";
 import { transform } from "./dxf-svg.ts";
 
 export function placedLayer(layer: BoardLayer, bottom: boolean): BoardLayer {
@@ -71,15 +72,10 @@ function drillPad(p: Pad, ref: string): Hit[] {
   ];
 }
 
-function bites(f: PanelFeature): Hit[] {
-  if (f.kind !== "mouse-bite") {
-    return [];
-  }
-  const count = f.holeCount ?? 5;
-  const pitch = f.holePitchMm ?? 1;
-  return Array.from({ length: count }, (_, i) => ({
-    start: transform({ x: (i - (count - 1) / 2) * pitch, y: 0 }, f, f.rotDeg),
-    diameter: f.holeDiameterMm ?? 0.5,
+function bites(feature: PanelFeature): Hit[] {
+  return mouseBites(feature).map(({ center, diameterMm }) => ({
+    start: center,
+    diameter: diameterMm,
     plated: false,
   }));
 }

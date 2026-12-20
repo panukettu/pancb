@@ -1,5 +1,5 @@
 import type { ArtGeometry, ArtItem, BoardDocument, Point2D } from "../../types.ts";
-import { type Frame2D, framePoint } from "./geometry.ts";
+import { type Frame2D, framePoint, rotatePoint } from "./geometry.ts";
 import { layoutText, textToPolygons } from "./typography.ts";
 
 type RadialTicks = Extract<ArtGeometry, { kind: "radial-ticks" }>;
@@ -36,7 +36,7 @@ function isMajor(index: number, majorEvery: number): boolean {
   return majorEvery > 0 && index % majorEvery === 0;
 }
 
-function radialLabels(geom: RadialTicks, majorAngles: number[]): Point2D[][] {
+function radialLabels(geom: RadialTicks, majorAngles: number[], mirrored: boolean): Point2D[][] {
   const sizeMm = geom.majorLengthMm;
   const radius = geom.innerRadiusMm + geom.majorLengthMm + sizeMm * (0.5 + LABEL_GAP_RATIO);
   const labels = geom.labels ?? [];
@@ -51,11 +51,11 @@ function radialLabels(geom: RadialTicks, majorAngles: number[]): Point2D[][] {
       fontSizeMm: sizeMm,
       rotDeg: 0,
     };
-    return layoutText(placement, textToPolygons(text, sizeMm)).polygons;
+    return layoutText(placement, textToPolygons(text, sizeMm), mirrored).polygons;
   });
 }
 
-export function generateRadialTicksPolygons(geom: RadialTicks): Point2D[][] {
+export function generateRadialTicksPolygons(geom: RadialTicks, mirrored = false): Point2D[][] {
   const angles = tickAngles(geom);
   const minorLength = geom.outerRadiusMm - geom.innerRadiusMm;
   const ticks = angles.map((deg, i) => {
@@ -65,7 +65,7 @@ export function generateRadialTicksPolygons(geom: RadialTicks): Point2D[][] {
     return tickRect(frame, length, geom.strokeWidthMm);
   });
   const majorAngles = angles.filter((_, i) => isMajor(i, geom.majorEvery));
-  return [...ticks, ...radialLabels(geom, majorAngles)];
+  return [...ticks, ...radialLabels(geom, majorAngles, mirrored)];
 }
 
 function rotateTo(radius: number, deg: number): Point2D {
@@ -83,8 +83,44 @@ export function generateLinearRulerPolygons(geom: LinearRuler): Point2D[][] {
   });
 }
 
-function placeGeometry(geom: ArtGeometry, frame: Frame2D): ArtGeometry {
-  const at = (p: Point2D): Point2D => framePoint(frame, p);
+const mirrorX = ({ x, y }: Point2D): Point2D => ({ x: -x, y });
+
+interface Placement {
+  frame: Frame2D;
+  mirrored: boolean;
+}
+
+function placePoint({ frame, mirrored }: Placement, p: Point2D): Point2D {
+  return framePoint(frame, mirrored ? mirrorX(p) : p);
+}
+
+function placeAngle({ frame, mirrored }: Placement, deg: number): number {
+  return frame.rotDeg + (mirrored ? -deg : deg);
+}
+
+function placeTicks(geom: RadialTicks, place: Placement): RadialTicks {
+  const { x, y } = place.frame;
+  const half = place.mirrored ? 180 : 0;
+  return {
+    ...geom,
+    cx: x,
+    cy: y,
+    startAngleDeg: half + placeAngle(place, geom.startAngleDeg),
+    endAngleDeg: half + placeAngle(place, geom.endAngleDeg),
+  };
+}
+
+/** A mirrored ruler is the same ruler read from its other end. */
+function placeRuler(geom: LinearRuler, place: Placement): LinearRuler {
+  const start = place.mirrored
+    ? rotatePoint({ x: geom.lengthMm, y: 0 }, geom.rotDeg)
+    : { x: 0, y: 0 };
+  return { ...geom, ...placePoint(place, start), rotDeg: placeAngle(place, geom.rotDeg) };
+}
+
+/** Places local geometry on its component. Bottom-side components mirror local X. */
+function placeGeometry(geom: ArtGeometry, place: Placement): ArtGeometry {
+  const at = (p: Point2D): Point2D => placePoint(place, p);
   switch (geom.kind) {
     case "polygon": {
       return { ...geom, points: geom.points.map(at), holes: geom.holes?.map((h) => h.map(at)) };
@@ -93,29 +129,17 @@ function placeGeometry(geom: ArtGeometry, frame: Frame2D): ArtGeometry {
       return { ...geom, points: geom.points.map(at) };
     }
     case "radial-ticks": {
-      const rot = frame.rotDeg;
-      return {
-        ...geom,
-        cx: frame.x,
-        cy: frame.y,
-        startAngleDeg: geom.startAngleDeg + rot,
-        endAngleDeg: geom.endAngleDeg + rot,
-      };
+      return placeTicks(geom, place);
     }
     case "linear-ruler": {
-      return {
-        ...geom,
-        x: frame.x,
-        y: frame.y,
-        rotDeg: geom.rotDeg + frame.rotDeg,
-      };
+      return placeRuler(geom, place);
     }
     case "halftone": {
       const dots = geom.dots.map((d) => ({ ...at(d), r: d.r }));
       return { ...geom, ...at(geom), dots };
     }
     default: {
-      return { ...geom, ...at(geom), rotDeg: geom.rotDeg + frame.rotDeg };
+      return { ...geom, ...at(geom), rotDeg: placeAngle(place, geom.rotDeg) };
     }
   }
 }
@@ -129,7 +153,9 @@ export function resolveAnchoredArt(doc: BoardDocument, art: ArtItem): ArtItem {
     throw new Error(`art ${art.id} is anchored to missing component ${art.anchorComponentId}`);
   }
   const offset = art.anchorOffset ?? { x: 0, y: 0 };
-  const anchor = framePoint({ x: component.x, y: component.y, rotDeg: component.rotDeg }, offset);
+  const mirrored = component.side === "bottom";
+  const origin = { x: component.x, y: component.y, rotDeg: component.rotDeg };
+  const anchor = framePoint(origin, mirrored ? mirrorX(offset) : offset);
   const frame = { x: anchor.x, y: anchor.y, rotDeg: component.rotDeg };
-  return { ...art, geometry: placeGeometry(art.geometry, frame) };
+  return { ...art, geometry: placeGeometry(art.geometry, { frame, mirrored }) };
 }

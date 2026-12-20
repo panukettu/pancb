@@ -1,7 +1,6 @@
 import { area, difference, intersect, type Paths64 } from "clipper2-ts";
 
 import type {
-  ArtGeometry,
   BoardDocument,
   ComponentInstance,
   CopperLayer,
@@ -9,9 +8,13 @@ import type {
   DrcSeverity,
   DrcViolation,
   FootprintGraphic,
+  MountingHole,
   Point2D,
 } from "../../types.ts";
+import { edgeCuts } from "../art/edge-cuts.ts";
 import { resolveAnchoredArt } from "../art/motifs.ts";
+import { artShapePaths, compileAllArt } from "../art/recipes.ts";
+import { boardAreaIndex, isInsideBoardArea, type BoardAreaIndex } from "../routing/board-area.ts";
 import {
   ANALYTICAL_SAFETY_MM,
   GAP_BOX_PAD_NM,
@@ -19,10 +22,10 @@ import {
   TOUCH_MM,
   TOUCH_NM,
   arcPoints,
-  boardAreaIndex,
   boxesOverlap,
   circle,
   commonLayer,
+  copperLayers,
   copperBounds,
   createHasher,
   mixInt,
@@ -30,7 +33,6 @@ import {
   distance,
   drillBounds,
   getBoardCopper,
-  isInsideBoardArea,
   keepoutCopper,
   netClearanceMap,
   nm,
@@ -47,7 +49,6 @@ import {
   toMm,
   toNm,
   transform,
-  type BoardAreaIndex,
   type BoardCopperCache,
   type Box64,
   type Copper,
@@ -78,18 +79,6 @@ function issue(
   return { id, code, message, severity, itemIds, layer, x: point.x, y: point.y };
 }
 
-function ticks(g: Extract<ArtGeometry, { kind: "linear-ruler" | "radial-ticks" }>, i: number) {
-  const t = i / Math.max(1, g.count - 1);
-  const major = i % g.majorEvery === 0;
-  if (g.kind === "linear-ruler") {
-    const x = g.lengthMm * t;
-    return [0, g.tickHeightMm * (major ? 1 : 0.6)].map((y) => transform(g, { x, y }, g.rotDeg));
-  }
-  const angle = g.startAngleDeg + t * (g.endAngleDeg - g.startAngleDeg);
-  const inner = major ? g.outerRadiusMm - g.majorLengthMm : g.innerRadiusMm;
-  return [inner, g.outerRadiusMm].map((x) => transform({ x: g.cx, y: g.cy }, { x, y: 0 }, angle));
-}
-
 function textBounds(center: Point2D, size: number, text: string, rotation: number): Paths64 {
   const w = size * text.length * 0.65;
   if (w === 0 || size === 0) {
@@ -98,31 +87,11 @@ function textBounds(center: Point2D, size: number, text: string, rotation: numbe
   return [rectangle(-w / 2, -size / 2, w, size).map((p) => toNm(transform(center, p, rotation)))];
 }
 
-function artPaths(g: ArtGeometry): Paths64 {
-  switch (g.kind) {
-    case "polygon": {
-      return difference(polygon(g.points), g.holes?.flatMap(polygon) ?? [], rule);
-    }
-    case "polyline": {
-      return stroke(g.points, g.widthMm, g.closed);
-    }
-    case "text": {
-      return textBounds(g, g.fontSizeMm, g.text, g.rotDeg);
-    }
-    case "halftone": {
-      return g.dots.flatMap((d) => circle(d, d.r));
-    }
-    default: {
-      return Array.from({ length: g.count }, (_, i) => stroke(ticks(g, i), g.strokeWidthMm)).flat();
-    }
-  }
-}
-
 function artCopper(doc: BoardDocument): Copper[] {
   return doc.art
     .filter((a) => a.finishRecipe === "enig-gold" || a.finishRecipe === "raised-mask")
     .map((a) => {
-      const paths = artPaths(resolveAnchoredArt(doc, a).geometry);
+      const paths = artShapePaths(resolveAnchoredArt(doc, a));
       return {
         kind: "art",
         netId: a.netId ?? "",
@@ -132,6 +101,31 @@ function artCopper(doc: BoardDocument): Copper[] {
         point: toMm(paths[0]?.[0] ?? { x: 0, y: 0 }),
       };
     });
+}
+
+function clearedCopper(doc: BoardDocument): Copper[] {
+  return compileAllArt(doc)
+    .layers.filter((l) => l.polarity === "clear" && l.layer.endsWith(".Cu"))
+    .map(({ layer, polygons, sourceArtId }) => ({
+      kind: "art",
+      netId: "",
+      id: sourceArtId,
+      layers: copperLayers(doc).filter((l) => l === layer),
+      paths: polygons.map((ring) => ring.map(toNm)),
+      point: polygons[0]?.[0] ?? { x: 0, y: 0 },
+    }));
+}
+
+function clearingChecks(doc: BoardDocument, route: Copper[]) {
+  const index = new SpatialIndex(route.filter((i) => i.kind !== "hole"));
+  return clearedCopper(doc).flatMap((art) =>
+    index
+      .nearBox(pathsBounds(art.paths))
+      .filter((item) => commonLayer(art, item) && overlaps(art.paths, item.paths))
+      .map((item) =>
+        issue("art-cuts-copper", `Artwork removes copper from a ${item.kind}`, art, item),
+      ),
+  );
 }
 
 interface Surface extends Location {
@@ -222,7 +216,7 @@ function silks(doc: BoardDocument): Surface[] {
   const surfaces: Surface[] = doc.art
     .filter((a) => a.finishRecipe === "silkscreen")
     .map((a) => {
-      const paths = artPaths(resolveAnchoredArt(doc, a).geometry);
+      const paths = artShapePaths(resolveAnchoredArt(doc, a));
       return {
         id: a.id,
         point: toMm(paths[0]?.[0] ?? { x: 0, y: 0 }),
@@ -293,10 +287,20 @@ function silkChecks(doc: BoardDocument, items: Copper[], auto: boolean) {
 }
 
 function drillSize(scan: Scan, i: Copper) {
-  return i.via?.drillMm ?? i.pad?.drillMm ?? scan.holeDrills.get(i.id);
+  return i.via?.drillMm ?? i.pad?.drillMm ?? scan.holes.get(i.id)?.drillMm;
 }
 
-function thinRing(i: Copper, min: number) {
+function thinHoleRing({ plated, padMm, drillMm }: MountingHole, min: number) {
+  return plated && padMm !== undefined && nm((padMm - drillMm) / 2) < nm(min);
+}
+
+function thinRing(scan: Scan, i: Copper) {
+  const hole = i.kind === "hole" ? scan.holes.get(i.id) : undefined;
+  const min = scan.doc.rules.minAnnularRingMm;
+  return hole ? thinHoleRing(hole, min) : thinCopperRing(i, min);
+}
+
+function thinCopperRing(i: Copper, min: number) {
   if (i.via) {
     return nm((i.via.diameterMm - i.via.drillMm) / 2) < nm(min);
   }
@@ -323,7 +327,7 @@ function drillChecks(scan: Scan, i: Copper) {
   if (i.via && i.via.diameterMm < rules.minViaDiameterMm) {
     errors.push(issue("via-diameter", "Via diameter below minimum", i));
   }
-  if (thinRing(i, rules.minAnnularRingMm)) {
+  if (thinRing(scan, i)) {
     errors.push(issue("annular-ring", "Insufficient annular ring", i));
   }
   return errors;
@@ -568,7 +572,7 @@ interface Scan {
   radius: number;
   netClearance: Map<string, number>;
   netMinWidth: Map<string, number>;
-  holeDrills: Map<string, number>;
+  holes: Map<string, MountingHole>;
   isolatedArt: Set<string>;
   copperOffsets: Map<Copper, Map<number, Paths64>>;
   drillOffsets: Map<Copper, Map<number, Paths64>>;
@@ -641,7 +645,7 @@ function buildScan(
     rank: new Map(objects.map((item, i) => [item, i])),
     netClearance: netClearanceMap(doc),
     netMinWidth: netMinWidthMap(doc),
-    holeDrills: new Map(doc.board.mountingHoles.map((h) => [h.id, h.drillMm])),
+    holes: new Map(doc.board.mountingHoles.map((h) => [h.id, h])),
     isolatedArt: new Set(doc.art.filter((a) => a.isolatedCopper).map((a) => a.id)),
     copperOffsets: new Map(),
     drillOffsets: new Map(),
@@ -696,6 +700,7 @@ function check(
   const { violations, unroutedCount } = electrical(board);
   violations.push(
     ...localChecks(doc, items, previous, current),
+    ...clearingChecks(doc, board.route),
     ...courtyardChecks(doc),
     ...silkChecks(doc, items, options.autoClipSilk ?? doc.rules.autoClipSilk),
   );
@@ -727,7 +732,14 @@ class DrcRunner {
     if (revision !== this.revision || revision !== doc.revision) {
       return null;
     }
-    const settings = signature([doc.board, doc.rules, doc.nets, doc.stackup, doc.art]);
+    const settings = signature([
+      doc.board,
+      doc.rules,
+      doc.nets,
+      doc.stackup,
+      doc.art,
+      edgeCuts(doc),
+    ]);
     const current: Cache = { signatures: [], checks: [] };
     const report = check(
       doc,

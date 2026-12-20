@@ -51,6 +51,7 @@ import {
   writeConversation,
   safeProjectPath,
   saveBoardAtomic,
+  BoardConflictError,
   saveNewProject,
   saveUserSettings,
   watchProjectBoard,
@@ -162,6 +163,12 @@ function readBoard(projectDir: string): ProjectStatePayload {
   const { document, readOnly, readOnlyReason } = loaded;
   return { projectDir, document, readOnly, readOnlyReason, dirty: false, agentLocked: false };
 }
+
+const staleBoard: PatchResult = {
+  ok: false,
+  code: "stale-revision",
+  error: "Board changed on disk",
+};
 
 function exportPath(dir: string | null, file = "") {
   if (!dir) {
@@ -344,7 +351,7 @@ class AppController {
         return { ok: false, error: readOnlyReason ?? "Read-only project" };
       }
       if (projectDir) {
-        saveBoardAtomic(projectDir, document);
+        saveBoardAtomic(projectDir, document, document.revision);
         return { ok: true, projectDir, name: document.meta.name };
       }
       return { ok: true, ...this.firstSave(dir) };
@@ -361,14 +368,23 @@ class AppController {
   }
 
   private commitPatch(patch: BoardPatch): PatchResult {
-    if (this.syncFromDisk()) {
-      return { ok: false, code: "stale-revision", error: "Board changed on disk" };
+    try {
+      return this.syncFromDisk() ? staleBoard : this.writePatch(patch);
+    } catch (error) {
+      if (error instanceof BoardConflictError) {
+        this.syncFromDisk();
+        return staleBoard;
+      }
+      throw error;
     }
+  }
+
+  private writePatch(patch: BoardPatch): PatchResult {
     const { projectDir, document, readOnly } = this.project;
     const result = applyBoardPatch(document, patch, { readOnly });
     if (result.ok) {
       if (projectDir) {
-        saveBoardAtomic(projectDir, result.document);
+        saveBoardAtomic(projectDir, result.document, document.revision);
       }
       this.publish({ ...this.project, document: result.document, dirty: !projectDir });
       void this.refreshDrc();

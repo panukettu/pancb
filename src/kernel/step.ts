@@ -1,10 +1,11 @@
-import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { writeFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 
 import type * as Brep from "brepjs";
 import type { AnyShape, Dimension, OcctWasmHandle, Vec3, Shape3D, Edge } from "brepjs";
 import type { OcctKernel, ShapeHandle, Color3, XCAFDocument, LabelTag } from "occt-wasm";
 
+import { edgeLoops } from "../shared/export/dxf-svg.ts";
 import type {
   BoardDocument,
   ClosedContour,
@@ -19,7 +20,10 @@ import type {
   Transform3D,
   BBox3D,
 } from "../types.ts";
-import { maskColors, artCutouts } from "./render-png.ts";
+import { maskColors } from "./render-png.ts";
+
+/** Reads a STEP model named by the board. The caller decides which files a board may open. */
+export type ModelReader = (file: string) => Uint8Array;
 
 interface Runtime {
   kernel: OcctKernel;
@@ -130,7 +134,7 @@ function boardShape(doc: BoardDocument, scope: Brep.DisposalScope) {
   const { board, stackup } = doc;
   const t = stackup.thicknessMm;
   let shape = scope.track(slab(board.outline, t));
-  const loops = [...board.cutouts, ...board.slots.map(stadium), ...artCutouts(doc)];
+  const loops = [...board.cutouts, ...board.slots.map(stadium), ...edgeLoops(doc)];
   for (const loop of loops) {
     using tool = slab(loop, t + 2, -1);
     shape = scope.track(cad.unwrap(cad.cut(shape, tool)));
@@ -208,6 +212,7 @@ interface Placement {
   fp?: EmbeddedFootprint;
   t: number;
   options: StepExportOptions;
+  readModel?: ModelReader;
   assembly: Assembly;
 }
 
@@ -228,7 +233,10 @@ function placeholder(p: Placement, name: string): Part {
 }
 
 async function vendorShape(p: Placement, filename: string): Promise<Shape> {
-  const data = await readFile(path.resolve(p.options.projectDir ?? ".", filename));
+  const data = p.readModel?.(filename);
+  if (!data) {
+    throw new Error("Save the project to use its STEP models");
+  }
   using imported = cad.unwrap(await cad.importSTEP(new Blob([new Uint8Array(data)])));
   if (cad.getSolids(imported).length === 0) {
     throw new Error("No solids in STEP model");
@@ -298,6 +306,7 @@ async function assemblyTree(
   doc: BoardDocument,
   options: StepExportOptions,
   scope: Brep.DisposalScope,
+  readModel?: ModelReader,
 ): Promise<Assembly> {
   const board = {
     name: "Board_FR4",
@@ -308,11 +317,16 @@ async function assemblyTree(
   if (options.mode === "board-only") {
     return assembly;
   }
-  assembly.root = await populate(doc, options, assembly);
+  assembly.root = await populate(doc, options, assembly, readModel);
   return assembly;
 }
 
-async function populate(doc: BoardDocument, options: StepExportOptions, assembly: Assembly) {
+async function populate(
+  doc: BoardDocument,
+  options: StepExportOptions,
+  assembly: Assembly,
+  readModel?: ModelReader,
+) {
   const sides: Record<ComponentInstance["side"], Part[]> = { top: [], bottom: [] };
   const tools = options.includeCutoutTools ?? options.mode === "enclosure-fit";
   const cutters = tools ? screwTools(doc, assembly.scope) : [];
@@ -322,6 +336,7 @@ async function populate(doc: BoardDocument, options: StepExportOptions, assembly
       fp: doc.footprints[c.footprintId],
       t: doc.stackup.thicknessMm,
       options,
+      readModel,
       assembly,
     };
     sides[c.side].push(await componentPart(p));
@@ -445,10 +460,10 @@ async function verify(text: string, source: Measurements) {
   }
 }
 
-async function buildStep(doc: BoardDocument, options: StepExportOptions) {
+async function buildStep(doc: BoardDocument, options: StepExportOptions, readModel?: ModelReader) {
   const { kernel } = await initOcctKernel();
   using scope = new cad.DisposalScope();
-  const { root, placeholders, warnings } = await assemblyTree(doc, options, scope);
+  const { root, placeholders, warnings } = await assemblyTree(doc, options, scope, readModel);
   const source = measure(root.shape);
   const text = stepText(kernel, root);
   return { text, source, placeholders, warnings };
@@ -457,8 +472,9 @@ async function buildStep(doc: BoardDocument, options: StepExportOptions) {
 export async function exportBoardStep(
   doc: BoardDocument,
   options: StepExportOptions,
+  readModel?: ModelReader,
 ): Promise<StepExportReport> {
-  const { text, source, placeholders, warnings } = await buildStep(doc, options);
+  const { text, source, placeholders, warnings } = await buildStep(doc, options, readModel);
   const check = await verify(text, source);
   const output = options.outputPath;
   await mkdir(path.dirname(output), { recursive: true });

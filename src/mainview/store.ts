@@ -29,8 +29,10 @@ import type {
   UpdateState,
 } from "../types.ts";
 import type { BoardCanvas2DProps } from "./canvas2d/BoardCanvas2D.tsx";
+import { commitPendingField } from "./pending-field.ts";
 import { rpc } from "./rpc.ts";
 import type { CircuitSelection } from "./schematic/types.ts";
+import { flipPartOps } from "./studio/actions.ts";
 import type { ActiveSelectionTarget } from "./viewport/types.ts";
 
 export const tools = ["select", "outline", "route", "zone", "measure"] as const;
@@ -464,6 +466,15 @@ function queuedEdit(before: StudioState, patch: BoardPatch, after: BoardDocument
   };
 }
 
+/** The desktop parses every board, so its copy can order the same fields differently. */
+function sameBoard(a: BoardDocument, b: BoardDocument) {
+  return (
+    a.revision === b.revision &&
+    (JSON.stringify(a) === JSON.stringify(b) ||
+      serializeBoardDocument(a) === serializeBoardDocument(b))
+  );
+}
+
 class StudioStore {
   private state: StudioState;
   private sync?: Sync;
@@ -532,7 +543,7 @@ class StudioStore {
     if (same && this.isEcho(project.document)) {
       return;
     }
-    if (same && JSON.stringify(project.document) === JSON.stringify(this.doc)) {
+    if (same && sameBoard(project.document, this.doc)) {
       this.update({ project: { ...project, document: this.doc } });
       return;
     }
@@ -574,7 +585,7 @@ class StudioStore {
       }
       expected = result.document;
     }
-    return JSON.stringify(expected) === JSON.stringify(document);
+    return sameBoard(expected, document);
   }
   private resetQueue() {
     this.generation += 1;
@@ -591,7 +602,7 @@ class StudioStore {
     }
     const before = this.agentBase;
     this.agentBase = undefined;
-    if (!before || project.document.revision === before.revision) {
+    if (!before || sameBoard(before, project.document)) {
       return false;
     }
     return this.review(before, project);
@@ -832,6 +843,7 @@ const dialogOptions = { maxRequestTime: Infinity };
 let saving = false;
 
 async function flushedProject() {
+  commitPendingField()?.focus({ preventScroll: true });
   const { doc } = studio;
   await studio.flush();
   return studio.doc === doc ? studio.getState().project : undefined;
@@ -910,12 +922,11 @@ function hudKey(key: string) {
 function transformParts(rotate: boolean) {
   const { selection } = studio.getState();
   const parts = studio.doc.components.filter((p) => selection.includes(p.id) && !p.locked);
-  const ops: BoardOp[] = parts.map(({ id, rotDeg, side }) => {
-    if (rotate) {
-      return { op: "update-component", id, patch: { rotDeg: (rotDeg + 90) % 360 } };
-    }
-    return { op: "update-component", id, patch: { side: side === "top" ? "bottom" : "top" } };
-  });
+  const ops = parts.flatMap((part): BoardOp[] =>
+    rotate
+      ? [{ op: "update-component", id: part.id, patch: { rotDeg: (part.rotDeg + 90) % 360 } }]
+      : flipPartOps(studio.doc, part),
+  );
   if (ops.length) {
     studio.edit(ops);
   }

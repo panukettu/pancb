@@ -8,6 +8,7 @@ import type {
   Point2D,
   Via,
 } from "../../types.ts";
+import { edgeCuts } from "../art/edge-cuts.ts";
 import {
   clearance,
   contourPoints,
@@ -104,13 +105,12 @@ function boundaries(doc: BoardDocument) {
   const xs = outline.map((p) => um(p.x));
   const ys = outline.map((p) => um(p.y));
   const bounds = `(boundary (rect pcb ${Math.min(...xs)} ${Math.min(...ys)} ${Math.max(...xs)} ${Math.max(...ys)}))`;
-  const rings = [doc.board.outline, ...doc.board.cutouts].map((c) => {
-    const points = contourPoints(c);
+  const contours = [doc.board.outline, ...doc.board.cutouts].map(contourPoints);
+  const rings = [...contours, ...edgeCuts(doc).loops].map((points) => {
+    const [first] = points;
     const last = points.at(-1);
-    if (last?.x !== c.start.x || last.y !== c.start.y) {
-      points.push(c.start);
-    }
-    return `(boundary (path signal 0 ${coords(points)}))`;
+    const open = first && (last?.x !== first.x || last.y !== first.y);
+    return `(boundary (path signal 0 ${coords(open ? [...points, first] : points)}))`;
   });
   return [bounds, ...rings];
 }

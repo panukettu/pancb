@@ -176,7 +176,7 @@ function generateBarrelJack(params: FootprintParams): EmbeddedFootprint {
 function generateMicroSd(): EmbeddedFootprint {
   const signals = rowPads({
     side: "top",
-    numbers: seq(1, 8).toReversed(),
+    numbers: seq(1, 8),
     pitch: 1.1,
     offset: 5,
     land: { w: 1.5, h: 0.7 },

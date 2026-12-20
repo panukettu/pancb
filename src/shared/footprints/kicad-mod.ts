@@ -10,6 +10,14 @@ import type {
   PadShape,
   Point2D,
 } from "../../types.ts";
+import {
+  circlePolygon,
+  fromPaths64,
+  roundedRectPolygon,
+  strokePaths,
+  toPaths64,
+  unionPaths,
+} from "../art/geometry.ts";
 import { deriveMount } from "./editor.ts";
 import {
   COURTYARD_WIDTH,
@@ -89,6 +97,10 @@ function numbers(node: SList | undefined): number[] {
 function pointOf(node: SList | undefined): Point2D {
   const [x = 0, y = 0] = numbers(node);
   return { x: mm(x), y: mm(-y) };
+}
+
+interface DrillSlot extends Pick<Pad, "drillMm" | "slotLengthMm"> {
+  upright?: boolean;
 }
 
 interface ImportContext {
@@ -190,7 +202,7 @@ function reportUnknownKeys(
   }
 }
 
-function drillOf(node: SList, ctx: ImportContext): Pick<Pad, "drillMm" | "slotLengthMm"> {
+function drillOf(node: SList, ctx: ImportContext): DrillSlot {
   const drill = childOf(node, "drill");
   if (!drill) {
     return {};
@@ -202,15 +214,32 @@ function drillOf(node: SList, ctx: ImportContext): Pick<Pad, "drillMm" | "slotLe
   if (!atoms(drill).includes("oval") || first === second) {
     return { drillMm: first };
   }
-  return { drillMm: Math.min(first, second), slotLengthMm: Math.max(first, second) };
+  return {
+    drillMm: Math.min(first, second),
+    slotLengthMm: Math.max(first, second),
+    upright: second > first,
+  };
+}
+
+/** Slots run along the longer pad side, or along X when both sides are equal. */
+function alignSlot(pad: Pad, { upright, ...drill }: DrillSlot, ctx: ImportContext): Pad {
+  const placed = { ...pad, ...drill };
+  if (upright === undefined || upright === pad.heightMm > pad.widthMm) {
+    return placed;
+  }
+  if (pad.widthMm !== pad.heightMm || pad.shape === "trapezoid" || pad.shape === "polygon") {
+    ctx.unsupported.add("pad.drill.across-pad");
+    return placed;
+  }
+  return { ...placed, rotDeg: pad.rotDeg + 90 };
 }
 
 function trapezoidOf(node: SList, ctx: ImportContext): Pick<Pad, "trapezoidDeltaMm"> {
   const [dx = 0, dy = 0] = numbers(childOf(node, "rect_delta"));
-  if (dx !== 0 && dy !== 0) {
-    ctx.unsupported.add("pad.rect_delta.both-axes");
+  if (dx !== 0) {
+    ctx.unsupported.add("pad.rect_delta.x");
   }
-  return dx === 0 && dy === 0 ? {} : { trapezoidDeltaMm: mm(dx || dy) };
+  return dy === 0 ? {} : { trapezoidDeltaMm: mm(dy) };
 }
 
 function polygonOf(node: SList, ctx: ImportContext): Pick<Pad, "polygon"> {
@@ -219,7 +248,32 @@ function polygonOf(node: SList, ctx: ImportContext): Pick<Pad, "polygon"> {
   for (const item of [...primitives.filter((p) => headOf(p) !== "gr_poly"), ...others]) {
     ctx.unsupported.add(`pad.primitives.${headOf(item)}`);
   }
-  return polygon ? { polygon: lists(childOf(polygon, "pts")).map(pointOf) } : {};
+  return polygon ? { polygon: customCopper(node, polygon, ctx) } : {};
+}
+
+function anchorShape(node: SList): Point2D[] {
+  const [width = 0, height = width] = numbers(childOf(node, "size"));
+  const [anchor = "circle"] = atoms(childOf(childOf(node, "options"), "anchor"));
+  return anchor === "rect"
+    ? roundedRectPolygon(width, height, 0)
+    : circlePolygon({ x: 0, y: 0 }, width / 2);
+}
+
+/** KiCad draws the anchor, the polygon and the polygon's stroke as one piece of copper. */
+function customCopper(node: SList, primitive: SList, ctx: ImportContext): Point2D[] {
+  const points = lists(childOf(primitive, "pts")).map(pointOf);
+  const width = strokeWidth(primitive);
+  const stroked = width > 0 ? strokePaths([points], width, true) : [];
+  const copper = unionPaths([
+    ...unionPaths(toPaths64([anchorShape(node)])),
+    ...unionPaths(toPaths64([points])),
+    ...stroked,
+  ]);
+  const [outline = points, ...rest] = fromPaths64(copper);
+  if (rest.length > 0) {
+    ctx.unsupported.add("pad.primitives.disjoint");
+  }
+  return outline.map((p) => ({ x: mm(p.x), y: mm(p.y) }));
 }
 
 function marginsOf(
@@ -267,16 +321,8 @@ function parsePad(node: SList, ctx: ImportContext): Pad[] {
   reportUnknownKeys(node, PAD_KEYS, "pad.", ctx);
   const geometry = kind.shape === "polygon" ? polygonOf(node, ctx) : trapezoidOf(node, ctx);
   const layers = layersOf(atoms(childOf(node, "layers")), ctx);
-  return [
-    {
-      ...kind,
-      ...placementOf(node),
-      layers,
-      ...drillOf(node, ctx),
-      ...marginsOf(node, ctx),
-      ...geometry,
-    },
-  ];
+  const pad = { ...kind, ...placementOf(node), layers, ...marginsOf(node, ctx), ...geometry };
+  return [alignSlot(pad, drillOf(node, ctx), ctx)];
 }
 
 function strokeWidth(node: SList): number {

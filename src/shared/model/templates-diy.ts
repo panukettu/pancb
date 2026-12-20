@@ -111,12 +111,13 @@ function routeMixerGround(doc: BoardDocument) {
   trace(doc, "GND", "B.Cu", 0.5, pinXY(doc, "RV1", "1"), [21, 5], [78, 5], pinXY(doc, "J1", "8"));
   for (const n of [1, 2, 3]) {
     const rv = pinXY(doc, `RV${n}`, "1");
-    const sw = pinXY(doc, `SW${n}`, "1", 1);
-    const swTop = pinXY(doc, `SW${n}`, "1", 0);
+    const left = pinXY(doc, `SW${n}`, "1", 0);
+    const right = pinXY(doc, `SW${n}`, "1", 1);
+    const x = right[0] + 1.75;
     const d = pinXY(doc, `D${n}`, "1");
     trace(doc, "GND", "B.Cu", 0.45, rv, [rv[0], 5]);
-    trace(doc, "GND", "B.Cu", 0.4, sw, [sw[0], 5]);
-    trace(doc, "GND", "B.Cu", 0.4, d, [d[0], 16], [swTop[0], 16], swTop);
+    trace(doc, "GND", "B.Cu", 0.4, right, [x, right[1]], [x, 5]);
+    trace(doc, "GND", "B.Cu", 0.4, d, [d[0], 16], [left[0], 16], left);
   }
 }
 
@@ -285,10 +286,10 @@ function routeDataloggerQwiic(doc: BoardDocument) {
 
 function routeDataloggerSpiBus(doc: BoardDocument) {
   const bus: [string, string, string, number, number][] = [
-    ["CS", "2", "4", 25, 23.27],
-    ["MOSI", "3", "5", 23.5, 20.73],
-    ["SCK", "5", "6", 22, 18.8],
-    ["MISO", "7", "7", 20.5, 17.5],
+    ["CS", "2", "4", 21.6, 23.27],
+    ["MOSI", "3", "5", 24.2, 20.73],
+    ["SCK", "5", "6", 22.9, 18.8],
+    ["MISO", "7", "7", 17.6, 17.5],
   ];
   for (const [i, [net, sPin, hPin, vx, laneY]] of bus.entries()) {
     const p = pinXY(doc, "J1", sPin);
@@ -308,14 +309,16 @@ function routeDataloggerSpiBus(doc: BoardDocument) {
 }
 
 function routeDataloggerSdPower(doc: BoardDocument) {
-  const v3s: XY = [17.5, 22.55];
-  const vgs: XY = [19, 20.35];
+  const sd3v3 = pinXY(doc, "J1", "4");
+  const sdGnd = pinXY(doc, "J1", "6");
+  const v3s: XY = [19, sd3v3[1]];
+  const vgs: XY = [20.3, sdGnd[1]];
   via(doc, "3V3", v3s);
   via(doc, "GND", vgs);
-  trace(doc, "3V3", "F.Cu", 0.25, pinXY(doc, "J1", "4"), v3s);
-  trace(doc, "GND", "F.Cu", 0.25, pinXY(doc, "J1", "6"), vgs);
-  trace(doc, "3V3", "B.Cu", 0.35, v3s, [17.5, 38], [55, 38], [55, 30.89], pinXY(doc, "J3", "1"));
-  trace(doc, "GND", "B.Cu", 0.35, vgs, [19, 36], [53, 36], [53, 29], [54, 29]);
+  trace(doc, "3V3", "F.Cu", 0.25, sd3v3, v3s);
+  trace(doc, "GND", "F.Cu", 0.25, sdGnd, vgs);
+  trace(doc, "3V3", "B.Cu", 0.35, v3s, [19, 38], [55, 38], [55, 30.89], pinXY(doc, "J3", "1"));
+  trace(doc, "GND", "B.Cu", 0.35, vgs, [20.3, 36], [53, 36], [53, 29], [54, 29]);
 }
 
 export function dataloggerSdRtc(doc: BoardDocument) {
@@ -392,7 +395,8 @@ function routeVoiceMicSignals(doc: BoardDocument) {
   const ptt: TracePath = [
     pinXY(doc, "SW1", "2", 0),
     pinXY(doc, "SW1", "2", 1),
-    [31.25, 17.19],
+    [33.5, 9.75],
+    [33.5, 17.19],
     pinXY(doc, "J2", "6"),
   ];
   trace(doc, "PTT", "B.Cu", 0.3, ...ptt);
@@ -430,9 +434,9 @@ function routeVoiceMicGround(doc: BoardDocument) {
   via(doc, "GND", vdg);
   trace(doc, "GND", "F.Cu", 0.35, pinXY(doc, "MK1", "2"), [10.5, 24], vmg);
   trace(doc, "GND", "F.Cu", 0.35, pinXY(doc, "D1", "1"), [21.5, 12], vdg);
-  trace(doc, "GND", "B.Cu", 0.5, vmg, [10.5, 6], [24.75, 6], pinXY(doc, "SW1", "1", 1));
-  trace(doc, "GND", "B.Cu", 0.45, vdg, [21.5, 6]);
-  trace(doc, "GND", "B.Cu", 0.5, [24.75, 6], [58.5, 6], [58.5, 27.35], pinXY(doc, "J2", "2"));
+  trace(doc, "GND", "B.Cu", 0.5, vmg, [10.5, 6], [21.5, 6], vdg);
+  trace(doc, "GND", "B.Cu", 0.5, vdg, [21.5, 14.25], pinXY(doc, "SW1", "1", 0));
+  trace(doc, "GND", "B.Cu", 0.5, [21.5, 6], [58.5, 6], [58.5, 27.35], pinXY(doc, "J2", "2"));
   const jack: TracePath = [
     pinXY(doc, "J1", "S"),
     [28.3, 39],
@@ -621,25 +625,24 @@ function routeBadgePower(doc: BoardDocument) {
   }
 }
 
+function routeBadgeButtons(doc: BoardDocument) {
+  for (const ref of ["SW2", "SW3"]) {
+    const pin = pinXY(doc, ref, "1", 1);
+    tieTactPin1(doc, ref);
+    trace(doc, "GND", "B.Cu", 0.45, pin, [45, pin[1]]);
+  }
+}
+
 function routeBadgeGround(doc: BoardDocument) {
-  tieTactPin1(doc, "SW2");
-  tieTactPin1(doc, "SW3");
   const vg: XY = [18, 18];
   via(doc, "GND", vg);
-  const sw: TracePath = [
-    vg,
-    [18, 4],
-    [35.75, 4],
-    pinXY(doc, "SW3", "1", 1),
-    pinXY(doc, "SW2", "1", 1),
-  ];
-  trace(doc, "GND", "B.Cu", 0.5, ...sw);
+  trace(doc, "GND", "B.Cu", 0.5, vg, [18, 4], [45, 4]);
   for (const n of [1, 2, 3]) {
     const p = pinXY(doc, `D${n}`, "1");
     const v: XY = [45, p[1]];
     via(doc, "GND", v);
     trace(doc, "GND", "F.Cu", 0.3, p, v);
-    trace(doc, "GND", "B.Cu", 0.35, v, [45, 4], [35.75, 4]);
+    trace(doc, "GND", "B.Cu", 0.35, v, [45, 4]);
   }
 }
 
@@ -647,6 +650,7 @@ export function keychainBadge(doc: BoardDocument) {
   badgeControls(doc);
   badgeLeds(doc);
   routeBadgePower(doc);
+  routeBadgeButtons(doc);
   routeBadgeGround(doc);
   label(doc, "CR2032 BADGE", 18, 3.2, 0.95);
 }

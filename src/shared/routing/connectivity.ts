@@ -5,7 +5,6 @@ import {
   JoinType,
   PolyTree64,
   booleanOpWithPolyTree,
-  difference,
   getBoundsPaths,
   inflatePaths,
   intersect,
@@ -44,12 +43,6 @@ export interface Box64 {
   top: number;
   right: number;
   bottom: number;
-}
-
-export interface BoardAreaIndex {
-  area: Paths64;
-  outerSafeBoxes: Box64[];
-  holeBoxes: Box64[];
 }
 
 export interface BoardCopperCache {
@@ -356,98 +349,6 @@ export function contourPoints(contour: ClosedContour) {
   return points;
 }
 
-function isAxisEdge(a: Point2D, b: Point2D): boolean {
-  return a.x === b.x || a.y === b.y;
-}
-
-function isAxisAlignedRect(path: Path64): boolean {
-  return (
-    path.length === 4 &&
-    path.every((pt, i) => {
-      const next = path[(i + 1) % 4];
-      return next !== undefined && isAxisEdge(pt, next);
-    })
-  );
-}
-
-function rectPath64(b: Box64): Path64 {
-  return [
-    { x: b.left, y: b.top },
-    { x: b.right, y: b.top },
-    { x: b.right, y: b.bottom },
-    { x: b.left, y: b.bottom },
-  ];
-}
-
-function horizontalSpan(path: Path64, b: Box64): Box64 {
-  const tol = 100;
-  let xLo = b.right;
-  let xHi = b.left;
-  for (const pt of path) {
-    if (Math.abs(pt.y - b.top) <= tol || Math.abs(pt.y - b.bottom) <= tol) {
-      xLo = Math.min(xLo, pt.x);
-      xHi = Math.max(xHi, pt.x);
-    }
-  }
-  return { left: xLo, top: b.top, right: xHi, bottom: b.bottom };
-}
-
-function verticalSpan(path: Path64, b: Box64): Box64 {
-  const tol = 100;
-  let yLo = b.bottom;
-  let yHi = b.top;
-  for (const pt of path) {
-    if (Math.abs(pt.x - b.left) <= tol || Math.abs(pt.x - b.right) <= tol) {
-      yLo = Math.min(yLo, pt.y);
-      yHi = Math.max(yHi, pt.y);
-    }
-  }
-  return { left: b.left, top: yLo, right: b.right, bottom: yHi };
-}
-
-function edgeSpan(path: Path64, b: Box64) {
-  return [horizontalSpan(path, b), verticalSpan(path, b)];
-}
-
-function safeOuterBoxes(outer: Paths64): Box64[] {
-  const [ring] = outer;
-  if (outer.length !== 1 || !ring) {
-    return [];
-  }
-  const b = pathsBounds(outer);
-  if (isAxisAlignedRect(ring)) {
-    return [b];
-  }
-  const candidates = edgeSpan(ring, b).filter((c) => c.left < c.right && c.top < c.bottom);
-  return candidates.filter((c) => difference([rectPath64(c)], outer, rule).length === 0);
-}
-
-export function boardAreaIndex(doc: BoardDocument, margin: number): BoardAreaIndex {
-  const { outline, cutouts, slots } = doc.board;
-  const outer = offset(polygon(contourPoints(outline)), -margin);
-  const holes = cutouts.flatMap((c) => offset(polygon(contourPoints(c)), margin));
-  const gaps = slots.flatMap((s) => stroke([s.start, s.end], s.widthMm + margin * 2));
-  const obstacles = [...holes, ...gaps];
-  const area = obstacles.length > 0 ? difference(outer, obstacles, rule) : outer;
-  return {
-    area,
-    outerSafeBoxes: safeOuterBoxes(outer),
-    holeBoxes: obstacles.map((path) => pathsBounds([path])),
-  };
-}
-
-export function isInsideBoardArea(areaIndex: BoardAreaIndex, box: Box64): boolean {
-  const insideOuter = areaIndex.outerSafeBoxes.some((safe) => boxContains(safe, box));
-  if (!insideOuter) {
-    return false;
-  }
-  return !areaIndex.holeBoxes.some((hole) => boxesOverlap(hole, box));
-}
-
-export function boardArea(doc: BoardDocument, margin: number) {
-  return boardAreaIndex(doc, margin).area;
-}
-
 function children(node: PolyPath64) {
   return Array.from({ length: node.count }, (_, i) => node.child(i));
 }
@@ -594,15 +495,16 @@ function holeCopperItem(
   layers: CopperLayer[],
   h: BoardDocument["board"]["mountingHoles"][number],
 ): Copper {
+  const radiusMm = Math.max(h.padMm ?? 0, h.drillMm) / 2;
   return {
     kind: "hole",
     id: h.id,
     netId: "",
     layers,
     point: h,
-    paths: circle(h, (h.padMm ?? h.drillMm) / 2),
+    paths: circle(h, radiusMm),
     drill: circle(h, h.drillMm / 2),
-    radiusMm: (h.padMm ?? h.drillMm) / 2,
+    radiusMm,
     drillRadiusMm: h.drillMm / 2,
   };
 }

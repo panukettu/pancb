@@ -212,10 +212,26 @@ function moveComponent(doc: BoardDocument, op: OpMap["update-component"]): Board
   const { id } = op;
   const { item, updated, previous } = update(doc.components, id, op.patch);
   const delta = { x: updated.x - item.x, y: updated.y - item.y };
+  const restore: BoardOp[] = [{ op: op.op, id, patch: previous }];
   if (delta.x || delta.y) {
-    doc.art = doc.art.map((a) => (a.anchorComponentId === id ? shiftArt(a, delta) : a));
+    const back = { x: -delta.x, y: -delta.y };
+    doc.art = doc.art.map((art) => {
+      if (art.anchorComponentId !== id) {
+        return art;
+      }
+      const moved = shiftArt(art, delta);
+      if (!sameOrigin(shiftArt(moved, back), art)) {
+        restore.push({ op: "update-art", id: art.id, patch: { geometry: art.geometry } });
+      }
+      return moved;
+    });
   }
-  return [{ op: op.op, id, patch: previous }];
+  return restore;
+}
+
+/** Moving rounds to 1 nm, so a finer original position cannot be recovered by moving back. */
+function sameOrigin(a: ArtItem, b: ArtItem) {
+  return JSON.stringify(a.geometry) === JSON.stringify(b.geometry);
 }
 
 function changeFootprint(

@@ -22,7 +22,9 @@ function csv(header: string, lines: string[]) {
 
 function centroids(c: ComponentInstance, fp: EmbeddedFootprint, jlc: boolean) {
   const offset = c.jlcpcbRotationOverrideDeg ?? fp.jlcpcbRotationOffsetDeg;
-  const angle = c.rotDeg + (jlc ? offset : 0);
+  // JLCPCB reads bottom-side angles looking at the bottom, which reverses them.
+  const seen = c.side === "bottom" ? -c.rotDeg : c.rotDeg;
+  const angle = jlc ? seen + offset : c.rotDeg;
   const rotation = Number((((angle % 360) + 360) % 360).toFixed(6)) % 360;
   return row(
     c.ref,

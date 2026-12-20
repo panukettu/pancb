@@ -61,7 +61,7 @@ export default function build(sdk: BoardBuilder) {
       ...grid,
       refPrefix: "LED",
       value: "SK6812-REV",
-      footprint: { familyId: "smd-led", params: { size: "0603", style: "reverse" } },
+      footprint: { familyId: "smd-led", params: { size: "1206-reverse" } },
       origin: { x: ORIGIN.x, y: ORIGIN.y - 5.08 },
       side: "bottom",
       pinNets: ledNets,

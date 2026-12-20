@@ -1,5 +1,12 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -164,7 +171,7 @@ describe("headless dial project", () => {
     expect(report).toMatchObject({
       mode: "enclosure-fit",
       roundtripOk: true,
-      path: join(project, "exports", "cli-dial.step"),
+      path: join(realpathSync(project), "exports", "cli-dial.step"),
     });
     const text = readFileSync(report.path, "utf8");
     expect(text).toContain("AUTOMOTIVE_DESIGN");

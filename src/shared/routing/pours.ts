@@ -1,11 +1,11 @@
 import { area, difference, intersect, union, type Paths64 } from "clipper2-ts";
 
 import type { BBox2D, BoardDocument, CopperZone, Point2D } from "../../types.ts";
+import { boardArea } from "./board-area.ts";
 import {
   GAP_BOX_PAD_NM,
   SpatialIndex,
   TOUCH_MM,
-  boardArea,
   boxesOverlap,
   circumscribedCircle,
   copperBounds,

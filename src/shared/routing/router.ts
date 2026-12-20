@@ -8,14 +8,13 @@ import type {
   TrackSegment,
   Via,
 } from "../../types.ts";
+import { boardAreaIndex, isInsideBoardArea, type BoardAreaIndex } from "./board-area.ts";
 import {
   SpatialIndex,
-  boardAreaIndex,
   circle,
   clearance,
   distance,
   getBoardCopper,
-  isInsideBoardArea,
   keepoutCopper,
   netClearanceMap,
   offset,
@@ -25,7 +24,6 @@ import {
   rule,
   toMm,
   trackShape,
-  type BoardAreaIndex,
 } from "./connectivity.ts";
 import { invalidateZonesForBounds } from "./pours.ts";
 

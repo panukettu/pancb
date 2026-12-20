@@ -169,7 +169,10 @@ export async function discoverPanDaemon(panHome = defaultHome) {
 }
 
 async function spawnDaemon(home: string) {
-  const child = Bun.spawn(["pan", "serve"], {
+  // Apps opened from Finder get a PATH without the pan install directory.
+  const installed = path.join(home, "bin", "pan");
+  const command = (await Bun.file(installed).exists()) ? installed : "pan";
+  const child = Bun.spawn([command, "serve"], {
     detached: true,
     stdio: ["ignore", "ignore", "ignore"],
     env: { ...process.env, PAN_HOME: home },
@@ -583,18 +586,26 @@ class PanTurn {
     timeoutMs = 120_000,
   ): Promise<PanResult> {
     const { sessionId } = this;
-    this.timer = setTimeout(() => {
-      void this.cancel("Pan turn timed out");
-    }, timeoutMs);
     this.callbacks.onStart?.(sessionId);
+    this.watchIdle(timeoutMs);
     for await (const event of socket.events) {
       if (event["type"] === "prompt") {
         this.prompt(event["prompt"]);
       } else if (event["sessionId"] === sessionId && this.deliver(event)) {
         return this.complete(doc, event);
       }
+      this.watchIdle(timeoutMs);
     }
     throw new Error("Pan stream ended unexpectedly");
+  }
+
+  private watchIdle(timeoutMs: number) {
+    clearTimeout(this.timer);
+    if (this.permissions.size === 0 && !this.cancelled) {
+      this.timer = setTimeout(() => {
+        void this.cancel("Pan turn timed out");
+      }, timeoutMs);
+    }
   }
 
   private complete(doc: BoardDocument, event: Frame): PanResult {

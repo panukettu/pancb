@@ -4,6 +4,7 @@ import type { FootprintParams } from "../../shared/footprints/index.ts";
 import type { StarterChoice } from "../../shared/model/index.ts";
 import { SETTINGS_KEY } from "../../shared/settings.ts";
 import type { BoardOp, BoardSide, EmbeddedFootprint, Point2D } from "../../types.ts";
+import { focusedTextField } from "../pending-field.ts";
 import { attempt, commands, loadStarterTemplate, studio, togglePan } from "../store.ts";
 import type { CameraPreset } from "../viewport/types.ts";
 import { addedIds, holeOps, placePartOps, slotOps } from "./actions.ts";
@@ -261,7 +262,18 @@ function allowed(id: string) {
     ["settings.open", "guides.open", "templates.open", "pan.toggle", "tool.select"].includes(id)
   );
 }
+/** The native menu takes ⌘Z before a focused field sees it. */
+function fieldHistory(id: string) {
+  if (!focusedTextField() || (id !== "edit.undo" && id !== "edit.redo")) {
+    return false;
+  }
+  document.execCommand(id.slice("edit.".length));
+  return true;
+}
 export function runMenuCommand(id: string) {
+  if (fieldHistory(id)) {
+    return;
+  }
   if (id.startsWith("dock.")) {
     const dock = id.slice(5);
     const chord = Object.entries(dockKeys).find(([, value]) => value === dock)?.[0];

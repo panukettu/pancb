@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { inflateSync } from "node:zlib";
 
+import { modelReader } from "../src/bun/project.ts";
 import {
   initOcctKernel,
   exportBoardStep,
@@ -84,11 +85,8 @@ test("detailed assembly merges vendor solids and discloses missing models", asyn
     detailed: [],
     cutoutTools: [],
   };
-  const report = await exportBoardStep(doc, {
-    mode: "detailed-assembly",
-    outputPath: join(dir, "detail.step"),
-    projectDir: dir,
-  });
+  const options = { mode: "detailed-assembly", outputPath: join(dir, "detail.step") } as const;
+  const report = await exportBoardStep(doc, options, modelReader(dir));
   expect(report.roundtripOk).toBe(true);
   expect(report.bboxMm.maxX).toBeCloseTo(96, 2);
   expect(report.completeFit).toBe(false);
@@ -137,7 +135,7 @@ test("R4 top view stays square and aligns the openings to the board datum", () =
   expect(pixel(png, 54, 56)).toEqual(bg);
   expect(pixel(png, 342, 56)).toEqual(bg);
   expect(pixel(png, 240, 260)).toEqual([233, 182, 77]);
-  expect(pixel(png, 240, 80)).toEqual([250, 250, 243]);
+  expect(pixel(png, 240, 70)).toEqual([250, 250, 243]);
 });
 
 test("cubic milling contour survives the AP214 exchange", async () => {

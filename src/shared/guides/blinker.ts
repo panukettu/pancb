@@ -33,7 +33,7 @@ function holder() {
 
 function button() {
   const fp = generateFootprint("tact-switch", { variant: "6x6" });
-  // Omron B3F top view has 4,3 above 2,1. The generic switch groups columns.
+  // Omron B3F top view has 4,3 above 2,1.
   const pads = fp.pads.map((pad) => {
     const [left, right] = pad.y > 0 ? ["4", "3"] : ["2", "1"];
     return { ...pad, number: pad.x < 0 ? left : right };

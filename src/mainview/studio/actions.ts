@@ -11,6 +11,7 @@ import {
 import { contourBBox, rectContour, roundedRectContour } from "../../shared/model/index.ts";
 import { createComponent, nextRef } from "../../shared/model/placement.ts";
 import type {
+  ArtGeometry,
   ArtItem,
   BoardDocument,
   BoardOp,
@@ -335,14 +336,30 @@ export function presetOps(preset: FinishPreset): BoardOp[] {
   return [{ op: "set-stackup", stackup: { maskColor, finish, silkColor } }];
 }
 
+/** Reflects an import across its own centre so bottom-side artwork reads from the bottom. */
+function flipGeometry(g: ArtGeometry, mirror: number): ArtGeometry {
+  const flip = (points: Point2D[]) => points.map((p) => ({ x: mirror - p.x, y: p.y }));
+  if (g.kind === "polygon") {
+    return { ...g, points: flip(g.points), holes: g.holes?.map(flip) };
+  }
+  return g.kind === "polyline" ? { ...g, points: flip(g.points) } : g;
+}
+
 export function svgImportOps(text: string, point: Point2D, side: BoardSide, recipe: FinishRecipe) {
   const parsed = importSanitizedSvg(text, { ...point, side, defaultRecipe: recipe, recipeMap: {} });
   if (!parsed.ok) {
     throw new Error(parsed.errors.join(" · "));
   }
+  const mirror = parsed.bounds.minX + parsed.bounds.maxX;
   return parsed.items.map((item): BoardOp => ({
     op: "add-art",
-    art: { ...item, id: crypto.randomUUID(), isolatedCopper: true },
+    art: {
+      ...item,
+      id: crypto.randomUUID(),
+      finishRecipe: recipe,
+      geometry: side === "bottom" ? flipGeometry(item.geometry, mirror) : item.geometry,
+      isolatedCopper: true,
+    },
   }));
 }
 
@@ -499,8 +516,25 @@ function removePartOps(doc: BoardDocument, part: ComponentInstance): BoardOp[] {
   ];
 }
 
+const oppositeSide = (side: BoardSide): BoardSide => (side === "top" ? "bottom" : "top");
+
+/** Marks anchored to a part move to the other face with it. */
+export function flipPartOps(doc: BoardDocument, part: ComponentInstance): BoardOp[] {
+  const marks = doc.art.filter((a) => a.anchorComponentId === part.id);
+  return [
+    { op: "update-component", id: part.id, patch: { side: oppositeSide(part.side) } },
+    ...marks.flatMap((mark): BoardOp[] => [
+      ...unlockFirst(mark, "art"),
+      {
+        op: "update-art",
+        id: mark.id,
+        patch: { side: oppositeSide(mark.side), ...(mark.locked && { locked: true }) },
+      },
+    ]),
+  ];
+}
+
 function componentActions(doc: BoardDocument, part: ComponentInstance): ContextAction[] {
-  const flip = part.side === "top" ? "bottom" : "top";
   const defaultKind = defaultMarkForPart(doc.footprints[part.footprintId]);
   const spec = markSpec(defaultKind);
   return [
@@ -514,7 +548,7 @@ function componentActions(doc: BoardDocument, part: ComponentInstance): ContextA
       label: "⇄ Flip",
       command: "component.flip",
       disabled: part.locked,
-      ops: patchPart(part, { side: flip }),
+      ops: () => flipPartOps(doc, part),
     },
     {
       label: spec.buttonLabel,
@@ -634,7 +668,8 @@ export function assignNetOps(
 ): BoardOp[] {
   const pinNets = { ...part.pinNets };
   const trimmed = name.trim();
-  const existing = doc.nets.find((n) => n.id === trimmed || n.name === trimmed);
+  const existing =
+    doc.nets.find((n) => n.id === trimmed) ?? doc.nets.find((n) => n.name === trimmed);
   const net = existing ?? { id: crypto.randomUUID(), name: trimmed, netClass: "signal" };
   const create: BoardOp[] = existing || !trimmed ? [] : [{ op: "upsert-net", net }];
   if (trimmed) {

@@ -8,11 +8,10 @@ import type {
   Keepout,
   Point2D,
 } from "../../types.ts";
+import { boardAreaIndex, isInsideBoardArea } from "../routing/board-area.ts";
 import {
   SpatialIndex,
-  boardAreaIndex,
   circle,
-  isInsideBoardArea,
   padLayers,
   pathsBounds,
   polygon,

@@ -137,6 +137,9 @@ function strokeText(text: string, fontSizeMm: number): Point2D[][] {
 
 function styleGlyphs(glyphs: Point2D[][], fontSizeMm: number, style: TextStyle): TextPolygons {
   const polarity = style.knockout === true ? "clear" : "dark";
+  if (glyphs.length === 0) {
+    return { polygons: [], polarity, bounds: { minX: 0, minY: 0, maxX: 0, maxY: 0 } };
+  }
   const bounds = polygonBounds(glyphs);
   if (style.pill !== true) {
     return { polygons: glyphs, polarity, bounds };
@@ -201,18 +204,23 @@ export function textToPolygonsFromFont(
   return styleGlyphs(glyphs, fontSizeMm, style);
 }
 
-export function layoutText(geometry: TextGeometry, rendered: TextPolygons): TextPolygons {
+/** `mirrored` text reads correctly from the bottom of the board. */
+export function layoutText(
+  geometry: TextGeometry,
+  rendered: TextPolygons,
+  mirrored = false,
+): TextPolygons {
   const { bounds } = rendered;
   const cx = (bounds.minX + bounds.maxX) / 2;
   const cy = (bounds.minY + bounds.maxY) / 2;
   const frame: Frame2D = { x: geometry.x, y: geometry.y, rotDeg: geometry.rotDeg };
   const polygons = rendered.polygons.map((poly) =>
-    poly.map((p) => framePoint(frame, { x: p.x - cx, y: p.y - cy })),
+    poly.map((p) => framePoint(frame, { x: mirrored ? cx - p.x : p.x - cx, y: p.y - cy })),
   );
   return { polygons, polarity: rendered.polarity, bounds: polygonBounds(polygons) };
 }
 
-export function textGeometryPolygons(geometry: TextGeometry): TextPolygons {
+export function textGeometryPolygons(geometry: TextGeometry, mirrored = false): TextPolygons {
   const style = { pill: geometry.pill, knockout: geometry.knockout };
-  return layoutText(geometry, textToPolygons(geometry.text, geometry.fontSizeMm, style));
+  return layoutText(geometry, textToPolygons(geometry.text, geometry.fontSizeMm, style), mirrored);
 }

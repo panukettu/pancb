@@ -74,7 +74,7 @@ interface Walk {
   stack: SvgContext[];
   items: ArtDraft[];
   errors: string[];
-  classes: Record<string, Record<string, string>>;
+  rules: StyleSheet["rules"];
   options: SvgImportOptions;
   size?: SvgSizeMm;
 }
@@ -127,13 +127,18 @@ const MM_PER_UNIT: Record<string, number> = {
   in: 25.4,
 };
 const NUMBER_RE = /[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g;
-const PATH_TOKEN_RE = /[MmLlHhVvCcSsQqTtAaZz]|[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g;
+const PATH_COMMAND_RE = /(?<cmd>[MmLlHhVvCcSsQqTtAaZz])(?<args>[^MmLlHhVvCcSsQqTtAaZz]*)/g;
+/** Minified arcs may run their two single-digit flags into the next number. */
+const ARC_ARGS_RE =
+  /(?<radii>(?:[\s,]*[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?){3})[\s,]*(?<large>[01])[\s,]*(?<sweep>[01])(?<to>(?:[\s,]*[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?){2})/g;
 const TAG_RE =
   /<(?<close>\/)?(?<name>[A-Za-z][\w:.-]*)(?<attrs>(?:\s+[^\s=/>]+(?:\s*=\s*(?:"[^"]*"|'[^']*'))?)*)\s*(?<self>\/)?>/g;
 const ATTR_RE = /(?<key>[^\s=/>]+)(?:\s*=\s*(?:"(?<dq>[^"]*)"|'(?<sq>[^']*)'))?/g;
 const LENGTH_RE = /^\s*(?<num>[-+]?(?:\d+\.?\d*|\.\d+)(?:e[-+]?\d+)?)\s*(?<unit>[a-z]*)\s*$/i;
 const TRANSFORM_RE = /(?<fn>matrix|translate|scale|rotate|skewX|skewY)\s*\((?<args>[^)]*)\)/g;
-const CSS_RULE_RE = /\.(?<cls>[\w-]+)\s*\{(?<body>[^}]*)\}/g;
+const CSS_RULE_RE = /(?<selectors>[^{}]+)\{(?<body>[^}]*)\}/g;
+const CSS_SELECTOR_RE = /^\.?[A-Za-z][\w-]*$/;
+const CSS_COMMENT_RE = /\/\*[\s\S]*?\*\//g;
 const STYLE_BLOCK_RE = /<style\b[^>]*>(?<css>[\s\S]*?)<\/style>/gi;
 const COMMENT_RE = /<!--[\s\S]*?-->/g;
 const URL_REF_RE = /url\(\s*['"]?(?<ref>[^'")\s]*)/gi;
@@ -294,12 +299,34 @@ function declarations(text: string): Record<string, string> {
   );
 }
 
-function classStyles(svgText: string): Record<string, Record<string, string>> {
-  const blocks = Array.from(svgText.matchAll(STYLE_BLOCK_RE), (m) => m.groups?.["css"] ?? "");
-  const rules = blocks.flatMap((css) => [...css.matchAll(CSS_RULE_RE)]);
-  return Object.fromEntries(
-    rules.map((m) => [m.groups?.["cls"] ?? "", declarations(m.groups?.["body"] ?? "")]),
-  );
+interface StyleSheet {
+  rules: Record<string, Record<string, string>>;
+  errors: string[];
+}
+
+function styleSheet(svgText: string): StyleSheet {
+  const sheet: StyleSheet = { rules: {}, errors: [] };
+  for (const block of svgText.matchAll(STYLE_BLOCK_RE)) {
+    const css = (block.groups?.["css"] ?? "").replaceAll(CSS_COMMENT_RE, "");
+    for (const rule of css.matchAll(CSS_RULE_RE)) {
+      const { selectors = "", body = "" } = rule.groups ?? {};
+      addRule(sheet, selectors, declarations(body));
+    }
+  }
+  return sheet;
+}
+
+function addRule(sheet: StyleSheet, selectors: string, style: Record<string, string>) {
+  if (!STYLE_PROPS.some((prop) => Object.hasOwn(style, prop))) {
+    return;
+  }
+  for (const selector of selectors.split(",").map((part) => part.trim())) {
+    if (CSS_SELECTOR_RE.test(selector)) {
+      sheet.rules[selector] = { ...sheet.rules[selector], ...style };
+    } else {
+      sheet.errors.push(`CSS selector "${selector}" is not supported; use inline styles`);
+    }
+  }
 }
 
 function elementStyle(
@@ -313,11 +340,12 @@ function elementStyle(
       return value === undefined ? [] : [[prop, value]];
     }),
   );
-  const classes = (tag.attrs["class"] ?? "").split(/\s+/).map((cls) => walk.classes[cls] ?? {});
+  const classes = (tag.attrs["class"] ?? "").split(/\s+/).map((cls) => walk.rules[`.${cls}`] ?? {});
   return Object.assign(
     {},
     parent,
     presentation,
+    walk.rules[tag.name] ?? {},
     ...classes,
     declarations(tag.attrs["style"] ?? ""),
   );
@@ -342,15 +370,31 @@ function viewBox(tag: SvgTag): ViewBox | undefined {
   return w > 0 && h > 0 ? { x, y, w, h } : undefined;
 }
 
-function viewportLength(attr: string | undefined, viewBoxLength: number | undefined): number {
-  return lengthMm(attr ?? "") ?? (viewBoxLength ?? 0) * PX_MM;
+function viewportMm(tag: SvgTag, vb: ViewBox | undefined): SvgSizeMm {
+  const width = lengthMm(tag.attrs["width"] ?? "");
+  const height = lengthMm(tag.attrs["height"] ?? "");
+  if (!vb) {
+    return { widthMm: width ?? 0, heightMm: height ?? 0 };
+  }
+  const scale = viewBoxScale(vb, width, height);
+  return { widthMm: width ?? vb.w * scale, heightMm: height ?? vb.h * scale };
 }
 
-function viewportMm(tag: SvgTag, vb: ViewBox | undefined): SvgSizeMm {
-  return {
-    widthMm: viewportLength(tag.attrs["width"], vb?.w),
-    heightMm: viewportLength(tag.attrs["height"], vb?.h),
-  };
+function viewBoxScale(vb: ViewBox, width?: number, height?: number): number {
+  if (width !== undefined) {
+    return width / vb.w;
+  }
+  return height === undefined ? PX_MM : height / vb.h;
+}
+
+/** SVG fits the viewBox inside the viewport unless preserveAspectRatio is "none". */
+function viewBoxFit(tag: SvgTag, size: SvgSizeMm, box: ViewBox): Point2D {
+  const x = size.widthMm / box.w;
+  const y = size.heightMm / box.h;
+  const uniform = Math.min(x, y);
+  return tag.attrs["preserveAspectRatio"]?.trim() === "none"
+    ? { x, y }
+    : { x: uniform, y: uniform };
 }
 
 function rootMatrix(tag: SvgTag, walk: Walk): Matrix {
@@ -361,10 +405,11 @@ function rootMatrix(tag: SvgTag, walk: Walk): Matrix {
     walk.errors.push("<svg> needs a positive width/height or viewBox");
   }
   const box = vb ?? { x: 0, y: 0, w: size.widthMm / PX_MM, h: size.heightMm / PX_MM };
-  const sx = size.widthMm / box.w;
-  const sy = size.heightMm / box.h;
+  const { x: sx, y: sy } = viewBoxFit(tag, size, box);
   const { x: ox = 0, y: oy = 0 } = walk.options;
-  return { a: sx, b: 0, c: 0, d: -sy, e: ox - box.x * sx, f: oy + size.heightMm + box.y * sy };
+  const left = ox + (size.widthMm - box.w * sx) / 2;
+  const top = oy + (size.heightMm + box.h * sy) / 2;
+  return { a: sx, b: 0, c: 0, d: -sy, e: left - box.x * sx, f: top + box.y * sy };
 }
 
 function openContext(tag: SvgTag, walk: Walk): SvgContext {
@@ -483,16 +528,17 @@ function commandChunks(cmd: string, args: number[]): { cmd: string; args: number
 }
 
 function pathCommands(d: string): { cmd: string; args: number[] }[] {
-  const raw: { cmd: string; args: number[] }[] = [];
-  for (const m of d.matchAll(PATH_TOKEN_RE)) {
-    const [token] = m;
-    if (/[a-z]/i.test(token)) {
-      raw.push({ cmd: token, args: [] });
-    } else {
-      raw.at(-1)?.args.push(Number.parseFloat(token));
-    }
-  }
-  return raw.flatMap((c) => commandChunks(c.cmd, c.args));
+  return Array.from(d.matchAll(PATH_COMMAND_RE), (match) => {
+    const { cmd = "", args = "" } = match.groups ?? {};
+    return commandChunks(cmd, cmd.toUpperCase() === "A" ? arcNumbers(args) : numbers(args));
+  }).flat();
+}
+
+function arcNumbers(args: string): number[] {
+  return Array.from(args.matchAll(ARC_ARGS_RE), (match) => {
+    const { radii = "", large, sweep, to = "" } = match.groups ?? {};
+    return [...numbers(radii), Number(large), Number(sweep), ...numbers(to)];
+  }).flat();
 }
 
 function absoluteArgs(cmd: string, args: number[], cur: Point2D): number[] {
@@ -693,9 +739,11 @@ function draft(ctx: SvgContext, recipe: FinishRecipe, geometry: ArtGeometry, wal
   return { name, finishRecipe: recipe, side: walk.options.side ?? "top", geometry };
 }
 
+const unpainted = (paint: string) => ["none", "transparent"].includes(paint.trim().toLowerCase());
+
 function fillDrafts(subpaths: Subpath[], ctx: SvgContext, walk: Walk): ArtDraft[] {
   const fill = ctx.style["fill"] ?? "black";
-  if (fill === "none") {
+  if (unpainted(fill)) {
     return [];
   }
   const recipe = recipeFor(ctx.hints, fill, walk.options);
@@ -709,7 +757,7 @@ function fillDrafts(subpaths: Subpath[], ctx: SvgContext, walk: Walk): ArtDraft[
 function strokeDrafts(subpaths: Subpath[], ctx: SvgContext, walk: Walk): ArtDraft[] {
   const stroke = ctx.style["stroke"] ?? "none";
   const widthMm = Number.parseFloat(ctx.style["stroke-width"] ?? "1") * matrixScale(ctx.matrix);
-  if (stroke === "none" || !(widthMm > 0)) {
+  if (unpainted(stroke) || !(widthMm > 0)) {
     return [];
   }
   const recipe = recipeFor(ctx.hints, stroke, walk.options);
@@ -738,6 +786,9 @@ function visitTag(tag: SvgTag, walk: Walk): void {
   }
   if (walk.stack.length === 0 && tag.name !== "svg") {
     walk.errors.push(`unexpected root element <${tag.name}>`);
+  }
+  if (walk.stack.length > 0 && tag.name === "svg") {
+    walk.errors.push("nested <svg> is not supported; flatten it first");
   }
   const ctx = openContext(tag, walk);
   if (!ctx.inert) {
@@ -784,7 +835,8 @@ export function importSanitizedSvg(
   if (security.length > 0) {
     return { ok: false, errors: security };
   }
-  const walk: Walk = { stack: [], items: [], errors: [], classes: classStyles(svgText), options };
+  const { rules, errors } = styleSheet(svgText);
+  const walk: Walk = { stack: [], items: [], errors, rules, options };
   for (const tag of tags) {
     visitTag(tag, walk);
   }

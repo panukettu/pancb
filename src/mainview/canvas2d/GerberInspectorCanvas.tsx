@@ -172,6 +172,10 @@ function arrow(ctx: Context, x: number, y: number, angle: number) {
   segment(ctx, { x: 1.55, y: -0.31 }, { x: 2, y: 0 }, 0.12);
   ctx.restore();
 }
+/** JLCPCB files measure bottom angles from the bottom; the board is drawn from the top. */
+function bottomTurn(side: BoardSide, vendor: string) {
+  return side === "bottom" && vendor === "JLCPCB" ? -1 : 1;
+}
 function centroids(
   ctx: Context,
   doc: BoardDocument,
@@ -179,12 +183,13 @@ function centroids(
   assembly: NonNullable<FabInspection["assembly"]>,
 ) {
   const parts = new Map(doc.components.map((part) => [part.ref, part]));
+  const turn = bottomTurn(side, assembly.vendor);
   for (const row of assembly.placements) {
     const part = parts.get(row.ref);
     if (part && row.side === side) {
       const pin = doc.footprints[part.footprintId]?.pin1Pos ?? { x: 1, y: 0 };
       const base = Math.atan2(pin.y, side === "bottom" ? -pin.x : pin.x);
-      arrow(ctx, row.x, row.y, base + (row.angle * Math.PI) / 180);
+      arrow(ctx, row.x, row.y, base + (turn * row.angle * Math.PI) / 180);
     }
   }
 }

@@ -477,6 +477,10 @@ export function moveOps(doc: BoardDocument, m: Manipulator, to: Point2D): BoardO
   }
   return moveArt(doc, id, delta);
 }
+function toLocal(part: ComponentInstance, delta: Point2D): Point2D {
+  const { x, y } = rotatePoint(delta, -part.rotDeg);
+  return { x: part.side === "bottom" ? -x : x, y };
+}
 function moveArt(doc: BoardDocument, id: string, delta: Point2D): BoardOp[] {
   const art = doc.art.find((a) => a.id === id);
   if (!art) {
@@ -484,10 +488,7 @@ function moveArt(doc: BoardDocument, id: string, delta: Point2D): BoardOp[] {
   }
   const anchor = doc.components.find((c) => c.id === art.anchorComponentId);
   if (anchor) {
-    const anchorOffset = offset(
-      art.anchorOffset ?? { x: 0, y: 0 },
-      rotatePoint(delta, -anchor.rotDeg),
-    );
+    const anchorOffset = offset(art.anchorOffset ?? { x: 0, y: 0 }, toLocal(anchor, delta));
     return [{ op: "update-art", id, patch: { anchorOffset } }];
   }
   return [{ op: "update-art", id, patch: { geometry: transformArt(art.geometry, delta) } }];
@@ -525,7 +526,7 @@ function scaleArt(doc: BoardDocument, m: Manipulator, value: number): BoardOp[] 
 }
 function scaleAnchored(art: ArtItem, anchor: ComponentInstance, center: Point2D, k: number) {
   const g = art.geometry;
-  const local = rotatePoint(offset(center, anchor, -1), -anchor.rotDeg);
+  const local = toLocal(anchor, offset(center, anchor, -1));
   const anchorOffset = offset(offset(local, local, -k), art.anchorOffset ?? { x: 0, y: 0 }, k);
   const origin = motifOrigin(g);
   return { anchorOffset, geometry: transformArt(g, offset(origin, origin, -k), k) };

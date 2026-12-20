@@ -25,6 +25,7 @@ import {
   enumNumber,
   flag,
   fmt,
+  mm,
   npthPad,
   num,
   pick,
@@ -82,17 +83,20 @@ const sideStem = (front: number, size: Size, z: number): BodyPrimitive3D =>
     name: "tact-stem",
   });
 
+// The switch joins the two legs across its long axis, so each row is one contact.
+const TACT_LEGS = ["1", "1", "2", "2"];
+
 const TACT_VARIANTS: Record<string, TactVariant> = {
   "6x6": {
     mount: "tht",
-    pads: (density) => thtSites(sites(["1", "2", "1", "2"], quad(3.25, 2.25)), 0.8, density),
+    pads: (density) => thtSites(sites(TACT_LEGS, quad(3.25, 2.25)), 0.8, density),
     body: { w: 6, h: 6 },
     height: 3.5,
     stem: topStem(1.75, 3.5),
   },
   "4.5x4.5": {
     mount: "smd",
-    pads: () => smdSites(sites(["1", "2", "1", "2"], quad(3, 1.25)), { w: 1.2, h: 0.8 }),
+    pads: () => smdSites(sites(TACT_LEGS, quad(3, 1.25)), { w: 1.2, h: 0.8 }),
     body: { w: 4.5, h: 4.5 },
     height: 3.5,
     stem: topStem(1.3, 2.5),
@@ -236,6 +240,8 @@ const KEY_SWITCHES: Record<string, KeySwitch> = {
   },
 };
 
+const onBottom = (pad: Pad): Pad => ({ ...pad, layers: ["B.Cu", "B.Paste", "B.Mask"] });
+
 function keyPads(key: KeySwitch, hotswap: boolean, density: IpcDensity): Pad[] {
   const holes = [
     npthPad({ at: { x: 0, y: 0 }, drill: key.center }),
@@ -245,7 +251,8 @@ function keyPads(key: KeySwitch, hotswap: boolean, density: IpcDensity): Pad[] {
     return [...holes, ...thtSites(sites(["1", "2"], key.pins), key.lead, density)];
   }
   const sockets = key.pins.map((at) => npthPad({ at, drill: key.socketHole }));
-  return [...holes, ...sockets, ...smdSites(sites(["1", "2"], key.socketPads), key.socketPad)];
+  const lands = smdSites(sites(["1", "2"], key.socketPads), key.socketPad);
+  return [...holes, ...sockets, ...lands.map(onBottom)];
 }
 
 function keyCutouts(key: KeySwitch): BodyPrimitive3D[] {
@@ -478,7 +485,7 @@ function generateEc11(params: FootprintParams): EmbeddedFootprint {
 function potPads(density: IpcDensity): Pad[] {
   const tab = { size: { w: 2, h: 3 }, drill: 1.2, slot: 2.2, shape: "oval" as const };
   return [
-    ...thtSites(sites(["1", "2", "3"], rowPoints("bottom", 3, 2.5, 6)), 0.8, density),
+    ...thtSites(sites(["1", "2", "3"], rowPoints("bottom", 3, 2.5, 6.5)), 0.8, density),
     ...[-4.4, 4.4].map((x) => thtPad({ ...tab, number: "MP", at: { x, y: 0.5 } })),
   ];
 }
@@ -883,6 +890,23 @@ function generateCylindricalCell(params: FootprintParams): EmbeddedFootprint {
   });
 }
 
+function openRing(radius: number): Point2D[] {
+  return Array.from({ length: 33 }, (_, i) => {
+    const angle = (10 + i * 10.625) * (Math.PI / 180);
+    return { x: mm(radius * Math.cos(angle)), y: mm(radius * Math.sin(angle)) };
+  });
+}
+
+/** Open ground ring: solid copper under the port would cover the sound hole. */
+function portRing(): Pad {
+  const [inner, outer] = [0.48, 0.75];
+  return {
+    ...smdPad({ number: "G", at: { x: 0, y: 0 }, size: { w: 2 * outer, h: 2 * outer } }),
+    shape: "polygon",
+    polygon: [...openRing(outer), ...openRing(inner).toReversed()],
+  };
+}
+
 function micPort(bottom: boolean): Pick<FootprintDraft, "pads" | "cutoutTools"> {
   const at = { x: 0, y: 0 };
   const port = { at, radius: 0.5, axis: "z" as const, name: "mic-port" };
@@ -890,10 +914,7 @@ function micPort(bottom: boolean): Pick<FootprintDraft, "pads" | "cutoutTools"> 
     return { pads: [], cutoutTools: [cutoutCylinder({ ...port, z: 0.98, height: 20 })] };
   }
   return {
-    pads: [
-      smdPad({ number: "G", at, size: { w: 1.4, h: 1.4 }, shape: "circle" }),
-      npthPad({ at, drill: 0.7 }),
-    ],
+    pads: [portRing(), npthPad({ at, drill: 0.5 })],
     cutoutTools: [cutoutCylinder({ ...port, z: -20, height: 18 })],
   };
 }
@@ -972,7 +993,7 @@ export const HMI_FAMILIES: FootprintFamily[] = [
     label: "9 mm potentiometer",
     group: "hmi",
     mount: "tht",
-    keywords: ["potentiometer", "pot", "knob", "rv09", "alpha", "9mm"],
+    keywords: ["potentiometer", "pot", "knob", "rk09k", "ptv09a", "9mm"],
     params: [{ key: "shaftHeight", kind: "number", default: 15, min: 10, max: 30 }, DENSITY_PARAM],
     generate: generatePot,
   },

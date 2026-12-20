@@ -1,6 +1,8 @@
 import { crc32, deflateSync } from "node:zlib";
 
+import { fromPaths64, polygonsWithHoles } from "../shared/art/geometry.ts";
 import { resolveAnchoredArt } from "../shared/art/motifs.ts";
+import { artShapePaths } from "../shared/art/recipes.ts";
 import type {
   FootprintGraphic,
   BoardDocument,
@@ -9,6 +11,7 @@ import type {
   Point2D,
   ContourEdge,
   ArtGeometry,
+  ArtItem,
   ComponentInstance,
   Pad,
   TrackSegment,
@@ -26,24 +29,6 @@ export const maskColors: Record<MaskColor, string> = {
   yellow: "#e4bf33",
   purple: "#5b387e",
 };
-
-export function artCutouts(doc: BoardDocument): ClosedContour[] {
-  const loops: ClosedContour[] = [];
-  for (const item of doc.art) {
-    if (item.finishRecipe === "cutout" && item.geometry.kind === "polygon") {
-      const [start, ...rest] = item.geometry.points;
-      loops.push(polygonLoop(start, rest));
-    }
-  }
-  return loops;
-}
-
-function polygonLoop(start: Point2D | undefined, rest: Point2D[]): ClosedContour {
-  if (!start) {
-    throw new Error("Missing cutout vertices");
-  }
-  return { start, edges: rest.map((to) => ({ kind: "line", to })) };
-}
 
 export interface RenderOptions {
   view: "top" | "bottom" | "3d";
@@ -452,49 +437,9 @@ function drill(r: Raster, doc: BoardDocument, metal: string) {
   }
 }
 
-function ticks(
-  r: Raster,
-  g: Extract<ArtGeometry, { kind: "linear-ruler" | "radial-ticks" }>,
-  hex: string,
-) {
-  const full = g.kind === "radial-ticks" && Math.abs(g.endAngleDeg - g.startAngleDeg) === 360;
-  const count = Math.max(1, full ? g.count : g.count - 1);
-  for (let i = 0; i < g.count; i += 1) {
-    const major = i % g.majorEvery === 0;
-    if (g.kind === "linear-ruler") {
-      const x = (g.lengthMm * i) / count;
-      r.stroke(
-        [0, g.tickHeightMm * (major ? 1 : 0.6)].map((y) => mapLocal({ x, y }, g, g.rotDeg)),
-        g.strokeWidthMm,
-        hex,
-      );
-    } else {
-      const angle =
-        ((g.startAngleDeg + ((g.endAngleDeg - g.startAngleDeg) * i) / count) * tau) / 360;
-      const inner = major ? g.outerRadiusMm - g.majorLengthMm : g.innerRadiusMm;
-      r.stroke(
-        [inner, g.outerRadiusMm].map((rad) => polar({ x: g.cx, y: g.cy }, rad, angle)),
-        g.strokeWidthMm,
-        hex,
-      );
-    }
-  }
-}
-
-function paint(r: Raster, g: ArtGeometry, hex: string) {
-  if (g.kind === "polygon") {
-    r.fill(g.points, hex, 0, g.holes);
-  } else if (g.kind === "polyline") {
-    const [first] = g.points;
-    r.stroke(g.closed && first ? [...g.points, first] : g.points, g.widthMm, hex);
-  } else if (g.kind === "halftone") {
-    for (const d of g.dots) {
-      r.fill(disk({ x: g.x + d.x, y: g.y + d.y }, d.r), hex);
-    }
-  } else if (g.kind === "text") {
-    lettering(r, g, hex);
-  } else {
-    ticks(r, g, hex);
+function paint(r: Raster, art: ArtItem, hex: string) {
+  for (const { outer, holes } of polygonsWithHoles(fromPaths64(artShapePaths(art)), false)) {
+    r.fill(outer, hex, 0, holes);
   }
 }
 
@@ -565,7 +510,7 @@ function finishes(r: Raster, doc: BoardDocument, silk: string) {
       item.finishRecipe === "light-window" ||
       item.finishRecipe === "cutout"
     ) {
-      paint(r, resolveAnchoredArt(doc, item).geometry, colors[item.finishRecipe]);
+      paint(r, resolveAnchoredArt(doc, item), colors[item.finishRecipe]);
     }
   }
 }

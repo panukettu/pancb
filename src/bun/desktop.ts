@@ -195,6 +195,9 @@ function wireClose(framePath: string, guard: ReturnType<typeof createCloseGuard>
     event.response = { allow };
     if (allow) {
       saveWindowFrame(framePath, win.getFrame());
+    }
+    // An update can still fail after this point and leave the app running.
+    if (allow && updater.state().phase !== "applying") {
       updater.stop();
       app.close();
       void server?.close();
@@ -269,6 +272,16 @@ function createWindowRuntime(rpc: ReturnType<typeof createRpc>, framePath: strin
   return guard;
 }
 
+async function serveCli() {
+  const socket = process.env["PANCB_SOCKET"] ?? path.join(Utils.paths.home, ".pancb", "app.sock");
+  try {
+    mkdirSync(path.dirname(socket), { recursive: true });
+    server = await startCliServer(socket, app.handleCli);
+  } catch (error) {
+    logError(error);
+  }
+}
+
 export async function startDesktop(stepEntry: string) {
   const framePath = path.join(Utils.paths.userData, "window-state.json");
   const rpc = createRpc();
@@ -292,8 +305,6 @@ export async function startDesktop(stepEntry: string) {
   });
   if (!check) {
     wireClose(framePath, guard);
-    const socket = process.env["PANCB_SOCKET"] ?? path.join(Utils.paths.home, ".pancb", "app.sock");
-    mkdirSync(path.dirname(socket), { recursive: true });
-    server = await startCliServer(socket, app.handleCli);
+    await serveCli();
   }
 }

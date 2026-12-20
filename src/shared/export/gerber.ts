@@ -9,7 +9,7 @@ import type {
   Point2D,
   TrackSegment,
 } from "../../types.ts";
-import { fromPaths64, offsetPaths, polygonsWithHoles } from "../art/geometry.ts";
+import { fromPaths64, offsetPaths, polygonsWithHoles, toPaths64 } from "../art/geometry.ts";
 import { compileAllArt } from "../art/recipes.ts";
 import { textGeometryPolygons } from "../art/typography.ts";
 import { getBoardCopper } from "../routing/connectivity.ts";
@@ -432,21 +432,24 @@ function drawPad(plot: Plot, p: Pad, layer: BoardLayer) {
   const extra = expansion(p, layer, paste);
   const w = p.widthMm + extra;
   const h = p.heightMm + extra;
-  if (w > 0 && h > 0) {
+  if (p.shape === "polygon") {
+    polygonPad(plot, p, extra / 2);
+  } else if (w > 0 && h > 0) {
     padImage(plot, p, paste, w, h);
+  }
+}
+
+function polygonPad(plot: Plot, p: Pad, margin: number) {
+  const outline = toPaths64([p.polygon ?? []]);
+  const paths = margin === 0 ? outline : offsetPaths(outline, margin);
+  for (const points of fromPaths64(paths)) {
+    plot.region(points.map((pt) => transform(pt, p, p.rotDeg)));
   }
 }
 
 function padImage(plot: Plot, p: Pad, paste: boolean, w: number, h: number) {
   if (paste && p.pasteSegmented) {
     segmentPaste(plot, p, w, h);
-  } else if (p.shape === "polygon") {
-    const points = p.polygon ?? [];
-    plot.region(
-      points.map((pt) =>
-        transform({ x: (pt.x * w) / p.widthMm, y: (pt.y * h) / p.heightMm }, p, p.rotDeg),
-      ),
-    );
   } else {
     plot.flash(p, aperture(p, w, h));
   }

@@ -41,6 +41,7 @@ interface SmdLands {
   tab: Size;
   tabGap: number;
   tabY: number;
+  bodyY: [number, number];
 }
 
 interface ThtLands {
@@ -67,7 +68,7 @@ interface WireSeries {
   pitches: NonEmpty<string>;
   pins: NonEmpty<string>;
   styles: NonEmpty<WireStyle>;
-  smd?: SmdLands;
+  smd?: Partial<Record<WireStyle, SmdLands>>;
   tht?: ThtLands;
   housing: Housing;
 }
@@ -99,7 +100,24 @@ const JST_SH: WireSeries = {
   pitches: ["1.00"],
   pins: ["2", "3", "4", "5", "6", "8", "10"],
   styles: ["right-angle", "vertical"],
-  smd: { pad: { w: 0.6, h: 1.55 }, padY: 2, tab: { w: 1.2, h: 1.8 }, tabGap: 1.3, tabY: -1.875 },
+  smd: {
+    "right-angle": {
+      pad: { w: 0.6, h: 1.55 },
+      padY: 2,
+      tab: { w: 1.2, h: 1.8 },
+      tabGap: 1.3,
+      tabY: -1.875,
+      bodyY: [-2.575, 1.675],
+    },
+    vertical: {
+      pad: { w: 0.6, h: 1.55 },
+      padY: -1.325,
+      tab: { w: 1.2, h: 1.8 },
+      tabGap: 1.3,
+      tabY: 1.2,
+      bodyY: [-1.05, 1.9],
+    },
+  },
   housing: { color: IVORY, plating: TIN, extra: 3, mate: 4.25, thick: 2.95, latch: false },
 };
 
@@ -111,7 +129,16 @@ const JST_ACHL: WireSeries = {
   pitches: ["1.20"],
   pins: ["2"],
   styles: ["right-angle"],
-  smd: { pad: { w: 0.6, h: 1 }, padY: 1.6, tab: { w: 0.7, h: 1.4 }, tabGap: 1.2, tabY: -1.3 },
+  smd: {
+    "right-angle": {
+      pad: { w: 0.6, h: 1 },
+      padY: 1.6,
+      tab: { w: 0.7, h: 1.4 },
+      tabGap: 1.2,
+      tabY: -1.3,
+      bodyY: [-2, 1.4],
+    },
+  },
   housing: { color: IVORY, plating: TIN, extra: 2.6, mate: 3.4, thick: 1.45, latch: false },
 };
 
@@ -123,19 +150,45 @@ const JST_ACHF: WireSeries = {
   pitches: ["1.20"],
   pins: ["3", "4", "6"],
   styles: ["vertical", "right-angle"],
-  smd: { pad: { w: 0.6, h: 1.2 }, padY: 1.75, tab: { w: 0.9, h: 1.6 }, tabGap: 1.35, tabY: -1.4 },
+  smd: {
+    vertical: {
+      pad: { w: 0.6, h: 1.2 },
+      padY: 1.75,
+      tab: { w: 0.9, h: 1.6 },
+      tabGap: 1.35,
+      tabY: -1.4,
+      bodyY: [-2.2, 0],
+    },
+    "right-angle": {
+      pad: { w: 0.6, h: 1.2 },
+      padY: 1.75,
+      tab: { w: 0.9, h: 1.6 },
+      tabGap: 1.35,
+      tabY: -1.4,
+      bodyY: [-2.2, 1.3],
+    },
+  },
   housing: { color: IVORY, plating: TIN, extra: 2.8, mate: 3.5, thick: 2.2, latch: false },
 };
 
 const PICO_EZMATE: WireSeries = {
   id: "molex-pico-ezmate",
   name: "Molex_Pico-EZmate",
-  label: "Molex Pico-EZmate 1.2 mm (78171/78172)",
-  keywords: ["molex", "pico-ezmate", "ezmate", "78171", "78172", "1.2mm", "1.20", "ultra-low"],
+  label: "Molex Pico-EZmate 1.2 mm (78171)",
+  keywords: ["molex", "pico-ezmate", "ezmate", "78171", "1.2mm", "1.20", "ultra-low"],
   pitches: ["1.20"],
   pins: ["2", "3", "4"],
-  styles: ["vertical", "right-angle"],
-  smd: { pad: { w: 0.6, h: 0.85 }, padY: 1.6, tab: { w: 0.7, h: 1.1 }, tabGap: 1.15, tabY: -1.2 },
+  styles: ["vertical"],
+  smd: {
+    vertical: {
+      pad: { w: 0.6, h: 0.85 },
+      padY: 1.875,
+      tab: { w: 0.7, h: 0.8 },
+      tabGap: 1.15,
+      tabY: -1.9,
+      bodyY: [-2.5, 2.1],
+    },
+  },
   housing: { color: BEIGE, plating: GOLD, extra: 2.5, mate: 3.2, thick: 1.45, latch: false },
 };
 
@@ -147,7 +200,24 @@ const JST_GH: WireSeries = {
   pitches: ["1.25"],
   pins: ["2", "3", "4", "5", "6"],
   styles: ["right-angle", "vertical"],
-  smd: { pad: { w: 0.6, h: 1.7 }, padY: 2.2, tab: { w: 1, h: 2.8 }, tabGap: 2.15, tabY: -1.85 },
+  smd: {
+    "right-angle": {
+      pad: { w: 0.6, h: 1.7 },
+      padY: 1.85,
+      tab: { w: 1, h: 2.7 },
+      tabGap: 1.85,
+      tabY: -1.35,
+      bodyY: [-2.45, 1.6],
+    },
+    vertical: {
+      pad: { w: 0.6, h: 1.7 },
+      padY: -1.95,
+      tab: { w: 1, h: 2.8 },
+      tabGap: 1.85,
+      tabY: 1.4,
+      bodyY: [-1.75, 2.5],
+    },
+  },
   housing: { color: IVORY, plating: TIN, extra: 4, mate: 5.1, thick: 4.25, latch: true },
 };
 
@@ -160,7 +230,24 @@ const PICOBLADE: WireSeries = {
   pins: ["2", "3", "4", "6", "8"],
   styles: ["vertical", "right-angle"],
   tht: { lead: 0.45, pad: { w: 0.85, h: 1.3 } },
-  smd: { pad: { w: 0.8, h: 1.6 }, padY: 2.2, tab: { w: 1.6, h: 2.6 }, tabGap: 2.4, tabY: -1.2 },
+  smd: {
+    vertical: {
+      pad: { w: 0.8, h: 1.3 },
+      padY: 1.25,
+      tab: { w: 2.1, h: 3 },
+      tabGap: 2.55,
+      tabY: -1.5,
+      bodyY: [-2.6, 1.2],
+    },
+    "right-angle": {
+      pad: { w: 0.8, h: 1.6 },
+      padY: 2.4,
+      tab: { w: 2.1, h: 3 },
+      tabGap: 2.55,
+      tabY: -0.5,
+      bodyY: [-2.6, 1.6],
+    },
+  },
   housing: { color: NATURAL, plating: TIN, extra: 3.2, mate: 4.6, thick: 3.2, latch: false },
 };
 
@@ -173,7 +260,24 @@ const JST_ZH: WireSeries = {
   pins: ["2", "3", "4", "5", "6"],
   styles: ["vertical", "right-angle"],
   tht: { lead: 0.5, pad: { w: 1, h: 1.35 } },
-  smd: { pad: { w: 0.85, h: 2.6 }, padY: 2.5, tab: { w: 1.6, h: 3 }, tabGap: 2.5, tabY: -1.6 },
+  smd: {
+    vertical: {
+      pad: { w: 0.7, h: 3.7 },
+      padY: -0.7,
+      tab: { w: 1.5, h: 2.3 },
+      tabGap: 2.05,
+      tabY: 1.4,
+      bodyY: [-0.55, 3.15],
+    },
+    "right-angle": {
+      pad: { w: 0.7, h: 2.7 },
+      padY: 1.65,
+      tab: { w: 1.1, h: 1.9 },
+      tabGap: 1.95,
+      tabY: -2.05,
+      bodyY: [-4, 2],
+    },
+  },
   housing: { color: IVORY, plating: TIN, extra: 3, mate: 6.5, thick: 3.5, latch: false },
 };
 
@@ -186,7 +290,24 @@ const JST_PH: WireSeries = {
   pins: ["2", "3", "4", "6"],
   styles: ["vertical", "right-angle"],
   tht: { lead: 0.6, pad: { w: 1.2, h: 1.75 } },
-  smd: { pad: { w: 1, h: 3.5 }, padY: 3, tab: { w: 1.6, h: 3.4 }, tabGap: 2.95, tabY: -2 },
+  smd: {
+    vertical: {
+      pad: { w: 1, h: 5.5 },
+      padY: -0.5,
+      tab: { w: 1.6, h: 3 },
+      tabGap: 2.4,
+      tabY: 1.75,
+      bodyY: [-0.75, 4.25],
+    },
+    "right-angle": {
+      pad: { w: 1, h: 3.5 },
+      padY: 2.85,
+      tab: { w: 1.5, h: 3.4 },
+      tabGap: 2.35,
+      tabY: -2.9,
+      bodyY: [-4.4, 3.2],
+    },
+  },
   housing: { color: IVORY, plating: TIN, extra: 3.9, mate: 6, thick: 4.5, latch: false },
 };
 
@@ -223,7 +344,24 @@ const GROVE: WireSeries = {
   pins: ["4"],
   styles: ["vertical", "right-angle"],
   tht: { lead: 0.64, pad: { w: 1.35, h: 1.9 } },
-  smd: { pad: { w: 1, h: 2.8 }, padY: 3, tab: { w: 1.8, h: 3.2 }, tabGap: 3, tabY: -1.8 },
+  smd: {
+    vertical: {
+      pad: { w: 1, h: 2.8 },
+      padY: 3,
+      tab: { w: 1.8, h: 3.2 },
+      tabGap: 3,
+      tabY: -1.8,
+      bodyY: [-3.4, 1.4],
+    },
+    "right-angle": {
+      pad: { w: 1, h: 2.8 },
+      padY: 3,
+      tab: { w: 1.8, h: 3.2 },
+      tabGap: 3,
+      tabY: -1.8,
+      bodyY: [-3.4, 2.9],
+    },
+  },
   housing: { color: GROVE_WHITE, plating: TIN, extra: 4, mate: 6.3, thick: 4.8, latch: true },
 };
 
@@ -236,7 +374,6 @@ const JST_XH: WireSeries = {
   pins: ["2", "3", "4", "5", "6", "8"],
   styles: ["vertical", "right-angle"],
   tht: { lead: 0.8, pad: { w: 1.7, h: 2 } },
-  smd: { pad: { w: 1.3, h: 3.5 }, padY: 3.2, tab: { w: 2.4, h: 3.4 }, tabGap: 3.6, tabY: -2.2 },
   housing: { color: IVORY, plating: TIN, extra: 4.9, mate: 7, thick: 5.75, latch: false },
 };
 
@@ -292,20 +429,21 @@ const JST_UMBRELLA: Record<string, WireSeries> = {
 const mountsOf = (series: WireSeries): NonEmpty<string> =>
   series.tht ? ["tht", ...(series.smd ? ["smd"] : [])] : ["smd"];
 
-function landsOf(series: WireSeries, mount: string): Lands {
-  if (mount === "smd" && series.smd) {
-    return { mount: "smd", spec: series.smd };
+function landsOf(series: WireSeries, mount: string, style: string): Lands {
+  const smd = series.smd?.[style === "vertical" ? "vertical" : "right-angle"];
+  if (mount === "smd" && smd) {
+    return { mount: "smd", spec: smd };
   }
   if (mount === "tht" && series.tht) {
     return { mount: "tht", spec: series.tht };
   }
-  throw new Error(`${series.id} has no ${mount} variant`);
+  throw new Error(`${series.id} has no ${style} ${mount} variant`);
 }
 
 function wirePlan(series: WireSeries, params: FootprintParams): WirePlan {
   return {
     series,
-    lands: landsOf(series, text(params, "mount")),
+    lands: landsOf(series, text(params, "mount"), text(params, "style")),
     pins: Number.parseInt(text(params, "pins"), 10),
     pitch: enumNumber(params, "pitch"),
     vertical: text(params, "style") === "vertical",
@@ -317,7 +455,7 @@ function jstPlan(params: FootprintParams): WirePlan {
   const series = pick(JST_UMBRELLA, text(params, "series"));
   return {
     series,
-    lands: landsOf(series, mountsOf(series)[0]),
+    lands: landsOf(series, mountsOf(series)[0], series.styles[0]),
     pins: num(params, "pins"),
     pitch: Number.parseFloat(series.pitches[0]),
     vertical: series.styles[0] === "vertical",
@@ -325,20 +463,21 @@ function jstPlan(params: FootprintParams): WirePlan {
   };
 }
 
-function housingY(plan: WirePlan, depth: number): number {
-  if (plan.lands.mount === "smd") {
-    const { tab, tabY } = plan.lands.spec;
-    return mm(tabY - tab.h / 2 + depth / 2);
+function housingSpan({ series, lands, vertical }: WirePlan): [number, number] {
+  if (lands.mount === "smd") {
+    return lands.spec.bodyY;
   }
-  return plan.vertical ? 0 : mm(plan.lands.spec.pad.h / 2 - depth / 2);
+  const { thick, mate } = series.housing;
+  const back = lands.spec.pad.h / 2;
+  return vertical ? [-thick / 2, thick / 2] : [back - mate, back];
 }
 
 function housingOf(plan: WirePlan): Shroud {
   const { housing } = plan.series;
-  const depth = plan.vertical ? housing.thick : housing.mate;
+  const [front, back] = housingSpan(plan);
   return {
-    at: { x: 0, y: housingY(plan, depth) },
-    size: { w: mm((plan.pins - 1) * plan.pitch + housing.extra), h: depth },
+    at: { x: 0, y: mm((front + back) / 2) },
+    size: { w: mm((plan.pins - 1) * plan.pitch + housing.extra), h: mm(back - front) },
     height: plan.vertical ? housing.mate : housing.thick,
     wall: mm(Math.max(0.3, plan.pitch * 0.3)),
     color: housing.color,

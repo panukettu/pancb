@@ -421,14 +421,35 @@ function generateMoldedInductor(params: FootprintParams): EmbeddedFootprint {
 
 const LED_SIZES = ["0402", "0603", "0805", "1206"];
 
+interface ReverseLed {
+  size: string;
+  aperture: Size;
+  pad: Size;
+  padX: number;
+}
+
+/** Wide enough to rout and light, with the pads clear of the cut on every fab profile. */
+const REVERSE_LEDS: Record<string, ReverseLed> = {
+  "0805-reverse": {
+    size: "0805",
+    aperture: { w: 0.8, h: 1.6 },
+    pad: { w: 0.8, h: 1.3 },
+    padX: 1.2,
+  },
+  "1206-reverse": {
+    size: "1206",
+    aperture: { w: 1.5, h: 2.2 },
+    pad: { w: 1, h: 1.75 },
+    padX: 1.65,
+  },
+};
+
 function lightWindow(z: number, dz: number, size: Size): BodyPrimitive3D {
   return cutoutBox({ at: { x: 0, y: 0 }, z, size, dz, name: "led-light-window" });
 }
 
-function reverseMountExtras(pads: Pad[], chip: ChipSize): FootprintGraphic[] {
-  const [first] = pads;
-  const gap = first ? 2 * Math.abs(first.x) - first.widthMm : 0;
-  const aperture = boxAround({ x: 0, y: 0 }, { w: mm(gap - 0.4), h: mm(chip.body.h + 0.2) });
+function reverseMountExtras({ aperture: size }: ReverseLed): FootprintGraphic[] {
+  const aperture = boxAround({ x: 0, y: 0 }, size);
   return [
     rectGraphic("Edge.Cuts", aperture, 0.1),
     {
@@ -443,12 +464,16 @@ function reverseMountExtras(pads: Pad[], chip: ChipSize): FootprintGraphic[] {
 }
 
 function generateSmdLed(params: FootprintParams): EmbeddedFootprint {
-  const size = text(params, "size");
-  const reverse = text(params, "style") === "reverse";
+  const option = text(params, "size");
+  const reverse = REVERSE_LEDS[option];
+  const size = reverse?.size ?? option;
   const chip = pick(CHIP_SIZES, size);
   const density = densityOf(params);
   const goals = IPC_FILLETS[chip.lands][density];
-  const pads = twoTerminalPads(solveLand(chip, goals));
+  const land = reverse
+    ? { rowSpan: 2 * reverse.padX, length: reverse.pad.w, width: reverse.pad.h }
+    : solveLand(chip, goals);
+  const pads = twoTerminalPads(land);
   const window = { w: chip.body.w, h: chip.body.h };
   return assembleFootprint({
     name: `LED_${size}${reverse ? "_Reverse" : ""}_${density}`,
@@ -460,7 +485,7 @@ function generateSmdLed(params: FootprintParams): EmbeddedFootprint {
     body: { size: chip.body, height: chip.height, standoff: reverse ? -0.6 : 0, color: COLORS.led },
     courtyardExcess: goals.courtyard,
     pin1Mark: true,
-    graphics: reverse ? reverseMountExtras(pads, chip) : [],
+    graphics: reverse ? reverseMountExtras(reverse) : [],
     cutoutTools: [reverse ? lightWindow(-12, 10, window) : lightWindow(chip.height, 10, window)],
   });
 }
@@ -796,8 +821,12 @@ export const PASSIVE_FAMILIES: FootprintFamily[] = [
     mount: "smd",
     keywords: ["led", "diode", "reverse", "light", "indicator"],
     params: [
-      { key: "size", kind: "enum", default: "0603", options: LED_SIZES },
-      { key: "style", kind: "enum", default: "top", options: ["top", "reverse"] },
+      {
+        key: "size",
+        kind: "enum",
+        default: "0603",
+        options: [...LED_SIZES, ...keysOf(REVERSE_LEDS)],
+      },
       DENSITY_PARAM,
     ],
     generate: generateSmdLed,

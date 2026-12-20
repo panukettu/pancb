@@ -404,17 +404,18 @@ function routeSynthGround(doc: BoardDocument) {
   trace(doc, "GND", "B.Cu", 0.5, [p2g[0], 24], [ec[0], 24], ec);
   trace(doc, "GND", "B.Cu", 0.5, [ec[0], 24], [70, 24], [70, es[1]], es);
   trace(doc, "GND", "B.Cu", 0.5, [p1g[0], 24], [16.75, 24], pinXY(doc, "SW1", "1", 0));
+  trace(doc, "GND", "B.Cu", 0.5, pinXY(doc, "SW1", "1", 1), pinXY(doc, "SW2", "1", 0));
   trace(
     doc,
     "GND",
     "B.Cu",
     0.5,
-    pinXY(doc, "SW1", "1", 1),
-    [16.75, 8],
-    [30.75, 8],
     pinXY(doc, "SW2", "1", 1),
+    [39.5, 16.25],
+    [39.5, 8],
+    [62.35, 8],
+    pinXY(doc, "J2", "6"),
   );
-  trace(doc, "GND", "B.Cu", 0.5, [30.75, 8], [62.35, 8], pinXY(doc, "J2", "6"));
 }
 
 function routeSynthPower(doc: BoardDocument) {
@@ -481,36 +482,9 @@ function routeHandheldDpadGround(doc: BoardDocument) {
   for (const [ref] of HANDHELD_BUTTONS) {
     tieTactPin1(doc, ref);
   }
-  trace(
-    doc,
-    "GND",
-    "B.Cu",
-    0.5,
-    pinXY(doc, "SW_LT", "1", 0),
-    [4.25, 34.25],
-    pinXY(doc, "SW_UP", "1", 0),
-  );
-  trace(
-    doc,
-    "GND",
-    "B.Cu",
-    0.5,
-    pinXY(doc, "SW_LT", "1", 1),
-    [4.25, 11.75],
-    pinXY(doc, "SW_DN", "1", 1),
-  );
-  trace(
-    doc,
-    "GND",
-    "B.Cu",
-    0.5,
-    pinXY(doc, "SW_DN", "1", 1),
-    [10.75, 9.5],
-    [22, 9.5],
-    [22, 17.5],
-    [17.25, 17.5],
-    pinXY(doc, "SW_RT", "1", 1),
-  );
+  trace(doc, "GND", "B.Cu", 0.5, pinXY(doc, "SW_LT", "1", 1), pinXY(doc, "SW_RT", "1", 0));
+  trace(doc, "GND", "B.Cu", 0.5, [14, 34.25], [14, 16.25]);
+  trace(doc, "GND", "B.Cu", 0.5, pinXY(doc, "SW_DN", "1", 1), [22, 16.25], [22, 9.5]);
 }
 
 function routeHandheldRightGround(doc: BoardDocument) {

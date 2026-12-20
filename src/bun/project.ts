@@ -34,6 +34,8 @@ import type { AppSettings, BoardDocument } from "../types.ts";
 
 const BOARD = "board.pancb.json";
 const JOURNAL = ".pancb-journal.json";
+const LOCK = ".pancb.lock";
+const LOCK_TIMEOUT_MS = 3000;
 const FOLDERS = ["footprints", "assets", "models", "scripts", "exports"];
 
 export function safeProjectPath(projectDir: string, relativePath: string): string {
@@ -78,6 +80,12 @@ export function readAssetSafe(projectDir: string, relativePath: string, maxBytes
   } finally {
     closeSync(fd);
   }
+}
+
+const MAX_MODEL_BYTES = 200_000_000;
+
+export function modelReader(projectDir: string) {
+  return (file: string) => readAssetSafe(projectDir, file, MAX_MODEL_BYTES);
 }
 
 function readBytes(fd: number, size: number) {
@@ -159,6 +167,56 @@ function replaceFile(path: string, data: string) {
   }
 }
 
+export class BoardConflictError extends Error {
+  override name = "BoardConflictError";
+}
+
+function lockHolderAlive(path: string) {
+  try {
+    const stat = statSync(path, { throwIfNoEntry: false });
+    const pid = Number(readFileSync(path, "utf8"));
+    if (!pid) {
+      return stat !== undefined && Date.now() - stat.mtimeMs < LOCK_TIMEOUT_MS;
+    }
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error instanceof Error && "code" in error && error.code === "EPERM";
+  }
+}
+
+function tryLock(path: string) {
+  try {
+    writeFileSync(path, String(process.pid), { flag: "wx" });
+    return true;
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "EEXIST") {
+      return false;
+    }
+    throw error;
+  }
+}
+
+/** The app and the CLI write the same project from separate processes. */
+function withBoardLock<T>(dir: string, action: () => T): T {
+  const path = projectFile(dir, LOCK);
+  const deadline = Date.now() + LOCK_TIMEOUT_MS;
+  while (!tryLock(path)) {
+    if (!lockHolderAlive(path)) {
+      rmSync(path, { force: true });
+    } else if (Date.now() > deadline) {
+      throw new Error("Another process is saving this board. Try again.");
+    } else {
+      Bun.sleepSync(5);
+    }
+  }
+  try {
+    return action();
+  } finally {
+    rmSync(path, { force: true });
+  }
+}
+
 function readBoard(path: string): BoardParseResult | undefined {
   if (!existsSync(path)) {
     return undefined;
@@ -191,15 +249,22 @@ function commitBoard(dir: string, data: string) {
   rmSync(projectFile(dir, JOURNAL));
 }
 
-export function saveBoardAtomic(projectDir: string, doc: BoardDocument) {
+/** `baseRevision` is the revision the edit started from. A newer board on disk wins. */
+export function saveBoardAtomic(projectDir: string, doc: BoardDocument, baseRevision?: number) {
   const dir = realpathSync(projectDir);
-  const journal = projectFile(dir, JOURNAL);
-  assertWritable(readBoard(projectFile(dir, BOARD)));
-  assertWritable(readBoard(journal));
   const data = serializeBoardDocument(boardDocumentSchema.parse(doc));
-  replaceFile(journal, data);
-  syncDirectory(dir);
-  commitBoard(dir, data);
+  withBoardLock(dir, () => {
+    const journal = projectFile(dir, JOURNAL);
+    const current = readBoard(projectFile(dir, BOARD));
+    assertWritable(current);
+    assertWritable(readBoard(journal));
+    if (baseRevision !== undefined && current?.ok && current.document.revision !== baseRevision) {
+      throw new BoardConflictError("Board changed on disk");
+    }
+    replaceFile(journal, data);
+    syncDirectory(dir);
+    commitBoard(dir, data);
+  });
 }
 
 export function saveNewProject(dir: string, doc: BoardDocument) {
@@ -248,6 +313,11 @@ function ignoreExports(file: string) {
 
 export function loadProject(projectDir: string) {
   const dir = realpathSync(projectDir);
+  const interrupted = existsSync(projectFile(dir, JOURNAL));
+  return interrupted ? withBoardLock(dir, () => openBoard(dir)) : openBoard(dir);
+}
+
+function openBoard(dir: string) {
   const journal = projectFile(dir, JOURNAL);
   const pending = readBoard(journal);
   const board = readBoard(projectFile(dir, BOARD));

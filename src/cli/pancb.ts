@@ -4,7 +4,14 @@ import paths from "node:path";
 import { parseArgs } from "node:util";
 
 import { sendCliSocketRequest, type CliRequest } from "../bun/cli-server.ts";
-import { createProject, loadProject, saveBoardAtomic } from "../bun/project.ts";
+import {
+  BoardConflictError,
+  createProject,
+  loadProject,
+  modelReader,
+  safeProjectPath,
+  saveBoardAtomic,
+} from "../bun/project.ts";
 import { exportBoardStep, renderBoardPng } from "../kernel/index.ts";
 import { runDrc } from "../shared/drc/index.ts";
 import { buildFabPackage, emitDxf, emitKicadPcb, emitSvg } from "../shared/export/index.ts";
@@ -278,10 +285,19 @@ export function patchBoard(doc: BoardDocument, input: unknown, options: PatchOpt
 function commitPatch(dir: string, input: unknown) {
   const loaded = openBoard(dir);
   const { report, document } = patchBoard(loaded.document, input, { readOnly: loaded.readOnly });
-  if (report.ok) {
-    saveBoardAtomic(dir, document);
+  if (!report.ok) {
+    return { report, document };
   }
-  return { report, document };
+  try {
+    saveBoardAtomic(dir, document, loaded.document.revision);
+    return { report, document };
+  } catch (error) {
+    if (!(error instanceof BoardConflictError)) {
+      throw error;
+    }
+    const stale: PatchReport = { ok: false, code: "stale-revision", error: error.message };
+    return { report: stale, document: loaded.document };
+  }
 }
 
 function init(ctx: Context): CommandResult {
@@ -392,7 +408,9 @@ function isStepMode(value: string): value is StepExportMode {
 }
 
 function exportPath(ctx: Context, dir: string, filename: string) {
-  return ctx.values.out ? cwdPath(ctx, ctx.values.out) : paths.join(dir, "exports", filename);
+  return ctx.values.out
+    ? cwdPath(ctx, ctx.values.out)
+    : safeProjectPath(dir, paths.join("exports", filename));
 }
 
 async function exportStep(ctx: Context, doc: BoardDocument, dir: string): Promise<CommandResult> {
@@ -400,12 +418,16 @@ async function exportStep(ctx: Context, doc: BoardDocument, dir: string): Promis
   if (!isStepMode(mode)) {
     throw new Error(`Unknown STEP mode ${mode}`);
   }
-  const report = await exportBoardStep(doc, {
-    mode,
-    includeCutoutTools: ctx.values["cutout-tools"] ?? false,
-    outputPath: exportPath(ctx, dir, `${fileStem(doc)}.step`),
-    projectDir: dir,
-  });
+  const report = await exportBoardStep(
+    doc,
+    {
+      mode,
+      includeCutoutTools: ctx.values["cutout-tools"] ?? false,
+      outputPath: exportPath(ctx, dir, `${fileStem(doc)}.step`),
+      projectDir: dir,
+    },
+    modelReader(dir),
+  );
   return { code: report.roundtripOk ? 0 : 1, output: report };
 }
 

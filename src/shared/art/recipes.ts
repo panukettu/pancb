@@ -121,7 +121,7 @@ const PAD_RADIUS: Record<PadShape, (pad: Pad) => number> = {
   roundrect: (pad) => (pad.roundRectRatio ?? 0.25) * Math.min(pad.widthMm, pad.heightMm),
 };
 
-function geometryShape(geom: ArtGeometry): ArtShape {
+function geometryShape(geom: ArtGeometry, mirrored: boolean): ArtShape {
   switch (geom.kind) {
     case "polygon": {
       const outer = unionPaths(toPaths64([geom.points]));
@@ -134,11 +134,14 @@ function geometryShape(geom: ArtGeometry): ArtShape {
       };
     }
     case "text": {
-      const text = textGeometryPolygons(geom);
+      const text = textGeometryPolygons(geom, mirrored);
       return { paths: unionPaths(toPaths64(text.polygons)), polarity: text.polarity };
     }
     case "radial-ticks": {
-      return { paths: unionPaths(toPaths64(generateRadialTicksPolygons(geom))), polarity: "dark" };
+      return {
+        paths: unionPaths(toPaths64(generateRadialTicksPolygons(geom, mirrored))),
+        polarity: "dark",
+      };
     }
     case "linear-ruler": {
       return { paths: unionPaths(toPaths64(generateLinearRulerPolygons(geom))), polarity: "dark" };
@@ -148,6 +151,15 @@ function geometryShape(geom: ArtGeometry): ArtShape {
       return { paths: unionPaths(toPaths64(dots)), polarity: "dark" };
     }
   }
+}
+
+/** Outline of artwork whose anchor is already resolved. */
+export function artShapePaths(art: ArtItem): Paths64 {
+  return artShape(art).paths;
+}
+
+function artShape({ geometry, side }: ArtItem): ArtShape {
+  return geometryShape(geometry, side === "bottom");
 }
 
 function buildNetClearanceMap(doc: BoardDocument): Map<string, number> {
@@ -341,7 +353,7 @@ function holeKeepouts(doc: BoardDocument, netMap: Map<string, number>, clipBox?:
   const gap = clearanceFromMap(doc, netMap, undefined);
   const polys: Point2D[][] = [];
   for (const h of doc.board.mountingHoles) {
-    const radius = (h.padMm ?? h.drillMm) / 2 + gap;
+    const radius = Math.max(h.padMm ?? 0, h.drillMm) / 2 + gap;
     if (!clipBox || pointHitsBox(h, radius, clipBox)) {
       polys.push(circlePolygon(h, radius));
     }
@@ -451,7 +463,7 @@ function buildCompiledArt(art: ArtItem, shape: ArtShape, finalPaths: Paths64): C
 
 export function compileArtItem(doc: BoardDocument, item: ArtItem): CompiledArt {
   const art = resolveAnchoredArt(doc, item);
-  const shape = geometryShape(art.geometry);
+  const shape = artShape(art);
   if (!COPPER_INTENT_RECIPES.has(art.finishRecipe)) {
     return buildCompiledArt(art, shape, shape.paths);
   }
@@ -478,7 +490,7 @@ function prepareArtItems(doc: BoardDocument) {
   const groupBoxes = new Map<string, BBox2D | undefined>();
   for (const item of doc.art) {
     const art = resolveAnchoredArt(doc, item);
-    const shape = geometryShape(art.geometry);
+    const shape = artShape(art);
     const isCopper = COPPER_INTENT_RECIPES.has(art.finishRecipe);
     const key = isCopper ? `${copperLayerOf(art.side)}:${art.netId ?? ""}` : undefined;
     if (key !== undefined) {
@@ -635,6 +647,7 @@ function hashAnchor(h: Hasher, doc: BoardDocument, art: ArtItem): void {
     mixNum(h, comp.x);
     mixNum(h, comp.y);
     mixNum(h, comp.rotDeg);
+    mixStr(h, comp.side);
   }
 }
 
@@ -697,7 +710,7 @@ function hashHoles(h: Hasher, doc: BoardDocument): void {
   for (const m of doc.board.mountingHoles) {
     mixNum(h, m.x);
     mixNum(h, m.y);
-    mixNum(h, m.padMm ?? m.drillMm);
+    mixNum(h, Math.max(m.padMm ?? 0, m.drillMm));
   }
 }
 

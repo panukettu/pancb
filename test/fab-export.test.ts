@@ -272,10 +272,10 @@ test("JLCPCB csv escaping and CCW package offset with explicit override", () => 
   expect(bom).not.toContain("U2");
   const cpl = decoder.decode(files["cpl-jlcpcb.csv"]);
   expect(cpl).toStartWith("Designator,Mid X,Mid Y,Layer,Rotation");
-  expect(cpl).toContain("U1,10.000mm,20.000mm,Bottom,270");
+  expect(cpl).toContain("U1,10.000mm,20.000mm,Bottom,90");
   component(doc, "U1").jlcpcbRotationOverrideDeg = -45;
   const result = buildFabPackage(doc, { target: "jlcpcb", drcErrors: 0 });
-  expect(decoder.decode(result.files["cpl-jlcpcb.csv"])).toContain("Bottom,45");
+  expect(decoder.decode(result.files["cpl-jlcpcb.csv"])).toContain("Bottom,225");
 });
 
 test("PCBWay separates through hole assembly", () => {
@@ -476,7 +476,7 @@ test("linked dial scale follows the encoder while milled art stays in the enclos
   );
   expect(layers["Dial.GTO"]?.bbox.maxX).toBeCloseTo(before.maxX + 3, 4);
   expect(layers["Dial.GKO"]?.draws.map((d) => d.start)).toContainEqual(p(21, 3));
-  expect(emitSvg(doc)).toContain("M21 3");
+  expect(emitSvg(doc)).toMatch(/[ML]21 3/u);
 });
 
 test("an invalidated pour must be refilled before exporting even with DRC override", () => {
@@ -544,7 +544,7 @@ test("plating and decimal millimetres survive extraction without drill filename 
   }
 });
 
-test("both sides use the displayed zero offset and only JLCPCB applies overrides", () => {
+test("JLCPCB reverses bottom angles and applies overrides while PCBWay keeps board angles", () => {
   const doc = dial();
   const top = component(doc, "U2");
   top.dnp = false;
@@ -554,7 +554,7 @@ test("both sides use the displayed zero offset and only JLCPCB applies overrides
   const jlc = buildFabPackage(doc, { target: "jlcpcb", drcErrors: 0 });
   const way = buildFabPackage(doc, { target: "pcbway", drcErrors: 0 });
   const placements = decoder.decode(unzipSync(jlc.zipBytes)["cpl-jlcpcb.csv"]);
-  expect(placements).toContain("U1,10.000mm,20.000mm,Bottom,90");
+  expect(placements).toContain("U1,10.000mm,20.000mm,Bottom,270");
   expect(placements).toContain("U2,50.000mm,20.000mm,Top,15");
   const smd = decoder.decode(unzipSync(way.zipBytes)["cpl-pcbway.csv"]);
   expect(smd).toContain("U1,10.000mm,20.000mm,Bottom,90");
@@ -641,7 +641,7 @@ test("anchored artwork produces a closed milled profile in board coordinates", (
   const profile = inspectFabZip(zipBytes).layers["Dial.GKO"];
   const port = profile?.draws.slice(4) ?? [];
   expect(port.map((edge) => edge.start)).toEqual(
-    expect.arrayContaining([p(10, 23), p(10, 25), p(9, 25), p(9, 23)]),
+    expect.arrayContaining([p(10, 17), p(10, 15), p(9, 15), p(9, 17)]),
   );
   expect(port.at(-1)?.end).toEqual(port[0]?.start);
   const moved = applyBoardPatch(doc, {
@@ -654,7 +654,7 @@ test("anchored artwork produces a closed milled profile in board coordinates", (
   const pkg = buildFabPackage(moved.document, { target: "pcbway", drcErrors: 0 });
   const shifted = inspectFabZip(pkg.zipBytes).layers["Dial.GKO"]?.draws.slice(4);
   expect(shifted?.map((edge) => edge.start)).toEqual(
-    expect.arrayContaining([p(14, 25), p(14, 27), p(13, 27), p(13, 25)]),
+    expect.arrayContaining([p(14, 19), p(14, 17), p(13, 17), p(13, 19)]),
   );
 });
 

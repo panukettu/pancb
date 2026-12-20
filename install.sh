@@ -51,8 +51,11 @@ if [[ -z "$APP" ]]; then
 fi
 
 mkdir -p "$DEST"
+STAGED="$DEST_APP.new"
+rm -rf "$STAGED"
+ditto "$APP" "$STAGED"
 rm -rf "$DEST_APP"
-ditto "$APP" "$DEST_APP"
+mv "$STAGED" "$DEST_APP"
 xattr -dr com.apple.quarantine "$DEST_APP" 2>/dev/null || true
 
 echo "Installed pancb to $DEST_APP"

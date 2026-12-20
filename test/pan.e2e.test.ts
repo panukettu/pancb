@@ -790,6 +790,18 @@ test("a missing start reply times out and releases the workspace", async () => {
   expect(locks).toEqual([true, false]);
 }, 1000);
 
+test("an open permission prompt pauses the idle timeout", async () => {
+  const bridge = await mock("permission", 100);
+  const result = await bridge.sendPrompt(doc, request, {
+    onPermission: async () => {
+      await Bun.sleep(250);
+      await bridge.replyPermission(sessionId, promptId, "once");
+    },
+  });
+  expect(result.error ?? "").not.toMatch(/timed out/i);
+  expect(calls.filter((call) => call.method === "answer")).toHaveLength(1);
+});
+
 test("timeout interrupts an unfinished turn", async () => {
   const bridge = await mock("hang", 100);
   expect(await bridge.sendPrompt(doc, request)).toEqual({

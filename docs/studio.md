@@ -41,10 +41,10 @@ A finish preset changes the board’s appearance. The artwork recipe determines 
 | --- | --- |
 | ENIG Gold | Copper with an opening in the mask. Choose ENIG on the order for the gold finish. |
 | Raised Mask | Copper covered by solder mask. |
-| Matte | Copper clearance on the selected side. |
+| Matte | Copper clearance on the selected side. DRC reports an error where it cuts a track, pad or via. |
 | Silk | Printed silkscreen. Check clearance from pads. |
-| Light Window | Copper clearance and mask openings on both outer faces. Inspect any inner layers separately. |
-| Cutout | An internal routed profile. Check clearance and minimum router size. |
+| Light Window | Copper clearance and mask openings on both outer faces. DRC reports an error where it cuts a track, pad or via. Inspect any inner layers separately. |
+| Cutout | An internal routed profile. DRC applies the board edge clearance to it. Check the minimum router size. |
 
 ## Connect and inspect
 

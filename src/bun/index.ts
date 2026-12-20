@@ -14,8 +14,11 @@ function redirectConsoleToStderr() {
 async function exportStepJob() {
   redirectConsoleToStderr();
   const { exportBoardStep } = await import("../kernel/step.ts");
+  const { modelReader } = await import("./project.ts");
   const { document, options }: StepJob = JSON.parse(await Bun.stdin.text());
-  const report = await exportBoardStep(document, options);
+  const { projectDir } = options;
+  const readModel = projectDir ? modelReader(projectDir) : undefined;
+  const report = await exportBoardStep(document, options, readModel);
   await Bun.write(Bun.stdout, `\n${STEP_RESULT_PREFIX}${JSON.stringify(report)}\n`);
 }
 

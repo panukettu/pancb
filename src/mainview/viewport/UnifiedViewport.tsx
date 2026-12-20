@@ -17,10 +17,11 @@ import {
 } from "../../shared/model/geometry.ts";
 import { applyBoardPatch } from "../../shared/model/ops.ts";
 import { normalizeDeg } from "../../shared/model/units.ts";
-import { getBoardCopper } from "../../shared/routing/connectivity.ts";
+import { getBoardCopper, padLayers } from "../../shared/routing/connectivity.ts";
 import type { BoardDocument, BoardOp, BoardSide, CopperLayer, Point2D } from "../../types.ts";
 import { findAlignmentGuides, snapPointToGrid, type AlignmentGuide } from "../canvas2d/spatial.ts";
 import { diffMarkers, type DiffMarker } from "../canvas2d/webgl-renderer.ts";
+import { commitPendingField } from "../pending-field.ts";
 import { studioRenderer } from "./board-scene.ts";
 import {
   fitStudioCamera,
@@ -380,6 +381,12 @@ function sameHover(a: HoverTarget, b: HoverTarget) {
   }
   return a.kind === b.kind && hoverId(a) === hoverId(b);
 }
+function landLayers(doc: BoardDocument, target: PadTarget): CopperLayer[] {
+  const part = doc.components.find((c) => c.id === target.componentId);
+  const pads = part ? doc.footprints[part.footprintId]?.pads : undefined;
+  const land = pads?.find((pad) => pad.number === target.padNumber);
+  return land ? padLayers(doc, land, part?.side === "bottom") : [];
+}
 function editableTarget(target: EventTarget | null) {
   return (
     target instanceof HTMLElement &&
@@ -448,7 +455,7 @@ class Studio {
     const { canvas } = this;
     const { signal } = this.events;
     this.listenNavigation(canvas, signal);
-    canvas.addEventListener("pointerdown", (e) => this.down(e), { signal });
+    canvas.addEventListener("pointerdown", this.press, { signal });
     canvas.addEventListener("pointermove", (e) => this.move(e), { signal });
     canvas.addEventListener("pointerup", (e) => this.up(e), { signal });
     canvas.addEventListener("pointercancel", () => this.cancel(), { signal });
@@ -726,8 +733,12 @@ class Studio {
     }
     this.props.onSelect(active.id ? [active.id] : [], active);
   }
-  private down(e: PointerEvent) {
+  private readonly press = (e: PointerEvent) => {
+    commitPendingField();
     globalThis.cancelAnimationFrame?.(this.animation);
+    this.down(e);
+  };
+  private down(e: PointerEvent) {
     const pos = local(this.canvas, e);
     this.canvas.setPointerCapture(e.pointerId);
     if (e.pointerType === "touch") {
@@ -817,7 +828,9 @@ class Studio {
     if (!pad.netId) {
       return;
     }
-    const layer = this.props.activeLayer;
+    const { doc, activeLayer } = this.props;
+    const layers = landLayers(doc, pad);
+    const layer = layers.includes(activeLayer) ? activeLayer : (layers[0] ?? activeLayer);
     const route = { pad, layer, vias: [], end: { x: pad.x, y: pad.y } };
     this.update({ route });
     routeHint(this.props, route, []);
@@ -918,7 +931,7 @@ class Studio {
   }
   private drag(g: Gesture, pos: Point2D, p: Point2D) {
     if (this.state.route) {
-      this.drawRoute(routeTarget(this.props, g.camera, this.state.route, p));
+      this.drawRoute(routeTarget(this.props, this.state.camera, this.state.route, p));
       return;
     }
     if (
@@ -971,7 +984,7 @@ class Studio {
     }
   }
   private finish(g: Gesture, pos: Point2D) {
-    const p = boardPoint(this.props.doc, g.camera, pos);
+    const p = boardPoint(this.props.doc, this.state.camera, pos);
     if (!p || distance(pos, g.screen) < 2) {
       return;
     }

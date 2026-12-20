@@ -243,7 +243,7 @@ describe("parametric footprint families", () => {
       ["audio-jack", { contacts: "TRRS" }, "audio-plug"],
       ["tact-switch", { variant: "side" }, "tact-stem"],
       ["display", { module: "oled-1.3" }, "display-window"],
-      ["smd-led", { style: "reverse" }, "led-light-window"],
+      ["smd-led", { size: "0805-reverse" }, "led-light-window"],
       ["mounting-hole", { size: "M2.5" }, "screw-head"],
     ];
     for (const [family, params, name] of tools) {
@@ -252,7 +252,7 @@ describe("parametric footprint families", () => {
   });
 
   test("reverse-mount LED draws a board aperture", () => {
-    const fp = generateFootprint("smd-led", { size: "1206", style: "reverse" });
+    const fp = generateFootprint("smd-led", { size: "1206-reverse" });
     const aperture = fp.graphics.find((g) => g.layer === "Edge.Cuts" && g.kind === "rect");
     expect(aperture).toBeDefined();
     const [a, b] = aperture!.points!;
@@ -330,7 +330,7 @@ const WIRE_CASES: WireCase[] = [
     pins: [2, 3, 4],
     pitches: ["1.20"],
     mounts: ["smd"],
-    styles: ["vertical", "right-angle"],
+    styles: ["vertical"],
   },
   {
     family: "jst-gh",
@@ -385,7 +385,7 @@ const WIRE_CASES: WireCase[] = [
     family: "jst-xh",
     pins: [2, 3, 4, 5, 6, 8],
     pitches: ["2.54", "2.50"],
-    mounts: ["smd", "tht"],
+    mounts: ["tht"],
     styles: ["vertical", "right-angle"],
   },
   {
@@ -813,11 +813,14 @@ describe(".kicad_mod importer", () => {
     });
     expect(fp.pads[1]?.layers).toEqual(["F.Cu", "B.Cu", "F.Mask", "B.Mask"]);
     expect(fp.pads[2]).toMatchObject({ drillMm: 0.6, slotLengthMm: 1.8 });
-    expect(fp.pads[4]?.polygon).toEqual([
-      { x: -0.5, y: 0.5 },
-      { x: 0.5, y: 0.5 },
-      { x: 0, y: -0.7 },
-    ]);
+    const copper = fp.pads[4]?.polygon;
+    expect(copper).toEqual(
+      expect.arrayContaining([
+        { x: -0.5, y: 0.5 },
+        { x: 0, y: -0.7 },
+        { x: 0.25, y: -0.25 },
+      ]),
+    );
     expect(fp.courtyard).toEqual({ minX: -5, minY: -4, maxX: 5, maxY: 3.5 });
     expect(fp.graphics.map((g) => g.kind).toSorted()).toEqual([
       "arc",

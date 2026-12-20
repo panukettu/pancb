@@ -966,14 +966,9 @@ function ghostOutlines(g: Ghost): Point2D[][] {
   if (g.kind === "slot") {
     return [slotGhostOutline(g)];
   }
-  return textGeometryPolygons({
-    kind: "text",
-    text: g.text,
-    x: g.x,
-    y: g.y,
-    fontSizeMm: g.fontSizeMm,
-    rotDeg: g.rotDeg,
-  }).polygons;
+  const { text, x, y, fontSizeMm, rotDeg } = g;
+  const geometry = { kind: "text" as const, text, x, y, fontSizeMm, rotDeg };
+  return textGeometryPolygons(geometry, g.side === "bottom").polygons;
 }
 function ghostPads(v: Drawing, g: Extract<Ghost, { footprint: unknown }>, pads: Point2D[][]) {
   return (

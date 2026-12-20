@@ -1,4 +1,5 @@
 import type { BoardDocument, BoardSlot, ClosedContour, ContourEdge, Point2D } from "../../types.ts";
+import { edgeCuts } from "../art/edge-cuts.ts";
 
 export function transform(p: Point2D, origin: Point2D, degrees: number, mirror = false) {
   const a = (degrees * Math.PI) / 180;
@@ -55,13 +56,11 @@ export function slotContour(slot: BoardSlot): ClosedContour {
 
 export function mechanicalLoops(doc: BoardDocument) {
   const { outline, cutouts, slots } = doc.board;
-  const result = [outline, ...cutouts, ...slots.map(slotContour)];
-  for (const item of doc.art) {
-    if (item.finishRecipe === "cutout" && item.geometry.kind === "polygon") {
-      result.push(polygonLoop(item.geometry.points));
-    }
-  }
-  return result;
+  return [outline, ...cutouts, ...slots.map(slotContour), ...edgeLoops(doc)];
+}
+
+export function edgeLoops(doc: BoardDocument) {
+  return edgeCuts(doc).loops.map(polygonLoop);
 }
 
 function polygonLoop(points: Point2D[]): ClosedContour {
