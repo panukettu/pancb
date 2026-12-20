@@ -179,6 +179,37 @@ test.each(rotations)(
   },
 );
 
+const tilt = `
+  const doc = createStarterTemplate("half-breadboard-usbc");
+  const sample = document.createElement("canvas");
+  sample.width = 960;
+  sample.height = 640;
+  const pixels = sample.getContext("2d", { willReadFrequently: true });
+  function render(side, pitchDeg) {
+    const camera = { ...fitStudioCamera(doc, 960, 640, side), pitchDeg };
+    renderer.draw({ doc, camera, activeSide: side, hover: {kind: "none"}, route: [] }, true);
+    pixels.drawImage(canvas, 0, 0, 960, 640);
+    return pixels.getImageData(0, 0, 960, 640).data;
+  }
+  function changedShare(side, flat, tilted) {
+    const a = render(side, flat);
+    const b = render(side, tilted);
+    let changed = 0;
+    for (let i = 0; i < a.length; i += 4) {
+      const delta = Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]);
+      changed += delta > 90 ? 1 : 0;
+    }
+    return changed / (960 * 640);
+  }
+  window.report = [changedShare("top", 1.4, 1.6), changedShare("bottom", 178.6, 178.4)];
+  renderer.dispose();
+`;
+test("copper, pads and silkscreen stay intact when the view tilts off top or bottom", async () => {
+  for (const share of await measure<number[]>(tilt)) {
+    expect(share).toBeLessThan(0.006);
+  }
+});
+
 const canvases = `
   import { createElement } from "react";
   import { flushSync } from "react-dom";

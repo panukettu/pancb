@@ -156,7 +156,8 @@ function lens(cam: Camera, s: StudioCameraState, d: number) {
   Object.assign(orbit, {
     fov: MathUtils.radToDeg(2 * Math.atan(y / d)),
     aspect: x / y,
-    near: Math.max(0.01, d / 1000),
+    // Follow the dolly: layers sit microns apart and need the depth precision.
+    near: d - 0.98 * s.distance,
     far,
     zoom: 1,
   });
