@@ -1,6 +1,6 @@
 import { type ComponentType, memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 
-import type { BoardOp, BoardSide, Point2D } from "../../types.ts";
+import type { BoardOp, BoardSide, Point2D, UpdateState } from "../../types.ts";
 import { CommandPalette } from "../panels/CommandPalette.tsx";
 import { GerberView } from "../panels/ExportPanel.tsx";
 import { PanDrawer } from "../panels/PanDrawer.tsx";
@@ -8,6 +8,7 @@ import { proposalAdditions } from "../proposal.ts";
 import {
   checkDrc,
   configure,
+  installUpdate,
   studio,
   togglePan,
   useCircuitSelection,
@@ -483,6 +484,46 @@ function SaveNotice() {
     </div>
   ) : null;
 }
+function updateLabel({ phase, version, manual }: UpdateState) {
+  if (phase === "ready") {
+    return `Update v${version} ready`;
+  }
+  if (phase === "applying") {
+    return "Restarting…";
+  }
+  if (!manual || phase === "idle") {
+    return null;
+  }
+  return phase === "downloading" ? `Downloading v${version}…` : "Checking for updates…";
+}
+function UpdateHint() {
+  const appUpdate = useStudioStore((s) => s.appUpdate);
+  const label = appUpdate && updateLabel(appUpdate);
+  if (!label) {
+    return null;
+  }
+  return (
+    <div className="hint glass update-hint" role="status">
+      {label}
+      {appUpdate.phase === "ready" && (
+        <>
+          <button type="button" className="key primary" onClick={installUpdate}>
+            Restart
+          </button>
+          <button
+            type="button"
+            className="icon"
+            aria-label="Dismiss update"
+            title="Dismiss"
+            onClick={() => studio.update({ appUpdate: null })}
+          >
+            <CloseIcon />
+          </button>
+        </>
+      )}
+    </div>
+  );
+}
 function StatusHint() {
   const readOnly = useStudioStore((s) => s.project.readOnly);
   const readOnlyReason = useStudioStore((s) => s.project.readOnlyReason);
@@ -612,6 +653,7 @@ function Hints() {
       {!schematic && <RouteHint />}
       <ProposalHint />
       <SaveNotice />
+      <UpdateHint />
       <StatusHint />
     </div>
   );

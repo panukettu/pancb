@@ -2579,7 +2579,7 @@ dialog.settings {
   inset: 0;
   margin: auto;
   padding: 0;
-  height: min(468px, 92dvh);
+  height: min(476px, 92dvh);
   overflow: hidden;
   background: var(--surface);
 }
@@ -2611,7 +2611,7 @@ dialog.settings[open] {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  min-height: 34px;
+  min-height: 31px;
   color: var(--ink);
   font: inherit;
 }

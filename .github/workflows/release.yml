@@ -1,0 +1,75 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.2.0)"
+        required: true
+        type: string
+
+concurrency:
+  group: pancb-release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  release-macos-arm64:
+    runs-on: macos-15
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          fetch-depth: 0
+
+      - name: Check tag
+        run: |
+          git merge-base --is-ancestor "$TAG" origin/main || { echo "$TAG is not on main" >&2; exit 1; }
+          [[ "$TAG" == "v$(jq -er .version package.json)" ]] || { echo "Tag does not match package.json" >&2; exit 1; }
+
+      - name: Install Hutch
+        run: |
+          curl -fsSL https://hutch.blackboard.sh/hutch/install.sh | sh -s -- --no-modify-path
+          echo "$HOME/.hutch/bin" >> "$GITHUB_PATH"
+
+      - name: Install dependencies
+        run: |
+          hutch run install
+          hutch electrobun prepare --env=stable
+
+      - name: Build release artifacts
+        run: hutch run build:stable
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          shopt -s nullglob
+          PREFIX=stable-macos-arm64
+          FILES=(
+            artifacts/macos-arm64-pancb.dmg
+            "artifacts/$PREFIX-pancb.app.tar.zst"
+            "artifacts/$PREFIX"-*.patch
+          )
+          CHECKSUM="artifacts/$PREFIX-checksum.json"
+          MANIFEST="artifacts/$PREFIX-update.json"
+          for file in "${FILES[@]}" "$CHECKSUM" "$MANIFEST"; do
+            [[ -s "$file" ]] || { echo "Missing release artifact: $file" >&2; exit 1; }
+          done
+          [[ "$TAG" == "v$(jq -er .version "$MANIFEST")" ]] || { echo "Tag does not match app version" >&2; exit 1; }
+          # A draft stays invisible to installed apps until every asset is uploaded.
+          DRAFT=$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null || echo none)
+          [[ "$DRAFT" != false ]] || { echo "$TAG is already published" >&2; exit 1; }
+          if [[ "$DRAFT" == none ]]; then
+            gh release create "$TAG" --draft --verify-tag --title "$TAG" --generate-notes
+          fi
+          gh release upload "$TAG" "${FILES[@]}" "$CHECKSUM" "$MANIFEST" --clobber
+          gh release edit "$TAG" --draft=false --latest

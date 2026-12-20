@@ -1,27 +1,18 @@
+import type { Updater } from "electrobun/main";
+
 import type { UpdateState } from "../types.ts";
 
-export interface LocalUpdateMeta {
-  version: string;
-  hash: string;
-  channel: string;
-  baseUrl: string;
-}
-
-export interface RemoteUpdateMeta {
-  version: string;
-  hash: string;
-  updateAvailable: boolean;
-  updateReady: boolean;
-  error: string;
-}
-
-export interface UpdaterDriver {
-  getLocalInfo: () => Promise<LocalUpdateMeta>;
-  checkForUpdate: () => Promise<RemoteUpdateMeta>;
-  downloadUpdate: () => Promise<void>;
-  applyUpdate: () => Promise<void>;
-  updateInfo: () => RemoteUpdateMeta;
-}
+export type UpdaterDriver = Pick<
+  typeof Updater,
+  | "getLocalInfo"
+  | "checkForUpdate"
+  | "downloadUpdate"
+  | "applyUpdate"
+  | "updateInfo"
+  | "getStatusHistory"
+>;
+type LocalUpdate = Awaited<ReturnType<UpdaterDriver["getLocalInfo"]>>;
+type RemoteUpdate = ReturnType<UpdaterDriver["updateInfo"]>;
 
 export interface AppUpdaterHooks {
   onState: (state: UpdateState) => void;
@@ -67,7 +58,7 @@ class AppUpdater {
     return state;
   }
 
-  private async download(info: RemoteUpdateMeta, currentVersion: string, manual: boolean) {
+  private async download(info: RemoteUpdate, currentVersion: string, manual: boolean) {
     let { version } = info;
     if (!info.updateReady) {
       this.emit({ phase: "downloading", currentVersion, version, manual });
@@ -97,7 +88,7 @@ class AppUpdater {
       : this.emit({ phase: "idle", currentVersion });
   }
 
-  private unavailable(local: LocalUpdateMeta, manual: boolean) {
+  private unavailable(local: LocalUpdate, manual: boolean) {
     if (!manual) {
       return this.current;
     }
@@ -148,12 +139,22 @@ class AppUpdater {
     this.hooks.approveQuit(true);
     const { currentVersion, version } = this.current;
     this.emit({ phase: "applying", currentVersion, version });
+    await this.relaunch();
+    return { applied: true };
+  }
+
+  /** The native applyUpdate also resolves when it was vetoed or did nothing. */
+  private async relaunch() {
+    const seen = this.driver.getStatusHistory().length;
     await this.driver.applyUpdate();
     const { error } = this.driver.updateInfo();
     if (error) {
       throw new Error(error);
     }
-    return { applied: true };
+    const events = this.driver.getStatusHistory().slice(seen);
+    if (!events.some(({ status }) => status === "launching-new-version")) {
+      throw new Error("The update did not start. Check for updates to try again.");
+    }
   }
 
   private failedInstall(error: string) {

@@ -4,7 +4,7 @@ export default {
     install: ["hutch", "install", "--frozen-lockfile"],
     start: ["hutch", "electrobun", "dev"],
     dev: ["hutch", "electrobun", "dev", "--watch"],
-    release: ["hutch", "electrobun", "build", "--env=stable"],
+    "build:stable": ["hutch", "electrobun", "build", "--env=stable"],
     lint: ["hutch", "pm", "exec", "oxlint", ".", "--disable-nested-config"],
     fmt: [
       "hutch",

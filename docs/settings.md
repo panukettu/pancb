@@ -11,6 +11,7 @@ Changes apply immediately. The desktop app saves preferences in `~/.config/pancb
 - **Tool labels**, **Keyboard shortcuts** and **Hover tips** default to on. On smaller windows, the header hides labels and keycaps as space runs out. Hover or focus a tool for its explanation and shortcut. Hiding shortcut hints leaves the keys and the Keybindings reference active.
 - **Working units**, **Grid** and **Snap to grid** share the Board readout's settings. Switching units preserves the physical grid pitch.
 - **Default fab for new boards** applies to new blank boards. Templates keep their own profiles. Use Manufacturing to change the current board's profile.
+- **Automatic updates** downloads new versions in the background and defaults to on. See [Updates](releasing.md#updates).
 - **Auto-connect to Pan** checks the local connection automatically. **High refresh rate** requests full frame rate on supported displays.
 
 The theme button controls light and dark studio appearance for this session.

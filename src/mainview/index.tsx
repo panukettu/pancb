@@ -32,11 +32,7 @@ function listen() {
   onSettingsChanged(studio.update);
   onPrepareClose(prepareClose);
   onMenuAction(runMenuCommand);
-  onUpdateState((state) => {
-    if (state.error) {
-      studio.fail(state.error);
-    }
-  });
+  onUpdateState(studio.receiveUpdate);
 }
 async function mount() {
   const root = document.querySelector("#root");

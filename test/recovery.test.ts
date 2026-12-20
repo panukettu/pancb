@@ -207,8 +207,8 @@ test("user preferences merge across saves and load custom bindings", () => {
   expect(loadUserSettings(dir)).toEqual(DEFAULT_SETTINGS);
   expect(loadUserKeybindings(dir)).toEqual(DEFAULT_KEYBINDINGS);
   saveUserSettings(dir, { units: "mil" });
-  saveUserSettings(dir, { autoUpdate: true });
-  expect(loadUserSettings(dir)).toEqual({ ...DEFAULT_SETTINGS, units: "mil", autoUpdate: true });
+  saveUserSettings(dir, { autoUpdate: false });
+  expect(loadUserSettings(dir)).toEqual({ ...DEFAULT_SETTINGS, units: "mil", autoUpdate: false });
   const keys = [{ command: "file.save", key: "Meta+Shift+s" }];
   writeFileSync(join(dir, "keybindings.json"), JSON.stringify(keys));
   expect(loadUserKeybindings(dir)).toEqual(keys);
@@ -258,12 +258,15 @@ function updateScenario(channel: string) {
   const events: string[] = [];
   const states: UpdateState[] = [];
   const info = { version: "2", hash: "b", updateAvailable: true, updateReady: false, error: "" };
+  const history: ReturnType<UpdaterDriver["getStatusHistory"]> = [];
   const driver: UpdaterDriver = {
     getLocalInfo: async () => ({
       channel,
       version: "1",
       hash: "a",
       baseUrl: "https://example.org",
+      name: "pancb",
+      identifier: "dev.pk.pancb",
     }),
     checkForUpdate: async () => info,
     updateInfo: () => info,
@@ -273,9 +276,12 @@ function updateScenario(channel: string) {
     },
     applyUpdate: async () => {
       events.push("apply");
+      const status = options.relaunch ? "launching-new-version" : "idle";
+      history.push({ status, message: "", timestamp: 0 });
     },
+    getStatusHistory: () => [...history],
   };
-  const options = { allow: false };
+  const options = { allow: false, relaunch: true };
   const updater = createAppUpdater(driver, {
     onState: (state) => states.push(state),
     prepareApply: async () => options.allow,
@@ -316,6 +322,18 @@ test("an install error revokes quit approval", async () => {
   expect(await updater.install()).toEqual({ applied: false, error: info.error });
   expect(events).toEqual(["download", "quit true", "apply", "quit false", info.error]);
   expect(updater.state().phase).toBe("error");
+});
+
+test("an install that never restarts revokes quit approval and can be retried", async () => {
+  const { updater, events, options } = updateScenario("stable");
+  await updater.check();
+  options.allow = true;
+  options.relaunch = false;
+  expect(await updater.install()).toMatchObject({ applied: false, error: expect.any(String) });
+  expect(events.slice(0, 4)).toEqual(["download", "quit true", "apply", "quit false"]);
+  expect((await updater.check()).phase).toBe("ready");
+  options.relaunch = true;
+  expect(await updater.install()).toEqual({ applied: true });
 });
 
 test("CLI exchanges JSON lines over a private Unix socket and preserves a live listener", async () => {

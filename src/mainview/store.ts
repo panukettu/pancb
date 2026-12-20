@@ -26,6 +26,7 @@ import type {
   PatchResult,
   Point2D,
   ProjectStatePayload,
+  UpdateState,
 } from "../types.ts";
 import type { BoardCanvas2DProps } from "./canvas2d/BoardCanvas2D.tsx";
 import { rpc } from "./rpc.ts";
@@ -88,6 +89,7 @@ export interface StudioState extends BoardSelection {
   panProjectKey: string;
   error: string;
   notice: string;
+  appUpdate: UpdateState | null;
   feature: NonNullable<BoardCanvas2DProps["outlineFeature"]>;
   routeMode: NonNullable<BoardCanvas2DProps["routeMode"]>;
 }
@@ -124,6 +126,7 @@ function initial(project: ProjectStatePayload): StudioState {
     panProjectKey: project.conversationId ?? project.projectDir ?? "new",
     error: "",
     notice: "",
+    appUpdate: null,
     focus: null,
     feature: "hole",
     routeMode: "45deg",
@@ -508,6 +511,16 @@ class StudioStore {
   readonly fail = (error: unknown) => {
     this.update({ error: message(error) });
   };
+  readonly receiveUpdate = (state: UpdateState) => {
+    if (state.error) {
+      this.update({ appUpdate: null, error: state.error });
+    } else if (state.phase === "up-to-date") {
+      const notice = state.message ?? `pancb v${state.currentVersion} is up to date.`;
+      this.update({ appUpdate: null, notice });
+    } else {
+      this.update({ appUpdate: state });
+    }
+  };
   readonly receiveProject = (project: ProjectStatePayload) => {
     const current = this.state.project;
     const same = project.conversationId
@@ -791,6 +804,11 @@ export function configure(settings: Partial<AppSettings>) {
   studio.setSettings(settings);
   void attempt(async () => {
     await rpc?.request.saveSettings({ settings });
+  });
+}
+export function installUpdate() {
+  void attempt(async () => {
+    await rpc?.request.installUpdate(undefined, dialogOptions);
   });
 }
 export function checkDrc() {

@@ -123,7 +123,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   units: "mm",
   gridMm: 0.5,
   snapEnabled: true,
-  autoUpdate: false,
+  autoUpdate: true,
   fullFrameRate: true,
   defaultFabProfile: "jlcpcb-2l-std",
   panAutoConnect: true,

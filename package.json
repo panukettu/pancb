@@ -14,7 +14,8 @@
   "scripts": {
     "dev": "hutch electrobun dev --watch",
     "start": "hutch electrobun dev",
-    "release": "hutch electrobun build --env=stable",
+    "build:stable": "hutch electrobun build --env=stable",
+    "release": "bun scripts/release.ts",
     "lint": "oxlint --disable-nested-config --format=stylish",
     "fmt": "oxfmt --disable-nested-config --write",
     "fmt:check": "oxfmt --disable-nested-config --check",

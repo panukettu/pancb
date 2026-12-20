@@ -31,6 +31,7 @@ const fixture = `
   window.blank = () => flushSync(() => studio.replace({...state().project, document: createEmptyBoard()}));
   window.key = (key, options) => flushSync(() => document.activeElement.dispatchEvent(
     new KeyboardEvent("keydown", {key, bubbles: true, cancelable: true, ...options})));
+  window.receive = state => flushSync(() => studio.receiveUpdate(state));
   window.find = selector => document.querySelector(selector);
   window.dialog = () => find('dialog[open][aria-label="Settings"]');
 `;
@@ -128,6 +129,7 @@ test("General changes the same settings as telemetry and preserves board history
     snapEnabled: false,
     fullFrameRate: false,
     panAutoConnect: false,
+    autoUpdate: false,
     showToolLabels: false,
     showTips: false,
     showShortcuts: false,
@@ -369,4 +371,35 @@ test("Templates and Gerber modals block board shortcuts and Keybindings reflects
   );
   expect(docks).toMatch(/Parts[\s\S]*O[\s\S]*⌘2/u);
   expect(unavailable).not.toContain("Parts");
+});
+
+test("a ready update stays until dismissed and returns on a manual check", async () => {
+  using view = new Bun.WebView(desktop);
+  await mount(view);
+  const hints = "find('.hints').innerText";
+  const ready = '{phase:"ready",currentVersion:"0.1.0",version:"0.2.0",manual:true}';
+  await view.evaluate('receive({phase:"downloading",currentVersion:"0.1.0",version:"0.2.0"})');
+  expect(await view.evaluate(hints)).toBe("");
+  await view.evaluate(`receive(${ready})`);
+  expect(await view.evaluate(hints)).toContain("0.2.0");
+  expect(await view.evaluate("find('.update-hint .primary').textContent")).toBe("Restart");
+  await view.click('[aria-label="Dismiss update"]');
+  expect(await view.evaluate(hints)).toBe("");
+  await view.evaluate(`receive(${ready})`);
+  expect(await view.evaluate(hints)).toContain("0.2.0");
+});
+
+test("a manual check reports progress, the current version and failures", async () => {
+  using view = new Bun.WebView(desktop);
+  await mount(view);
+  const hints = "find('.hints').innerText";
+  await view.evaluate('receive({phase:"checking",currentVersion:"0.1.0",manual:true})');
+  expect(await view.evaluate(hints)).toContain("Checking");
+  await view.evaluate('receive({phase:"up-to-date",currentVersion:"0.1.0",manual:true})');
+  expect(await view.evaluate(hints)).toMatch(/0\.1\.0/u);
+  expect(await view.evaluate(hints)).not.toContain("Checking");
+  await view.evaluate(
+    'receive({phase:"error",currentVersion:"0.1.0",error:"HTTP 503",manual:true})',
+  );
+  expect(await view.evaluate("find('.hints [role=alert]').innerText")).toContain("HTTP 503");
 });

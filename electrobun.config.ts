@@ -1,5 +1,7 @@
 import type { ElectrobunConfig } from "electrobun";
 
+import { version } from "./package.json" with { type: "json" };
+
 const appCheck = process.env["PANCB_APP_CHECK"] === "1";
 const checkId = process.env["PANCB_CHECK_ID"] ?? "local";
 const release =
@@ -12,7 +14,7 @@ export default {
   app: {
     name: appCheck ? "pancb-check" : "pancb",
     identifier: appCheck ? `dev.pk.pancb.check.${checkId}` : "dev.pk.pancb",
-    version: "0.1.0",
+    version,
   },
   build: {
     mainProcess: "bun",
@@ -36,6 +38,8 @@ export default {
     },
     mac: {
       bundleCEF: false,
+      // A self-extracting first launch holds the updater lock until the app restarts.
+      bundleMode: "expanded",
     },
     linux: {
       bundleCEF: false,
@@ -44,4 +48,10 @@ export default {
       bundleCEF: false,
     },
   },
+  ...(!appCheck && {
+    release: {
+      updateAuthority: "direct",
+      baseUrl: "https://github.com/panukettu/pancb/releases/latest/download",
+    },
+  }),
 } satisfies ElectrobunConfig;

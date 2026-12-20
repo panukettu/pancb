@@ -210,6 +210,11 @@ function General() {
       <section>
         <h3>Application</h3>
         <Toggle
+          label="Automatic updates"
+          value={settings.autoUpdate}
+          change={(autoUpdate) => configure({ autoUpdate })}
+        />
+        <Toggle
           label="Auto-connect to Pan"
           value={settings.panAutoConnect}
           change={(panAutoConnect) => configure({ panAutoConnect })}
