@@ -246,7 +246,7 @@ export function drawHudOverlay(ctx: Context, state: HudState) {
   ctx.restore();
 }
 function style(ctx: Context) {
-  ctx.font = "11px ui-monospace, monospace";
+  ctx.font = `11px ${getComputedStyle(ctx.canvas).fontFamily}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   ctx.lineJoin = "round";

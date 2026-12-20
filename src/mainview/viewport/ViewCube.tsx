@@ -22,7 +22,7 @@ interface CubeProps extends Pick<
   onPreset: (preset: CameraPreset) => void;
   onToggleNets: () => void;
 }
-const font = "650 10px/1.1 -apple-system, system-ui, sans-serif";
+const font = "650 10px/1.1 var(--font)";
 const orientations = [
   ["top", "TOP", "rotateX(0deg)"],
   ["bottom", "BOT", "rotateX(180deg)"],

@@ -94,7 +94,7 @@ function pillStyle(view: Drawing, p: Point2D): CSSProperties {
     padding: "3px 7px",
     minHeight: 0,
     minWidth: 0,
-    font: "600 11px/15px ui-monospace, monospace",
+    font: "600 11px/15px var(--font)",
     whiteSpace: "nowrap",
     fontVariantNumeric: "tabular-nums",
   };
@@ -922,7 +922,7 @@ function issueDetails(issues: DrcViolation[], index: number) {
       <strong>
         {issue.code} {current && issues.length > 1 && `${index + 1}/${issues.length}`}
       </strong>
-      <div style={{ font: "500 12px/1.4 system-ui" }}>{issue.message}</div>
+      <div style={{ font: "500 12px/1.4 var(--font)" }}>{issue.message}</div>
     </div>
   ));
 }

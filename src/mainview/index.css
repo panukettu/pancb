@@ -1,3 +1,40 @@
+@font-face {
+  font-family: term;
+  src: local("Erisevka-Term"), local("Erisevka Term");
+  font-weight: 400;
+}
+@font-face {
+  font-family: term;
+  src: local("Erisevka-Term-Book"), local("Erisevka Term Book");
+  font-weight: 450;
+}
+@font-face {
+  font-family: term;
+  src: local("Erisevka-Term-Medium"), local("Erisevka Term Medium");
+  font-weight: 500;
+}
+@font-face {
+  font-family: term;
+  src: local("Erisevka-Term-Semibold"), local("Erisevka Term Semibold");
+  font-weight: 600;
+}
+@font-face {
+  font-family: term;
+  src: local("Erisevka-Term-Bold"), local("Erisevka Term Bold");
+  font-weight: 700;
+}
+@font-face {
+  font-family: term;
+  src: local("Erisevka-Term-Italic"), local("Erisevka Term Italic");
+  font-weight: 400;
+  font-style: italic;
+}
+@font-face {
+  font-family: term;
+  src: local("Erisevka-Term-Book-Italic"), local("Erisevka Term Book Italic");
+  font-weight: 450;
+  font-style: italic;
+}
 .studio[data-theme="light"] {
   --bg: #eeede8;
   --glass: #fffefaed;
@@ -37,14 +74,9 @@
   color-scheme: dark;
 }
 :root {
-  --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, monospace;
+  --font: term, "Erisevka Term", monospace;
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
-  font:
-    12px/1.4 -apple-system,
-    BlinkMacSystemFont,
-    "Inter",
-    "Helvetica Neue",
-    sans-serif;
+  font: 12px/1.4 var(--font);
   color: var(--ink);
   background: var(--bg);
   accent-color: var(--accent);
@@ -152,7 +184,7 @@ output,
 pre,
 kbd,
 small {
-  font: 11.5px/1.4 var(--mono);
+  font: 11.5px/1.4 var(--font);
 }
 :where(input, textarea, select):not(:where(.canvas *, .pill *)) {
   background: var(--surfaceAlt);
@@ -188,7 +220,7 @@ h2 {
   margin-right: auto;
 }
 h3 {
-  font: 600 10px/1.5 var(--mono);
+  font: 600 10px/1.5 var(--font);
   letter-spacing: 1.4px;
   text-transform: uppercase;
   color: var(--muted);
@@ -240,7 +272,7 @@ fieldset {
 }
 .stats b {
   display: block;
-  font: 560 22px var(--mono);
+  font: 560 22px var(--font);
   color: var(--ink);
 }
 .violation,
@@ -426,7 +458,7 @@ button.pill.icon {
   padding: 0;
 }
 button.pill b {
-  font-family: var(--mono);
+  font-family: var(--font);
   font-weight: 700;
   min-width: 2.1em;
   padding: 2px 6px;
@@ -497,7 +529,7 @@ button.pill[aria-expanded="true"] {
   padding: 6px 8px 6px 16px;
   min-height: 40px;
   border-radius: 999px;
-  font: 600 11px var(--mono);
+  font: 600 11px var(--font);
   letter-spacing: 0.6px;
   overflow-wrap: anywhere;
 }
@@ -581,7 +613,7 @@ button.pill[aria-expanded="true"] {
   z-index: 5;
   height: 36px;
   gap: 6px;
-  font: 11px var(--mono);
+  font: 11px var(--font);
   font-variant-numeric: tabular-nums;
 }
 .telemetry .side {
@@ -703,10 +735,10 @@ button.pill[aria-expanded="true"] {
 }
 .chip {
   border-radius: 999px;
-  font: 600 11px var(--mono);
+  font: 600 11px var(--font);
 }
 .badge {
-  font: 600 11px var(--mono);
+  font: 600 11px var(--font);
   padding: 4px 9px;
   border-radius: 7px;
   background: color-mix(in srgb, var(--select) 12%, var(--surface));
@@ -765,10 +797,7 @@ button.pill[aria-expanded="true"] {
   border: var(--line);
   background: var(--surface);
   color: var(--ink);
-  font:
-    580 11.5px/16px -apple-system,
-    system-ui,
-    sans-serif;
+  font: 580 11.5px/16px var(--font);
   text-transform: none;
   letter-spacing: normal;
 }
@@ -1034,10 +1063,7 @@ dialog.command-palette {
   flex: auto;
   padding: 4px 3px;
   justify-content: center;
-  font:
-    600 10.5px/1.2 -apple-system,
-    system-ui,
-    sans-serif;
+  font: 600 10px/1.2 var(--font);
   letter-spacing: -0.15px;
   box-shadow: none;
   min-height: 26px;
@@ -1194,10 +1220,7 @@ dialog.command-palette {
 }
 .part-card span {
   color: var(--select);
-  font:
-    600 11px/1.2 -apple-system,
-    system-ui,
-    sans-serif;
+  font: 600 11px/1.2 var(--font);
 }
 .part-options {
   border-top: var(--line);
@@ -1250,13 +1273,13 @@ dialog.command-palette {
   border-radius: 6px;
   color: var(--ink);
   background: var(--surfaceAlt);
-  font: 550 10px/1.3 var(--mono);
+  font: 550 10px/1.3 var(--font);
   letter-spacing: -0.25px;
   text-transform: none;
 }
 .part-options label {
   gap: 2px;
-  font: 500 10px/1.2 var(--mono);
+  font: 500 10px/1.2 var(--font);
 }
 .part-options :is(select, input:not([type="checkbox"])) {
   width: 100%;
@@ -1283,7 +1306,7 @@ details {
 details > summary {
   cursor: pointer;
   padding: 6px 2px;
-  font: 600 10px/1.5 var(--mono);
+  font: 600 10px/1.5 var(--font);
   letter-spacing: 1.2px;
   text-transform: uppercase;
   color: var(--muted);
@@ -1377,7 +1400,7 @@ details > summary small {
   min-height: 74px;
   border: 1.5px dashed var(--border);
   border-radius: 12px;
-  font: 600 11px var(--mono);
+  font: 600 11px var(--font);
   letter-spacing: 0.6px;
   text-transform: uppercase;
 }
@@ -1398,7 +1421,7 @@ details > summary small {
 .preflight strong {
   border-radius: 999px;
   padding: 5px 9px;
-  font: 650 11px/1.2 var(--mono);
+  font: 650 11px/1.2 var(--font);
   text-transform: uppercase;
   background: var(--surfaceAlt);
 }
@@ -1512,7 +1535,7 @@ details > summary small {
   color: var(--muted);
 }
 .pan-options {
-  font: 11px var(--mono);
+  font: 11px var(--font);
   padding: 0 7px;
 }
 .pan-options[aria-expanded="true"] {
@@ -1542,10 +1565,7 @@ details > summary small {
   border: none;
   min-height: 0;
   padding: 5px 2px;
-  font:
-    13px/20px -apple-system,
-    BlinkMacSystemFont,
-    sans-serif;
+  font: 13px/20px var(--font);
   outline: none;
   scrollbar-width: none;
 }
@@ -1574,7 +1594,7 @@ details > summary small {
 }
 .pan-selection,
 .pan-write {
-  font: 600 11px var(--mono);
+  font: 600 11px var(--font);
   padding: 4px 6px;
   border-radius: 6px;
   white-space: nowrap;
@@ -1624,7 +1644,7 @@ details > summary small {
 }
 .pan-progress {
   margin: 0 14px;
-  font: 11px var(--mono);
+  font: 11px var(--font);
 }
 .pan-progress::before {
   content: "";
@@ -1705,10 +1725,7 @@ details > summary small {
 }
 .pan .turn-log p,
 .pan .turn-log pre {
-  font:
-    13px/1.55 -apple-system,
-    BlinkMacSystemFont,
-    sans-serif;
+  font: 13px/1.55 var(--font);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -1742,7 +1759,7 @@ details > summary small {
 }
 .pan .diff-head span,
 .pan .diff-counts {
-  font: 550 11px var(--mono);
+  font: 550 11px var(--font);
 }
 .proposal-changes {
   overflow: auto;
@@ -1773,7 +1790,7 @@ details > summary small {
 .proposal-part table {
   width: 100%;
   border-collapse: collapse;
-  font: 11px/1.5 var(--mono);
+  font: 11px/1.5 var(--font);
 }
 .proposal-part :is(th, td) {
   padding: 3px 7px;
@@ -1868,7 +1885,7 @@ dialog input {
   overscroll-behavior: contain;
 }
 .menu button {
-  font: 13px var(--mono);
+  font: 13px var(--font);
   min-height: 34px;
   border-radius: 8px;
 }
@@ -1937,7 +1954,7 @@ dialog.templates .chips {
   letter-spacing: -0.2px;
 }
 .template-card small {
-  font: 600 10px var(--mono);
+  font: 600 10px var(--font);
   letter-spacing: 0.6px;
   color: var(--muted);
 }
@@ -1988,7 +2005,7 @@ dialog.templates .chips {
 .templates .template-card i {
   color: var(--ink);
   border-left: 3px solid var(--accent);
-  font: 600 10px var(--mono);
+  font: 600 10px var(--font);
   padding-left: 5px;
 }
 .templates .template-specs {
@@ -2402,7 +2419,7 @@ dialog.templates .chips {
 .sc-readout {
   border-top: var(--line);
   justify-content: space-between;
-  font: 11px var(--mono);
+  font: 11px var(--font);
   color: var(--muted);
 }
 .sc-readout span,
@@ -2435,7 +2452,7 @@ dialog.templates .chips {
   background: radial-gradient(circle, var(--border) 0.75px, transparent 1px) center / 20px 20px;
   touch-action: none;
   cursor: grab;
-  font: 14px var(--mono);
+  font: 14px var(--font);
   fill: var(--ink);
 }
 .sc-paper:active {
@@ -2471,7 +2488,7 @@ dialog.templates .chips {
   stroke-width: 2.4;
 }
 .sc-ref {
-  font: bold 19px var(--mono);
+  font: bold 19px var(--font);
   fill: currentColor;
 }
 .sc-value,

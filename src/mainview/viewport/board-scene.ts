@@ -728,7 +728,7 @@ function changes(p: Paint, markers: DiffMarker[]) {
   const { ctx } = p;
   ctx.save();
   ctx.lineJoin = "round";
-  ctx.font = "bold 13px system-ui";
+  ctx.font = `bold 13px ${getComputedStyle(ctx.canvas).fontFamily}`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   for (const marker of markers) {

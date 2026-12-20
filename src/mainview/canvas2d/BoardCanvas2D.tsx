@@ -942,7 +942,7 @@ export function CanvasToolbar({ label, children, settings = DEFAULT_SETTINGS }: 
         flexWrap: "wrap",
         padding: "6px 9px",
         gap: 4,
-        font: "12px system-ui",
+        font: "12px var(--font)",
         accentColor: t.accent,
       }}
     >

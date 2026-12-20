@@ -133,7 +133,7 @@ function unavailable(el: HTMLCanvasElement) {
   if (ctx) {
     el.width = el.clientWidth;
     el.height = el.clientHeight;
-    ctx.font = "13px system-ui";
+    ctx.font = `13px ${getComputedStyle(el).fontFamily}`;
     ctx.fillStyle = "#a5a6aa";
     ctx.textAlign = "center";
     ctx.fillText("3D requires WebGL2", el.width / 2, el.height / 2);
