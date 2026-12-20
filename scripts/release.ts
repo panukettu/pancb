@@ -109,14 +109,16 @@ export async function preflight(repo: string, bump: Bump): Promise<ReleaseCheck>
 }
 
 async function verify(repo: string) {
-  for (const script of ["typecheck", "lint", "fmt:check", "test"]) {
-    const child = Bun.spawn(["bun", "run", script], {
-      cwd: repo,
-      stdout: "inherit",
-      stderr: "inherit",
-    });
+  const commands = [
+    ["bun", "run", "typecheck"],
+    ["hutch", "run", "lint"],
+    ["hutch", "run", "fmt:check"],
+    ["bun", "test"],
+  ];
+  for (const command of commands) {
+    const child = Bun.spawn(command, { cwd: repo, stdout: "inherit", stderr: "inherit" });
     if ((await child.exited) !== 0) {
-      throw new Error(`${script} failed`);
+      throw new Error(`${command.join(" ")} failed`);
     }
   }
 }
