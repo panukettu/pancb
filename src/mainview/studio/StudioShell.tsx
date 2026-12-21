@@ -1,14 +1,17 @@
 import { type ComponentType, memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 
+import type { DraftPreviewSnapshot } from "../../shared/rpc.ts";
 import type { BoardOp, BoardSide, Point2D, UpdateState } from "../../types.ts";
 import { CommandPalette } from "../panels/CommandPalette.tsx";
 import { GerberView } from "../panels/ExportPanel.tsx";
 import { PanDrawer } from "../panels/PanDrawer.tsx";
 import { proposalAdditions } from "../proposal.ts";
 import {
+  activeDocument,
   checkDrc,
   configure,
   installUpdate,
+  isDraftBusy,
   studio,
   togglePan,
   useCircuitSelection,
@@ -107,19 +110,31 @@ function DrcScheduler() {
   }, [doc]);
   return null;
 }
+function viewportDrc(
+  state: ReturnType<typeof studio.getState>,
+  fallback: ReturnType<typeof emptyDrc>,
+) {
+  if (state.pendingProposal) {
+    return state.draftReview?.drcAfter ?? state.drc ?? fallback;
+  }
+  if (state.liveDraft) {
+    return state.liveDraft.drc.status === "ready" ? state.liveDraft.drc.report : fallback;
+  }
+  return state.drc ?? fallback;
+}
+
 function useViewportBoard() {
-  const doc = useStudioStore((s) => s.project.document);
-  const drc = useStudioStore((s) => s.drc);
-  const proposal = useStudioStore((s) => s.pendingProposal);
-  const selection = useStudioStore((s) => visibleSelection(s).selection);
+  const state = useStudioStore();
   const { selected, removedFrom } = useCircuitSelection();
-  const activeLayer = useStudioStore((s) => s.activeLayer);
-  const focusPoint = useStudioStore((s) => visibleSelection(s).focus);
+  const { selection, focus: focusPoint } = visibleSelection(state);
+  const { liveDraft, pendingProposal: proposal, activeLayer } = state;
+  const doc = !proposal && liveDraft ? liveDraft.document : state.project.document;
   const fallbackDrc = useMemo(() => emptyDrc(doc), [doc]);
   return {
     doc,
-    drc: drc ?? fallbackDrc,
+    drc: viewportDrc(state, fallbackDrc),
     proposal,
+    readOnly: Boolean(liveDraft && !proposal),
     selection,
     padNumber: selected.padNumber,
     netId: selected.netId,
@@ -177,8 +192,8 @@ function ViewportHostView({ Viewport }: StudioShellProps) {
 }
 const ViewportHost = memo(ViewportHostView);
 function History() {
-  const canUndo = useStudioStore((s) => Boolean(s.undoStack && !s.pendingProposal));
-  const canRedo = useStudioStore((s) => Boolean(s.redoStack && !s.pendingProposal));
+  const canUndo = useStudioStore((s) => Boolean(s.undoStack && !isDraftBusy(s)));
+  const canRedo = useStudioStore((s) => Boolean(s.redoStack && !isDraftBusy(s)));
   return (
     <>
       <button
@@ -207,7 +222,7 @@ function History() {
   );
 }
 function IdentityView() {
-  const doc = useStudioStore((s) => s.pendingProposal?.previewDoc ?? s.project.document);
+  const doc = useStudioStore((s) => activeDocument(s));
   const dirty = useStudioStore((s) => s.project.dirty);
   const templatesOpen = useStudioStore((s) => Boolean(s.templatePicker));
   return (
@@ -450,16 +465,32 @@ function RouteHint() {
     </div>
   );
 }
+function draftDrcText(draft: DraftPreviewSnapshot) {
+  return draft.drc.status === "ready" ? `DRC ${draft.drc.report.errors} errors` : "DRC pending";
+}
 function ProposalHint() {
   const p = useStudioStore((s) => s.pendingProposal);
+  const review = useStudioStore((s) => s.draftReview);
+  const live = useStudioStore((s) => s.liveDraft);
   if (!p) {
-    return null;
+    if (!live) {
+      return null;
+    }
+    const { counts } = live;
+    return (
+      <div className="hint glass preview-hint" role="status">
+        <b>Draft v{live.previewVersion}</b> {counts.routedNets} routed · {counts.airwires} airwires
+        {" · "}
+        {draftDrcText(live)}
+      </div>
+    );
   }
   const { counts } = proposalAdditions(p);
   const summary = [...counts, `~${p.movedIds.length}`, `−${p.removedIds.length}`].join(" · ");
+  const title = review?.completion === "incomplete" ? "Incomplete" : "Preview";
   return (
     <div className="hint glass preview-hint">
-      <b>Preview</b> {summary} · DRC {p.drcBefore} → {p.drcAfter}
+      <b>{title}</b> {summary} · DRC {p.drcBefore} → {p.drcAfter}
       <button type="button" className="key primary" onClick={() => studio.acceptProposal()}>
         Accept
       </button>
@@ -636,7 +667,7 @@ function placementLabel(placement: ShellPlacement) {
 }
 function Hints() {
   const schematic = useStudioStore((s) => s.viewMode === "schematic");
-  const reviewing = useStudioStore((s) => Boolean(s.pendingProposal));
+  const reviewing = useStudioStore((s) => isDraftBusy(s));
   const placement = useShell((s) => s.placement);
   return (
     <div className="hints">
@@ -664,7 +695,7 @@ export function StudioShell({ Viewport }: StudioShellProps) {
   const dark = useShell((s) => s.dark);
   const schematic = useStudioStore((s) => s.viewMode === "schematic");
   const project = useStudioStore((s) => s.panProjectKey);
-  const reviewing = useStudioStore((s) => Boolean(s.pendingProposal));
+  const reviewing = useStudioStore((s) => isDraftBusy(s));
   const placement = useShell((s) => s.placement);
   return (
     <div

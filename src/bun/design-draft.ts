@@ -9,7 +9,19 @@ import {
   deriveBoardOps,
   sameBoardContent,
 } from "../shared/model/index.ts";
-import { fillAllZones } from "../shared/routing/index.ts";
+import { computeConnectivity, fillAllZones } from "../shared/routing/index.ts";
+import type {
+  DraftBlocker,
+  DraftCloseReason,
+  DraftCompletion,
+  DraftCounts,
+  DraftDrcState,
+  DraftEvent,
+  DraftPhase,
+  DraftPreviewSnapshot,
+  DraftProjectIdentity,
+  FrozenDraftReview,
+} from "../shared/rpc.ts";
 import type {
   BoardDocument,
   BoardOp,
@@ -21,14 +33,18 @@ import type {
   ProjectStatePayload,
 } from "../types.ts";
 
-export type DraftPhase = "working" | "review" | "closed";
-
-export type DraftCloseReason =
-  | "accepted"
-  | "discarded"
-  | "turn-ended"
-  | "cancelled"
-  | "invalidated";
+export type {
+  DraftBlocker,
+  DraftCloseReason,
+  DraftCompletion,
+  DraftCounts,
+  DraftDrcState,
+  DraftEvent,
+  DraftPhase,
+  DraftPreviewSnapshot,
+  DraftProjectIdentity,
+  FrozenDraftReview,
+} from "../shared/rpc.ts";
 
 export type DraftErrorCode =
   | PatchErrorCode
@@ -41,71 +57,6 @@ export type DraftErrorCode =
   | "no-changes"
   | "replay-mismatch"
   | "prepare-failed";
-
-export interface DraftProjectIdentity {
-  conversationId?: string;
-  projectDir: string | null;
-}
-
-export type DraftDrcState =
-  | { status: "pending"; previewVersion: number }
-  | { status: "ready"; previewVersion: number; report: DrcReport };
-
-export interface DraftCounts {
-  components: number;
-  nets: number;
-  tracks: number;
-  vias: number;
-  zones: number;
-  art: number;
-  addedIds: number;
-  movedIds: number;
-  removedIds: number;
-}
-
-export interface DraftPreviewSnapshot {
-  draftId: string;
-  sessionId: string;
-  turnId: string;
-  phase: Exclude<DraftPhase, "closed">;
-  previewVersion: number;
-  baseRevision: number;
-  project: DraftProjectIdentity;
-  document: BoardDocument;
-  drc: DraftDrcState;
-  counts: DraftCounts;
-}
-
-export interface DraftBlocker {
-  code: string;
-  message: string;
-  itemIds?: string[];
-}
-
-export type DraftCompletion = "ready" | "incomplete";
-
-export interface FrozenDraftReview {
-  reviewId: string;
-  draftId: string;
-  sessionId: string;
-  turnId: string;
-  previewVersion: number;
-  baseRevision: number;
-  project: DraftProjectIdentity;
-  completion: DraftCompletion;
-  blockers: DraftBlocker[];
-  proposal: PanProposalDiff;
-  drcBefore: DrcReport;
-  drcAfter: DrcReport;
-}
-
-export type DraftEvent =
-  | { kind: "started"; preview: DraftPreviewSnapshot }
-  | { kind: "preview"; preview: DraftPreviewSnapshot }
-  | { kind: "drc"; draftId: string; previewVersion: number; report: DrcReport }
-  | { kind: "frozen"; preview: DraftPreviewSnapshot; review: FrozenDraftReview }
-  | { kind: "rebound"; preview: DraftPreviewSnapshot; review?: FrozenDraftReview }
-  | { kind: "closed"; draftId: string; reason: DraftCloseReason; error?: string };
 
 export interface BeginDraftRequest {
   draftId?: string;
@@ -207,7 +158,7 @@ interface QueuedTask {
 
 interface ActiveDraft {
   readonly draftId: string;
-  readonly sessionId: string;
+  sessionId: string;
   readonly turnId: string;
   project: DraftProjectIdentity;
   baseDocument: BoardDocument;
@@ -284,9 +235,16 @@ function mutationFailure(
 
 function buildCounts(base: BoardDocument, current: BoardDocument): DraftCounts {
   const diff = boardChanges(base, current);
+  const connectivity = computeConnectivity(current);
+  const broken = new Set(connectivity.brokenNets);
+  const routedNets = Object.entries(connectivity.connectedPadsByNet).filter(
+    ([netId, count]) => count >= 2 && !broken.has(netId),
+  ).length;
   return {
     components: current.components.length,
     nets: current.nets.length,
+    routedNets,
+    airwires: connectivity.unroutedCount,
     tracks: current.routes.tracks.length,
     vias: current.routes.vias.length,
     zones: current.routes.zones.length,
@@ -568,6 +526,15 @@ class DesignDraftManager {
 
   getBaseDocument(): BoardDocument | null {
     return this.active ? this.active.baseDocument : null;
+  }
+
+  setSessionId(draftId: string, sessionId: string): boolean {
+    const draft = this.matchingDraft(draftId);
+    if (!draft || draft.phase === "closed") {
+      return false;
+    }
+    draft.sessionId = sessionId;
+    return true;
   }
 
   beginDraft(request: BeginDraftRequest): DraftStartResult {

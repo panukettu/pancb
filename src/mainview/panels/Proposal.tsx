@@ -8,6 +8,7 @@ import {
 } from "../../shared/electrical.ts";
 import { pinRouting } from "../../shared/pin-routing.ts";
 import { computeConnectivity } from "../../shared/routing/index.ts";
+import type { DraftBlocker } from "../../shared/rpc.ts";
 import type { Net, PanProposalDiff } from "../../types.ts";
 import { proposalAdditions } from "../proposal.ts";
 import { studio, useStudioStore } from "../store.ts";
@@ -91,8 +92,26 @@ function ProposalChanges({ proposal }: ChangesProps) {
     </div>
   );
 }
+
+interface BlockersProps {
+  blockers: DraftBlocker[];
+}
+function Blockers({ blockers }: BlockersProps) {
+  if (!blockers.length) {
+    return null;
+  }
+  return (
+    <ul role="region" aria-label="Blockers" className="proposal-blockers">
+      {blockers.map((blocker, index) => (
+        <li key={`${blocker.code}-${index}`}>{blocker.message}</li>
+      ))}
+    </ul>
+  );
+}
+
 export function Proposal() {
   const p = useStudioStore((s) => s.pendingProposal);
+  const review = useStudioStore((s) => s.draftReview);
   const unrouted = useMemo(() => (p ? computeConnectivity(p.previewDoc).unroutedCount : 0), [p]);
   const canUndoPan = useStudioStore((s) => Boolean(s.undoStack?.pan));
   if (!p) {
@@ -102,14 +121,16 @@ export function Proposal() {
       </button>
     ) : null;
   }
+  const incomplete = review?.completion === "incomplete";
   return (
     <div className="proposal">
       <div className="diff-head">
-        <strong>Preview</strong>
+        <strong>{incomplete ? "Incomplete" : "Preview"}</strong>
         <span className={p.drcAfter > p.drcBefore ? "error" : ""}>
           DRC {p.drcBefore} → {p.drcAfter} · {unrouted} unrouted
         </span>
       </div>
+      {review && <Blockers blockers={review.blockers} />}
       <ProposalChanges proposal={p} />
       <div className="row">
         <button type="button" className="primary" onClick={() => studio.acceptProposal()}>

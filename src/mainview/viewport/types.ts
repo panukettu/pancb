@@ -72,6 +72,7 @@ export type Placement = PartPlacement | HolePlacement | SlotPlacement | LabelPla
 
 export interface UnifiedViewportProps {
   inactive?: boolean;
+  readOnly?: boolean;
   removedFrom?: BoardDocument;
   netId?: string;
   padNumber?: string;

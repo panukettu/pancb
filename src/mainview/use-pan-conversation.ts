@@ -1,7 +1,12 @@
 import { useMemo, useSyncExternalStore } from "react";
 
-import type { PanExchange, PanPromptRequest, PanTranscriptChunk } from "../shared/rpc.ts";
-import type { BoardDocument } from "../types.ts";
+import type {
+  FrozenDraftReview,
+  PanExchange,
+  PanPromptRequest,
+  PanTranscriptChunk,
+} from "../shared/rpc.ts";
+import type { BoardDocument, PanProposalDiff } from "../types.ts";
 import { onPanChunk, rpc } from "./rpc.ts";
 import { attempt, message, studio, useStudioStore } from "./store.ts";
 
@@ -37,6 +42,26 @@ function streamResponse(messages: Message[], mode: Turn["mode"], text: string) {
   }
   const response = (messages.at(-1)?.response ?? "") + text;
   return finish(messages, { response });
+}
+
+function applyTurnProposal(
+  doc: BoardDocument,
+  review?: FrozenDraftReview,
+  proposal?: PanProposalDiff,
+) {
+  if (review) {
+    if (studio.doc.revision !== review.baseRevision) {
+      throw new Error("Board changed during Pan proposal");
+    }
+    studio.receiveDraftReview(review);
+    return;
+  }
+  if (proposal && !studio.getState().pendingProposal) {
+    if (studio.doc !== doc) {
+      throw new Error("Board changed during Pan proposal");
+    }
+    studio.propose(proposal);
+  }
 }
 
 interface ConversationState {
@@ -113,12 +138,18 @@ class Conversation {
     return rpc.request.panSendPrompt({ ...req, conversationId: this.projectKey });
   }
 
+  private hasSessionMismatch(turn: Turn | undefined, sessionId: string) {
+    return (
+      !this.current || !turn || Boolean(turn.sessionId && sessionId && turn.sessionId !== sessionId)
+    );
+  }
+
   private checkReply(sessionId: string, error?: string) {
     const { turn } = this.state;
-    if (!this.current || !turn || (turn.sessionId && turn.sessionId !== sessionId)) {
+    if (this.hasSessionMismatch(turn, sessionId)) {
       throw new Error("Pan session changed");
     }
-    if (turn.cancelled || error) {
+    if (turn?.cancelled || error) {
       throw new Error(error ?? "Pan turn cancelled");
     }
   }
@@ -127,12 +158,7 @@ class Conversation {
     const { doc } = studio;
     const result = await this.send(req, doc);
     this.checkReply(result.sessionId, result.error);
-    if (req.mode === "proposal" && result.proposal) {
-      if (studio.doc !== doc) {
-        throw new Error("Board changed during Pan proposal");
-      }
-      studio.propose(result.proposal);
-    }
+    applyTurnProposal(doc, result.review, result.proposal);
     return result.answer;
   }
 
@@ -157,7 +183,7 @@ class Conversation {
     if (!turn.sessionId && sessionId && !done) {
       this.update({ ...this.state, turn: { ...turn, sessionId } });
       void attempt(async () => {
-        await rpc?.request.panCancel({ sessionId });
+        await rpc?.request.panCancel({ sessionId, conversationId: this.projectKey });
       });
     }
   }
@@ -168,9 +194,7 @@ class Conversation {
       return;
     }
     this.update({ ...this.state, turn: { ...turn, cancelled: true, progress: "Cancelling" } });
-    if (turn.sessionId) {
-      await rpc?.request.panCancel({ sessionId: turn.sessionId });
-    }
+    await rpc?.request.panCancel({ sessionId: turn.sessionId, conversationId: this.projectKey });
   };
 
   clear = () => {

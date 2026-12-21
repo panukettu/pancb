@@ -3,14 +3,10 @@ import { homedir } from "node:os";
 import path from "node:path";
 
 import {
-  buildPanPrompt,
   createPanBridge,
-  extractProposalPatch,
   redactCredentials,
   startPanDaemon,
-  verifyProposal,
   type PanCallbacks,
-  type PanResult,
 } from "../pan/index.ts";
 import { createDrcRunner, getFabProfile, runDrc } from "../shared/drc/index.ts";
 import { boardName } from "../shared/export/gerber.ts";
@@ -20,14 +16,18 @@ import {
   applyBoardPatch,
   createEmptyBoard,
   createStarterTemplate,
+  sameBoardContent,
   type StarterChoice,
 } from "../shared/model/index.ts";
 import type {
   AppRPC,
+  DraftEvent,
+  DraftPreviewSnapshot,
   ExportFabRequest,
   ExportStepRequest,
-  PanExchange,
+  FrozenDraftReview,
   PanConversationRequest,
+  PanExchange,
 } from "../shared/rpc.ts";
 import type {
   AppSettings,
@@ -38,32 +38,38 @@ import type {
   ProjectStatePayload,
   StepExportReport,
 } from "../types.ts";
+import { createDesignDraftManager } from "./design-draft.ts";
 import {
+  BoardConflictError,
   createProject,
   loadProject,
   loadUserKeybindings,
   loadUserSettings,
   readConversation,
-  writeConversation,
   safeProjectPath,
   saveBoardAtomic,
-  BoardConflictError,
   saveNewProject,
   saveUserSettings,
   watchProjectBoard,
+  writeConversation,
 } from "./project.ts";
 import { STEP_JOB, parseStepOutput, type StepJob } from "./step-protocol.ts";
 
 type Requests = AppRPC["bun"]["requests"];
 type Prompt = Requests["panSendPrompt"]["params"];
+type PromptResponse = Requests["panSendPrompt"]["response"];
 type Messages = AppRPC["webview"]["messages"];
 type Sender = { [K in keyof Messages]?: (payload: Messages[K]) => void };
 
 interface ActiveTurn extends PanConversationRequest {
+  turnId: string;
+  draftId?: string;
   sessionId?: string;
+  cancelled?: boolean;
 }
 
 const STEP_TIMEOUT_MS = 120_000;
+const DEFAULT_DRAFT_COALESCE_MS = 16;
 
 interface StepRunner {
   closed: boolean;
@@ -138,6 +144,141 @@ async function runStep(
   return readStepResult(child, runner);
 }
 
+class DraftRelay {
+  private readonly coalesceMs: number;
+  private readonly emit: (event: DraftEvent) => void;
+  private readonly onPreviewFlushed: (preview: DraftPreviewSnapshot) => void;
+  private pending?: Extract<DraftEvent, { kind: "preview" }>;
+  private timer?: ReturnType<typeof setTimeout>;
+  private microQueued = false;
+  private lastDraftId = "";
+  private lastVersion = -1;
+
+  constructor(
+    coalesceMs: number,
+    emit: (event: DraftEvent) => void,
+    onPreviewFlushed: (preview: DraftPreviewSnapshot) => void,
+  ) {
+    this.coalesceMs = coalesceMs;
+    this.emit = emit;
+    this.onPreviewFlushed = onPreviewFlushed;
+  }
+
+  push(event: DraftEvent) {
+    if (event.kind === "preview") {
+      this.queuePreview(event);
+      return;
+    }
+    if (event.kind === "drc") {
+      this.pushDrc(event);
+      return;
+    }
+    this.pushBoundary(event);
+  }
+
+  close() {
+    this.clearTimer();
+    this.pending = undefined;
+  }
+
+  private queuePreview(event: Extract<DraftEvent, { kind: "preview" }>) {
+    this.pending = event;
+    if (this.coalesceMs <= 0) {
+      if (!this.microQueued) {
+        this.microQueued = true;
+        queueMicrotask(() => {
+          this.microQueued = false;
+          this.flushPending();
+        });
+      }
+      return;
+    }
+    if (!this.timer) {
+      this.timer = setTimeout(() => {
+        this.timer = undefined;
+        this.flushPending();
+      }, this.coalesceMs);
+    }
+  }
+
+  private pushDrc(event: Extract<DraftEvent, { kind: "drc" }>) {
+    const queued = this.pending?.preview;
+    if (
+      queued &&
+      queued.draftId === event.draftId &&
+      queued.previewVersion > event.previewVersion
+    ) {
+      return;
+    }
+    this.emit(event);
+  }
+
+  private pushBoundary(event: Exclude<DraftEvent, { kind: "preview" } | { kind: "drc" }>) {
+    this.clearTimer();
+    if (event.kind === "frozen") {
+      this.deliverFinalPreview(event.preview);
+      this.emit(event);
+      return;
+    }
+    if (event.kind === "closed") {
+      this.dropPendingFor(event.draftId);
+      this.emit(event);
+      return;
+    }
+    this.pending = undefined;
+    this.recordSent(event.preview);
+    this.emit(event);
+  }
+
+  private deliverFinalPreview(preview: DraftPreviewSnapshot) {
+    const queued = this.pending?.preview;
+    this.pending = undefined;
+    const candidate =
+      queued &&
+      queued.draftId === preview.draftId &&
+      queued.previewVersion >= preview.previewVersion
+        ? queued
+        : preview;
+    if (candidate.draftId !== this.lastDraftId || candidate.previewVersion > this.lastVersion) {
+      this.recordSent(candidate);
+      this.emit({ kind: "preview", preview: candidate });
+    }
+  }
+
+  private flushPending() {
+    const next = this.pending;
+    this.pending = undefined;
+    if (!next) {
+      return;
+    }
+    this.recordSent(next.preview);
+    this.emit(next);
+    this.onPreviewFlushed(next.preview);
+  }
+
+  private dropPendingFor(draftId: string) {
+    if (this.pending?.preview.draftId === draftId) {
+      this.pending = undefined;
+    }
+    if (this.lastDraftId === draftId) {
+      this.lastDraftId = "";
+      this.lastVersion = -1;
+    }
+  }
+
+  private recordSent(preview: DraftPreviewSnapshot) {
+    this.lastDraftId = preview.draftId;
+    this.lastVersion = preview.previewVersion;
+  }
+
+  private clearTimer() {
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    }
+  }
+}
+
 interface AppDependencies {
   stepEntry?: string;
   stepTimeoutMs?: number;
@@ -145,6 +286,8 @@ interface AppDependencies {
   send?: Sender;
   pan?: ReturnType<typeof createPanBridge>;
   onError?: (error: unknown) => void;
+  draftCoalesceMs?: number;
+  runDraftDrc?: (doc: BoardDocument) => Promise<DrcReport> | DrcReport;
 }
 
 function message(error: unknown) {
@@ -201,6 +344,50 @@ function unsaved(document: BoardDocument): ProjectStatePayload {
   };
 }
 
+function matchesFrozenPatch(patch: BoardPatch, review: FrozenDraftReview) {
+  return (
+    patch.baseRevision === review.baseRevision &&
+    JSON.stringify(patch.ops) === JSON.stringify(review.proposal.patch.ops)
+  );
+}
+
+function matchesCancelTarget(turn: ActiveTurn, req: Requests["panCancel"]["params"]) {
+  if (req.sessionId) {
+    return turn.sessionId === req.sessionId;
+  }
+  return Boolean(req.conversationId && turn.conversationId === req.conversationId);
+}
+
+function resolveFirstSavePath(dir?: string) {
+  if (!dir) {
+    throw new Error("No project directory selected");
+  }
+  const projectDir = path.resolve(dir);
+  const name = path.basename(projectDir);
+  if (!name.trim()) {
+    throw new Error("Enter a project name");
+  }
+  return { projectDir, name };
+}
+
+function defaultStepConfig(deps: AppDependencies) {
+  return {
+    stepEntry: deps.stepEntry ?? path.join(import.meta.dir, "index.ts"),
+    stepRunner: { closed: false, timeoutMs: deps.stepTimeoutMs ?? STEP_TIMEOUT_MS },
+    configDir: deps.configDir ?? path.join(homedir(), ".config", "pancb"),
+    send: deps.send ?? {},
+  };
+}
+
+function defaultPanConfig(deps: AppDependencies) {
+  return {
+    pan: deps.pan ?? createPanBridge(),
+    onError: deps.onError ?? ((error: unknown) => process.emitWarning(message(error))),
+    runDraftDrcFn: deps.runDraftDrc ?? ((doc: BoardDocument) => runDrc(doc)),
+    draftCoalesceMs: deps.draftCoalesceMs ?? DEFAULT_DRAFT_COALESCE_MS,
+  };
+}
+
 class AppController {
   private readonly configDir: string;
   private readonly stepEntry: string;
@@ -209,6 +396,10 @@ class AppController {
   private readonly send: Sender;
   private readonly pan: ReturnType<typeof createPanBridge>;
   private readonly onError: (error: unknown) => void;
+  private readonly runDraftDrcFn: (doc: BoardDocument) => Promise<DrcReport> | DrcReport;
+  private readonly relay: DraftRelay;
+  private readonly drafts: ReturnType<typeof createDesignDraftManager>;
+  private draftDrcSeq = 0;
   private exchanges: PanExchange[] = [];
   private activeTurn?: ActiveTurn;
   private watched?: { id: string; close: () => void };
@@ -216,30 +407,46 @@ class AppController {
   private project = unsaved(createStarterTemplate(DEFAULT_STARTER_TEMPLATE_ID));
 
   constructor(deps: AppDependencies) {
-    this.stepEntry = deps.stepEntry ?? path.join(import.meta.dir, "index.ts");
-    this.stepRunner = { closed: false, timeoutMs: deps.stepTimeoutMs ?? STEP_TIMEOUT_MS };
-    this.configDir = deps.configDir ?? path.join(homedir(), ".config", "pancb");
-    this.send = deps.send ?? {};
-    this.pan = deps.pan ?? createPanBridge();
-    this.onError = deps.onError ?? ((error) => process.emitWarning(message(error)));
+    const step = defaultStepConfig(deps);
+    const pan = defaultPanConfig(deps);
+    this.stepEntry = step.stepEntry;
+    this.stepRunner = step.stepRunner;
+    this.configDir = step.configDir;
+    this.send = step.send;
+    this.pan = pan.pan;
+    this.onError = pan.onError;
+    this.runDraftDrcFn = pan.runDraftDrcFn;
+    this.relay = new DraftRelay(
+      pan.draftCoalesceMs,
+      (event) => this.send.panDraftEvent?.(event),
+      (preview) => {
+        void this.refreshDraftDrc(preview);
+      },
+    );
+    this.drafts = createDesignDraftManager({
+      onEvent: (event) => this.relay.push(event),
+    });
   }
 
   getProject = () => this.project;
 
   private publish(project: ProjectStatePayload) {
     this.project = project;
+    this.drafts.syncProject(project);
     this.send.projectChanged?.(project);
   }
 
   private replace(project: ProjectStatePayload) {
     if (this.activeTurn && this.activeTurn.conversationId !== project.conversationId) {
-      const { sessionId } = this.activeTurn;
+      const turn = this.activeTurn;
       this.activeTurn = undefined;
-      if (sessionId) {
-        void this.pan.cancelSession(sessionId);
+      this.drafts.cancelTurn(turn.turnId);
+      if (turn.sessionId) {
+        void this.pan.cancelSession(turn.sessionId);
       }
     }
     this.runner = createDrcRunner();
+    this.draftDrcSeq += 1;
     this.publish(project);
     void this.refreshDrc();
     return project;
@@ -313,19 +520,13 @@ class AppController {
   }
 
   private firstSave(dir?: string) {
-    if (!dir) {
-      throw new Error("No project directory selected");
-    }
-    const projectDir = path.resolve(dir);
-    const name = path.basename(projectDir);
-    if (!name.trim()) {
-      throw new Error("Enter a project name");
-    }
+    const { projectDir, name } = resolveFirstSavePath(dir);
     const document = namedBoard(this.project.document, name);
     saveNewProject(projectDir, document);
     this.watch(projectDir);
     this.persistConversation(projectDir);
     this.project = { ...this.project, projectDir, document, dirty: false };
+    this.drafts.syncProject(this.project);
     return { projectDir, name };
   }
 
@@ -348,7 +549,7 @@ class AppController {
 
   applyPatch(patch: BoardPatch): PatchResult {
     try {
-      return this.syncFromDisk() ? staleBoard : this.writePatch(patch);
+      return this.syncFromDisk() ? staleBoard : this.applyCheckedPatch(patch);
     } catch (error) {
       if (error instanceof BoardConflictError) {
         this.syncFromDisk();
@@ -358,15 +559,74 @@ class AppController {
     }
   }
 
+  private applyCheckedPatch(patch: BoardPatch): PatchResult {
+    const snapshot = this.drafts.getSnapshot();
+    if (!snapshot) {
+      return this.writePatch(patch);
+    }
+    if (snapshot.phase === "working") {
+      return {
+        ok: false,
+        code: "validation",
+        error: "Wait for or cancel the Pan draft before editing",
+      };
+    }
+    return this.acceptFrozenPatch(patch, snapshot.draftId);
+  }
+
+  private acceptFrozenPatch(patch: BoardPatch, draftId: string): PatchResult {
+    if (patch.source !== "pan") {
+      return {
+        ok: false,
+        code: "validation",
+        error: "Accept or discard the Pan preview before editing",
+      };
+    }
+    const verified = this.drafts.verifyForAcceptance(draftId, this.project);
+    if (!verified.ok) {
+      return { ok: false, code: "stale-revision", error: verified.error };
+    }
+    if (!matchesFrozenPatch(patch, verified.review)) {
+      return { ok: false, code: "validation", error: "Patch does not match frozen Pan review" };
+    }
+    return this.commitAcceptedReview(verified.review);
+  }
+
+  private commitAcceptedReview(review: FrozenDraftReview): PatchResult {
+    const { document, readOnly } = this.project;
+    const result = applyBoardPatch(document, review.proposal.patch, { readOnly });
+    if (!result.ok) {
+      return result;
+    }
+    if (!sameBoardContent(result.document, review.proposal.previewDoc)) {
+      this.drafts.discard(review.draftId);
+      return { ok: false, code: "validation", error: "Accepted board did not match review" };
+    }
+    this.finalizeCommittedDocument(result.document, document.revision, review.draftId);
+    return result;
+  }
+
+  private finalizeCommittedDocument(
+    document: BoardDocument,
+    baseRevision: number,
+    acceptedDraftId?: string,
+  ) {
+    const { projectDir } = this.project;
+    if (projectDir) {
+      saveBoardAtomic(projectDir, document, baseRevision);
+    }
+    if (acceptedDraftId) {
+      this.drafts.completeAccepted(acceptedDraftId);
+    }
+    this.publish({ ...this.project, document, dirty: !projectDir });
+    void this.refreshDrc();
+  }
+
   private writePatch(patch: BoardPatch): PatchResult {
-    const { projectDir, document, readOnly } = this.project;
+    const { document, readOnly } = this.project;
     const result = applyBoardPatch(document, patch, { readOnly });
     if (result.ok) {
-      if (projectDir) {
-        saveBoardAtomic(projectDir, result.document, document.revision);
-      }
-      this.publish({ ...this.project, document: result.document, dirty: !projectDir });
-      void this.refreshDrc();
+      this.finalizeCommittedDocument(result.document, document.revision);
     }
     return result;
   }
@@ -377,6 +637,26 @@ class AppController {
       const report = await this.runner.run(document);
       if (report && this.project.document === document) {
         this.send.drcResult?.(report);
+      }
+    } catch (error) {
+      this.onError(error);
+    }
+  }
+
+  private async refreshDraftDrc(preview: DraftPreviewSnapshot) {
+    if (preview.phase !== "working" || preview.drc.status !== "pending") {
+      return;
+    }
+    this.draftDrcSeq += 1;
+    const seq = this.draftDrcSeq;
+    try {
+      await Promise.resolve();
+      if (seq !== this.draftDrcSeq) {
+        return;
+      }
+      const report = await this.runDraftDrcFn(preview.document);
+      if (seq === this.draftDrcSeq) {
+        this.drafts.recordDrcResult(preview.draftId, preview.previewVersion, report);
       }
     } catch (error) {
       this.onError(error);
@@ -429,21 +709,6 @@ class AppController {
     return { settings };
   }
 
-  buildClipboardPrompt = (req: Requests["buildClipboardPrompt"]["params"]) => ({
-    text: buildPanPrompt(this.project.document, { ...req, mode: "proposal" }),
-  });
-
-  parseProposalJson = ({
-    text,
-  }: Requests["parseProposalJson"]["params"]): Requests["parseProposalJson"]["response"] => {
-    try {
-      const result = verifyProposal(this.project.document, extractProposalPatch(text));
-      return result.ok ? { proposal: result.proposal } : { error: result.error };
-    } catch (error) {
-      return { error: message(error) };
-    }
-  };
-
   panHistory = (req: PanConversationRequest) =>
     req?.conversationId === this.project.conversationId ? this.exchanges : [];
 
@@ -476,77 +741,135 @@ class AppController {
 
   panStatus = async () => this.pan.status();
   readonly panStartDaemon = startPanDaemon;
-  panReplyPrompt = async ({
-    sessionId,
-    promptId,
-    choice,
-  }: Requests["panReplyPrompt"]["params"]) => {
-    if (this.activeTurn?.sessionId !== sessionId) {
+
+  panDiscardDraft = ({ draftId, conversationId }: Requests["panDiscardDraft"]["params"]) => {
+    if (conversationId && conversationId !== this.project.conversationId) {
       return { ok: false };
     }
-    return this.pan.replyPermission(sessionId, promptId, choice);
+    const turn = this.activeTurn;
+    if (turn && (!draftId || turn.draftId === draftId)) {
+      turn.cancelled = true;
+      if (turn.sessionId) {
+        void this.pan.cancelSession(turn.sessionId);
+      }
+    }
+    this.draftDrcSeq += 1;
+    return { ok: this.drafts.discard(draftId) };
   };
 
-  panCancel = async ({ sessionId }: Requests["panCancel"]["params"]) => {
-    if (this.activeTurn?.sessionId !== sessionId) {
+  panCancel = async (req: Requests["panCancel"]["params"]) => {
+    const turn = this.activeTurn;
+    if (!turn || !matchesCancelTarget(turn, req)) {
       return { ok: false };
     }
-    return this.pan.cancelSession(sessionId);
+    turn.cancelled = true;
+    this.draftDrcSeq += 1;
+    this.drafts.cancelTurn(turn.turnId);
+    return turn.sessionId ? this.pan.cancelSession(turn.sessionId) : { ok: true };
   };
 
-  panSendPrompt = async (req: Prompt): Promise<PanResult> => {
-    if (req.conversationId !== this.project.conversationId) {
-      return { sessionId: "", error: "Project changed before Pan request" };
+  panSendPrompt = async (req: Prompt): Promise<PromptResponse> => {
+    const blocked = this.precheckPrompt(req);
+    if (blocked) {
+      return { sessionId: "", error: blocked };
     }
-    this.syncFromDisk();
-    if (this.activeTurn) {
-      return { sessionId: "", error: "Pan is already running a turn" };
+    const turn = this.startTurnDraft(req.conversationId);
+    if ("error" in turn) {
+      return { sessionId: "", error: turn.error };
     }
-    const turn: ActiveTurn = { conversationId: req.conversationId };
     this.activeTurn = turn;
     try {
       return await this.runTurn(req, turn);
     } finally {
+      this.drafts.endTurn(turn.turnId);
       if (this.activeTurn === turn) {
         this.activeTurn = undefined;
       }
     }
   };
 
-  private async runTurn(req: Prompt, turn: ActiveTurn): Promise<PanResult> {
-    const { document, projectDir } = this.project;
-    const request = { ...req, projectDir, history: this.exchanges };
-    const result = await this.pan.sendPrompt(document, request, this.callbacks(turn));
-    if (this.activeTurn !== turn || (turn.sessionId && turn.sessionId !== result.sessionId)) {
-      return {
-        sessionId: result.sessionId,
-        error: "Project or session changed during Pan request",
-      };
-    }
-    return this.remember(req.prompt, this.savedProposal(result, document, projectDir));
-  }
-
-  private savedProposal(result: PanResult, before: BoardDocument, dir: string | null): PanResult {
-    const { proposal, sessionId } = result;
-    if (!proposal) {
-      return result;
+  private precheckPrompt(req: Prompt) {
+    if (req.conversationId !== this.project.conversationId) {
+      return "Project changed before Pan request";
     }
     this.syncFromDisk();
-    const { document, projectDir } = this.project;
-    if (document === before) {
-      return result;
+    if (this.activeTurn) {
+      return "Pan is already running a turn";
     }
-    if (dir || !projectDir || !Bun.deepEquals(document, namedBoard(before, document.meta.name))) {
-      return { sessionId, error: "Board changed during Pan proposal" };
+    if (this.drafts.getReview()) {
+      return "Accept or discard the Pan preview before sending";
     }
-    const checked = verifyProposal(document, proposal.patch);
-    return checked.ok
-      ? { ...result, proposal: checked.proposal }
-      : { sessionId, error: checked.error };
+    return undefined;
   }
 
-  private remember(prompt: string, result: PanResult) {
-    const answer = result.proposal ? result.proposal.patch.label : result.answer;
+  private startTurnDraft(conversationId: string): ActiveTurn | { error: string } {
+    const turnId = crypto.randomUUID();
+    if (this.project.readOnly) {
+      return { conversationId, turnId };
+    }
+    const started = this.drafts.beginDraft({
+      sessionId: "",
+      turnId,
+      project: this.project,
+    });
+    if (!started.ok) {
+      return { error: started.error };
+    }
+    return { conversationId, turnId, draftId: started.draftId };
+  }
+
+  private async runTurn(req: Prompt, turn: ActiveTurn): Promise<PromptResponse> {
+    const { document, projectDir } = this.project;
+    const request = { ...req, projectDir, history: this.exchanges, drafts: this.drafts };
+    const result = await this.pan.sendPrompt(document, request, this.callbacks(turn));
+    if (this.isTurnStale(turn, result.sessionId)) {
+      this.drafts.cancelTurn(turn.turnId);
+      const error = turn.cancelled
+        ? "Pan turn cancelled"
+        : "Project or session changed during Pan request";
+      return { sessionId: result.sessionId, error };
+    }
+    if (result.error) {
+      this.drafts.cancelTurn(turn.turnId);
+      return { sessionId: result.sessionId, error: result.error };
+    }
+    return this.finishTurn(req.prompt, turn, result.sessionId, result.answer);
+  }
+
+  private isTurnStale(turn: ActiveTurn, sessionId: string) {
+    return (
+      this.activeTurn !== turn ||
+      Boolean(turn.cancelled) ||
+      Boolean(turn.sessionId && sessionId && turn.sessionId !== sessionId)
+    );
+  }
+
+  private finishTurn(
+    prompt: string,
+    turn: ActiveTurn,
+    sessionId: string,
+    answer?: string,
+  ): PromptResponse {
+    this.drafts.endTurn(turn.turnId);
+    this.syncFromDisk();
+    const review = this.drafts.getReview();
+    if (!review || review.turnId !== turn.turnId) {
+      return this.remember(prompt, { sessionId, answer });
+    }
+    const verified = this.drafts.verifyForAcceptance(review.draftId, this.project);
+    if (!verified.ok) {
+      return { sessionId, error: verified.error };
+    }
+    return this.remember(prompt, {
+      sessionId,
+      answer,
+      review: verified.review,
+      proposal: verified.review.proposal,
+    });
+  }
+
+  private remember(prompt: string, result: PromptResponse): PromptResponse {
+    const answer = result.answer ?? result.review?.proposal.patch.label;
     if (result.error || !answer) {
       return result;
     }
@@ -559,26 +882,20 @@ class AppController {
   private callbacks(turn: ActiveTurn): PanCallbacks {
     return {
       onStart: (sessionId) => {
-        if (this.activeTurn !== turn) {
+        if (this.activeTurn !== turn || turn.cancelled) {
           void this.pan.cancelSession(sessionId);
+          this.drafts.cancelTurn(turn.turnId);
           return;
         }
         turn.sessionId = sessionId;
+        if (turn.draftId) {
+          this.drafts.setSessionId(turn.draftId, sessionId);
+        }
         this.send.panChunk?.({ sessionId, text: "", done: false });
       },
       onChunk: (chunk) => {
-        if (this.activeTurn === turn) {
+        if (this.activeTurn === turn && !turn.cancelled) {
           this.send.panChunk?.(chunk);
-        }
-      },
-      onPermission: (prompt) => {
-        if (this.activeTurn === turn) {
-          this.send.panPermission?.(prompt);
-        }
-      },
-      onPermissionResolved: (sessionId, promptId) => {
-        if (this.activeTurn === turn) {
-          this.send.panPermissionResolved?.({ sessionId, promptId });
         }
       },
     };
@@ -588,6 +905,9 @@ class AppController {
     this.stepRunner.closed = true;
     this.stepRunner.active?.kill();
     this.watched?.close();
+    this.draftDrcSeq += 1;
+    this.drafts.cancelTurn();
+    this.relay.close();
     this.pan.close();
   }
 }

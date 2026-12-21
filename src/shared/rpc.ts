@@ -2,6 +2,7 @@ import type { RPCSchema } from "electrobun/rpc";
 
 import type {
   AppSettings,
+  BoardDocument,
   BoardPatch,
   CloseChoice,
   DrcReport,
@@ -26,6 +27,7 @@ export interface PanTranscriptChunk {
   error?: string;
 }
 
+// Parked until parallel transport cleanup retires permission callbacks in src/pan/daemon.ts.
 export interface PanPermissionResolved {
   sessionId: string;
   promptId: string;
@@ -36,6 +38,82 @@ export interface PanPermissionPrompt extends PanPermissionResolved {
   detail: string;
   options: string[];
 }
+
+export type DraftPhase = "working" | "review" | "closed";
+
+export type DraftCloseReason =
+  | "accepted"
+  | "discarded"
+  | "turn-ended"
+  | "cancelled"
+  | "invalidated";
+
+export interface DraftProjectIdentity {
+  conversationId?: string;
+  projectDir: string | null;
+}
+
+export type DraftDrcState =
+  | { status: "pending"; previewVersion: number }
+  | { status: "ready"; previewVersion: number; report: DrcReport };
+
+export interface DraftCounts {
+  components: number;
+  nets: number;
+  routedNets: number;
+  airwires: number;
+  tracks: number;
+  vias: number;
+  zones: number;
+  art: number;
+  addedIds: number;
+  movedIds: number;
+  removedIds: number;
+}
+
+export interface DraftPreviewSnapshot {
+  draftId: string;
+  sessionId: string;
+  turnId: string;
+  phase: Exclude<DraftPhase, "closed">;
+  previewVersion: number;
+  baseRevision: number;
+  project: DraftProjectIdentity;
+  document: BoardDocument;
+  drc: DraftDrcState;
+  counts: DraftCounts;
+}
+
+export interface DraftBlocker {
+  code: string;
+  message: string;
+  itemIds?: string[];
+}
+
+export type DraftCompletion = "ready" | "incomplete";
+
+export interface FrozenDraftReview {
+  reviewId: string;
+  draftId: string;
+  sessionId: string;
+  turnId: string;
+  previewVersion: number;
+  baseRevision: number;
+  project: DraftProjectIdentity;
+  completion: DraftCompletion;
+  blockers: DraftBlocker[];
+  proposal: PanProposalDiff;
+  drcBefore: DrcReport;
+  drcAfter: DrcReport;
+}
+
+export type DraftEvent =
+  | { kind: "started"; preview: DraftPreviewSnapshot }
+  | { kind: "preview"; preview: DraftPreviewSnapshot }
+  | { kind: "drc"; draftId: string; previewVersion: number; report: DrcReport }
+  | { kind: "frozen"; preview: DraftPreviewSnapshot; review: FrozenDraftReview }
+  | { kind: "rebound"; preview: DraftPreviewSnapshot; review?: FrozenDraftReview }
+  | { kind: "closed"; draftId: string; reason: DraftCloseReason; error?: string };
 
 export interface ExportFabRequest {
   target: FabTarget;
@@ -112,21 +190,17 @@ export interface AppRPC {
           sessionId: string;
           answer?: string;
           proposal?: PanProposalDiff;
+          review?: FrozenDraftReview;
           error?: string;
         };
       };
-      panReplyPrompt: {
-        params: { sessionId: string; promptId: string; choice: string };
+      panCancel: {
+        params: { sessionId?: string; conversationId?: string };
         response: { ok: boolean };
       };
-      panCancel: { params: { sessionId: string }; response: { ok: boolean } };
-      buildClipboardPrompt: {
-        params: { prompt: string; selectedIds: string[]; includeDrc: boolean };
-        response: { text: string };
-      };
-      parseProposalJson: {
-        params: { text: string };
-        response: { proposal?: PanProposalDiff; error?: string };
+      panDiscardDraft: {
+        params: { draftId?: string; conversationId?: string };
+        response: { ok: boolean };
       };
       confirmClose: { params: { paths: string[] }; response: CloseChoice };
       checkUpdate: { params: { manual: boolean }; response: UpdateState };
@@ -147,8 +221,7 @@ export interface AppRPC {
       menuAction: { action: string };
       updateState: UpdateState;
       panChunk: PanTranscriptChunk;
-      panPermission: PanPermissionPrompt;
-      panPermissionResolved: PanPermissionResolved;
+      panDraftEvent: DraftEvent;
     };
   }>;
 }

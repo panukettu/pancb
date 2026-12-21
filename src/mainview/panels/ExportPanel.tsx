@@ -95,9 +95,12 @@ function Step() {
     </>
   );
 }
-function gate({ drc, pendingProposal }: ReturnType<typeof studio.getState>) {
+function gate({ drc, liveDraft, pendingProposal }: ReturnType<typeof studio.getState>) {
   if (pendingProposal) {
     return "Awaiting Pan review";
+  }
+  if (liveDraft) {
+    return "Pan draft in progress";
   }
   if (!drc) {
     return "Awaiting current DRC";

@@ -7,11 +7,11 @@ import {
 } from "../../shared/model/index.ts";
 import type { BoardDocument, BoardOp, ProjectStatePayload } from "../../types.ts";
 import { rpc } from "../rpc.ts";
-import { prepareClose, studio, type StudioState } from "../store.ts";
+import { isDraftBusy, prepareClose, studio, type StudioState } from "../store.ts";
 import { requestCamera, updateShell } from "./shell-store.ts";
 
 export function blocked(state: StudioState) {
-  if (state.pendingProposal) {
+  if (isDraftBusy(state)) {
     return "Finish the pending review first.";
   }
   return state.project.readOnly ? "This project is read-only." : "";

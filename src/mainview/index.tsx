@@ -5,6 +5,7 @@ import {
   connectStudio,
   onDrcResult,
   onMenuAction,
+  onPanDraftEvent,
   onPrepareClose,
   onProjectChanged,
   onSettingsChanged,
@@ -29,6 +30,7 @@ async function initialize() {
 function listen() {
   onProjectChanged(studio.receiveProject);
   onDrcResult(studio.receiveDrc);
+  onPanDraftEvent(studio.receiveDraftEvent);
   onSettingsChanged(studio.update);
   onPrepareClose(prepareClose);
   onMenuAction(runMenuCommand);

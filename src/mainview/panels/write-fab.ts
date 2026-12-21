@@ -3,11 +3,11 @@ import { buildFabPackage } from "../../shared/export/index.ts";
 import type { ExportFabRequest } from "../../shared/rpc.ts";
 import type { BoardDocument } from "../../types.ts";
 import { rpc } from "../rpc.ts";
-import { download, studio } from "../store.ts";
+import { download, isDraftBusy, studio } from "../store.ts";
 
 function checkBoard(doc: BoardDocument) {
-  const { project, pendingProposal } = studio.getState();
-  if (project.document !== doc || pendingProposal) {
+  const state = studio.getState();
+  if (state.project.document !== doc || isDraftBusy(state)) {
     throw new Error("Check the current board before exporting");
   }
 }

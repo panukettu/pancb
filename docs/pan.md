@@ -2,11 +2,11 @@
 
 Open a project, choose a starter in **Templates**, or open **Pan AI** and choose **New board** for a blank design. Use **⌘L** to expand the floating prompt. In Pan settings, choose a provider, then a model and effort if available. If the provider disappears, Pan keeps your draft. Select a provider and send again. If a model or effort expires during reconnection, review the updated settings and send again.
 
-**Ask** answers questions about the current board. **Design** proposes edits or asks for missing details. Both modes run read-only on saved and unsaved boards. Design changes stay in preview until you choose **Accept**.
+**Ask** instructs Pan to inspect and explain the current board. **Design** instructs Pan to edit proactively. Both modes share the same in-memory draft workflow on saved and unsaved boards, while read-only boards remain inspection-only. Live draft updates stream to **Board** and **Schematic** with routed-net counts, remaining airwires, and pending or current DRC while conflicting edits, Undo, Redo, and fabrication exports stay paused. Changes never write to disk until you choose **Accept**.
 
 ## Inspect a proposal
 
-Pan derives the preview from validated operations. The card lists changed parts, pin assignments, design rule check (DRC) totals before and after the edit, and the number of unrouted connections in the proposed board. Scroll the list to inspect more pins.
+Pan derives the frozen preview patch from validated operations against the captured base board. The card lists changed parts, pin assignments, design rule check (DRC) totals before and after the edit, and the number of unrouted connections in the proposed board. Proposals that still have unresolved issues are marked **Incomplete** with their remaining blockers. Scroll the list to inspect more pins.
 
 Switch between **Board** and **Schematic** while reviewing. The views share the same selection and proposal. Each remembers its own camera. Click a symbol, a pin or a net label to highlight its counterpart. In Schematic, drag to pan, use the wheel or zoom controls, and choose **Fit** to see the whole sheet. Search by reference or net name. Expand a prototyping grid with its **+** control.
 

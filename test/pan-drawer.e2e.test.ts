@@ -26,32 +26,44 @@ beforeAll(async () => {
       [`${main}/drawer.tsx`]: `
         import { createRoot } from "react-dom/client";
         import { PanDrawer } from "./panels/PanDrawer.tsx";
-        import { studio } from "./store.ts";
-        import { computeProposalDiff } from "../shared/model/index.ts";
-        window.parse = ({ text }) => ({proposal: computeProposalDiff(studio.doc, JSON.parse(text))});
+        import { activeDocument, studio } from "./store.ts";
+        import { buildCircuit } from "./schematic/circuit.ts";
+        import { computeProposalDiff, applyBoardPatch } from "../shared/model/index.ts";
+        import { runDrc } from "../shared/drc/index.ts";
+        window.studio = studio;
+        window.activeDoc = () => activeDocument(studio.getState());
+        window.schematicNetNames = () => buildCircuit(activeDocument(studio.getState()), studio.doc).nets.map(n => n.name);
         window.switchProject = () => studio.replace({...studio.getState().project, projectDir:"/another", conversationId:"B"});
         window.openPan = () => studio.update({panDrawerOpen: true});
         window.design = () => computeProposalDiff(studio.doc, {
           baseRevision: studio.doc.revision, ops: [{ op: "set-meta", meta: { name: "Mix" } }],
         });
+        window.makeDraftDoc = (ops) => {
+          const res = applyBoardPatch(studio.doc, { baseRevision: studio.doc.revision, ops });
+          if (!res.ok) throw new Error(res.error);
+          return res.document;
+        };
+        window.runDrcFor = (doc) => runDrc(doc);
         window.markDirty = () => studio.update({project: {...studio.getState().project, dirty: true}});
         window.selectPart = () => studio.update({selection: ["U1"]});
         createRoot(document.body).render(<PanDrawer />);
       `,
       [`${main}/rpc.ts`]: `
         export const onPanChunk = (receive) => { window.chunk = receive; return () => {}; };
-        export const onPanPermission = receive => {window.permission = receive; return ()=>{};};
-        export const onPanPermissionResolved = receive => {window.resolved = receive; return ()=>{};};
+        export const onPanDraftEvent = (receive) => { window.draftEvent = receive; return () => {}; };
         window.pan = ${JSON.stringify(status)};
         window.getStatus = async () => structuredClone(window.pan);
         export const rpc = {request: {
           panStatus: () => window.getStatus(),
           panHistory: async () => [],
-          parseProposalJson: async req => window.parse(req),
           clearPanHistory: async () => { return window.clearResult ?? {ok: true}; },
-          panCancel: async ({sessionId}) => {
-            window.cancelled = sessionId;
-            window.finish({sessionId});
+          panDiscardDraft: async (req) => {
+            window.discarded = req;
+            return {ok: true};
+          },
+          panCancel: async ({sessionId, conversationId}) => {
+            window.cancelled = sessionId ?? conversationId;
+            window.finish?.({sessionId: sessionId ?? ""});
             return {ok:true};
           },
           confirmClose: async () => { window.confirmed = true; return "cancel"; },
@@ -59,7 +71,9 @@ beforeAll(async () => {
           panSendPrompt: async (req) => {
             window.sent = req;
             if (window.hold) {
-              window.chunk({sessionId: "pending", text: "", done: false});
+              if (!window.holdBeforeStart) {
+                window.chunk({sessionId: "pending", text: "", done: false});
+              }
               return new Promise(resolve => { window.finish = resolve; });
             }
             if (window.preview && req.mode === "proposal") {
@@ -408,22 +422,102 @@ test("switching projects keeps the selected model but drops the draft", async ()
   expect(await view.evaluate('document.querySelector(".pan-composer textarea").value')).toBe("");
 });
 
-test("permissions disappear on resolution and cancellation", async () => {
-  await prepareBar();
-  await view.evaluate("window.hold=true");
-  await send();
+test("live draft previews advance Board and Schematic before submission, drop stale frames, and show blockers without double proposals", async () => {
+  await savedProject();
+  await chooseProvider();
+  // Clipboard section is retired from settings
+  expect(await view.evaluate('document.querySelector(".pan details") === null')).toBe(true);
+
   await view.evaluate(`(() => {
-    const prompt = {sessionId:"pending",options:["Allow","Deny"]};
-    window.permission({...prompt,promptId:"1",title:"First"});
-    window.permission({...prompt,promptId:"2",title:"Second"});
+    const project = { conversationId: "B", projectDir: "/another" };
+    const docV1 = window.makeDraftDoc([{ op: "upsert-net", net: { id: "N_V1", name: "LIVE_V1", netClass: "signal" } }]);
+    const docV2 = window.makeDraftDoc([{ op: "upsert-net", net: { id: "N_V2", name: "LIVE_V2", netClass: "signal" } }]);
+    const baseCounts = { components: docV2.components.length, nets: docV2.nets.length, routedNets: 1, airwires: 2, tracks: 0, vias: 0, zones: 0, art: 0, addedIds: 1, movedIds: 0, removedIds: 0 };
+    const preview1 = { draftId: "d1", sessionId: "s1", turnId: "t1", phase: "working", previewVersion: 1, baseRevision: 0, project, document: docV1, drc: { status: "pending", previewVersion: 1 }, counts: baseCounts };
+    const preview2 = { draftId: "d1", sessionId: "s1", turnId: "t1", phase: "working", previewVersion: 2, baseRevision: 0, project, document: docV2, drc: { status: "pending", previewVersion: 2 }, counts: baseCounts };
+    window.studio.receiveDraftEvent({ kind: "started", preview: { ...preview1, previewVersion: 0, document: window.studio.doc } });
+    window.studio.receiveDraftEvent({ kind: "preview", preview: preview2 });
+    // Stale v1 preview and stale v1 DRC must be dropped
+    window.studio.receiveDraftEvent({ kind: "preview", preview: preview1 });
+    window.studio.receiveDraftEvent({ kind: "drc", draftId: "d1", previewVersion: 1, report: window.runDrcFor(docV1) });
+    window.__docV2 = docV2;
+    window.__preview2 = preview2;
+    window.__project = project;
   })()`);
   await view.evaluate("new Promise(requestAnimationFrame)");
-  expect(await view.evaluate('document.querySelector(".report h3").innerText')).toBe("First");
-  await view.evaluate('window.resolved({sessionId:"pending",promptId:"1"})');
+
+  expect(await view.evaluate("window.activeDoc().nets.some(n => n.id === 'N_V2')")).toBe(true);
+  expect(await view.evaluate("window.schematicNetNames()")).toContain("LIVE_V2");
+  expect(await view.evaluate("window.studio.doc.nets.some(n => n.id === 'N_V2')")).toBe(false);
+  expect(await view.evaluate('document.querySelector(".pan-draft-status").innerText')).toContain(
+    "Draft v2",
+  );
+  expect(await view.evaluate('document.querySelector(".pan-draft-status").innerText')).toContain(
+    "DRC pending",
+  );
+  // Conflicting manual edit is blocked during live draft
+  expect(
+    await view.evaluate('window.studio.edit([{ op: "set-meta", meta: { name: "Manual" } }])'),
+  ).toBe(false);
+
+  // Matching v2 DRC attaches
+  await view.evaluate(
+    'window.studio.receiveDraftEvent({ kind: "drc", draftId: "d1", previewVersion: 2, report: window.runDrcFor(window.__docV2) })',
+  );
   await view.evaluate("new Promise(requestAnimationFrame)");
-  expect(await view.evaluate('document.querySelector(".report h3").innerText')).toBe("Second");
-  await view.click('[aria-label="Cancel"]');
-  expect(await view.evaluate('document.querySelector(".report") === null')).toBe(true);
+  expect(await view.evaluate('document.querySelector(".pan-draft-status").innerText')).toContain(
+    "DRC 0 errors",
+  );
+
+  // Freeze incomplete review with blockers; delivering review again must not double-propose
+  await view.evaluate(`(() => {
+    const proposal = window.design();
+    const drc = window.runDrcFor(proposal.previewDoc);
+    const review = {
+      reviewId: "rev-1",
+      draftId: "d1",
+      sessionId: "s1",
+      turnId: "t1",
+      previewVersion: 2,
+      baseRevision: 0,
+      project: window.__project,
+      completion: "incomplete",
+      blockers: [{ code: "unrouted", message: "NET_BUS has 2 airwires" }],
+      proposal,
+      drcBefore: drc,
+      drcAfter: drc,
+    };
+    window.studio.receiveDraftEvent({ kind: "frozen", preview: { ...window.__preview2, phase: "review" }, review });
+    window.studio.receiveDraftReview(review);
+  })()`);
+  await view.evaluate("new Promise(requestAnimationFrame)");
+
+  expect(await view.evaluate('document.querySelectorAll(".proposal").length')).toBe(1);
+  expect(await view.evaluate('document.querySelector(".proposal").innerText')).toContain(
+    "Incomplete",
+  );
+  expect(
+    await view.evaluate('document.querySelector("[aria-label=Blockers]").innerText'),
+  ).toContain("NET_BUS has 2 airwires");
+
+  // Discard closes Bun draft via RPC and keeps original board untouched
+  await click("Discard");
+  expect(await view.evaluate("window.discarded")).toMatchObject({
+    draftId: "d1",
+    conversationId: "B",
+  });
+  expect(await view.evaluate("window.studio.doc.revision")).toBe(0);
+  expect(await view.evaluate('document.querySelector(".proposal") === null')).toBe(true);
+});
+
+test("cancelling before session start sends conversationId cancel and clears turn", async () => {
+  await prepareBar();
+  await view.evaluate("window.hold = true, window.holdBeforeStart = true");
+  await send();
+  await view.click('[aria-label="Cancel"]', { timeout: 1500 });
+  await view.evaluate("new Promise(requestAnimationFrame)");
+  expect(await view.evaluate("Boolean(window.cancelled)")).toBe(true);
+  expect(await view.evaluate('document.querySelector(".pan-progress")')).toBeNull();
 });
 
 test("reconnecting from the bar uses the visible overrides if catalog discovery fails", async () => {
@@ -576,16 +670,11 @@ test.each(["model", "effort"])(
   },
 );
 
-test("a clipboard review interrupts a delayed reconnect", async () => {
+test("a frozen review interrupts a delayed reconnect", async () => {
   await chooseProvider();
   await pendingReconnect();
-  await settings();
-  await view.click(".pan summary");
-  await view.click(".pan details textarea");
-  await view.type(
-    JSON.stringify({ baseRevision: 0, ops: [{ op: "set-meta", meta: { name: "Pasted" } }] }),
-  );
-  await click("Paste Proposal JSON");
+  await view.evaluate("window.studio.propose(window.design())");
+  await view.evaluate("new Promise(requestAnimationFrame)");
   expect(await view.evaluate('document.querySelector(".proposal").innerText')).toContain("Accept");
   await finishRefresh();
   expect(await view.evaluate("window.sent === undefined")).toBe(true);
