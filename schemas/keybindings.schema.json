@@ -14,10 +14,7 @@
         "type": "string"
       }
     },
-    "required": [
-      "command",
-      "key"
-    ],
+    "required": ["command", "key"],
     "additionalProperties": false
   },
   "$defs": {

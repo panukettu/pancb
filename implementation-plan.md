@@ -184,7 +184,7 @@ After integration, assign three read-only Claude-PK reviews.
 
 | Reviewer | Focus                                                                           |
 | -------- | ------------------------------------------------------------------------------- |
-| A        | Provider selection, model changes, reconnection and delayed sends                |
+| A        | Provider selection, model changes, reconnection and delayed sends               |
 | B        | Electrical accuracy, symbol and pin mapping, proposal summaries and persistence |
 | C        | Selection isolation, camera stability, navigation and responsive layout         |
 
