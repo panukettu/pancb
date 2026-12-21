@@ -1,0 +1,1485 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      name="description"
+      content="Reviewed implementation plan for persistent Pan sessions, direct PCB tools, live draft review and two-layer routing in pancb."
+    />
+    <title>Pan MCP for pancb · Implementation plan</title>
+    <style>
+      :root {
+        --ink: #142e2b;
+        --text: #29423e;
+        --muted: #526963;
+        --green: #006953;
+        --deep: #0b3c34;
+        --pale: #eaf5ef;
+        --paper: #fffefa;
+        --line: #cfddd6;
+        --copper: #954516;
+        --sand: #fff3e5;
+        --mono: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+        color: var(--text);
+        background: #f2f5ef;
+        font:
+          16px/1.58 -apple-system,
+          BlinkMacSystemFont,
+          "Segoe UI",
+          sans-serif;
+        scroll-padding-top: 1rem;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body,
+      h1,
+      h2,
+      h3,
+      p,
+      figure,
+      dl,
+      dd,
+      ol,
+      ul,
+      pre {
+        margin: 0;
+      }
+      a {
+        color: var(--green);
+        text-underline-offset: 0.2em;
+      }
+      a:focus-visible {
+        outline: 3px solid var(--copper);
+        outline-offset: 3px;
+      }
+      a:hover {
+        text-decoration-thickness: 2px;
+      }
+      h1,
+      h2,
+      h3,
+      strong,
+      dt,
+      th {
+        color: var(--ink);
+      }
+      h1,
+      h2,
+      h3 {
+        line-height: 1.13;
+        text-wrap: balance;
+      }
+      h1 {
+        font-size: clamp(2.15rem, 4.4vw, 3.8rem);
+        letter-spacing: -0.05em;
+      }
+      h2 {
+        font-size: clamp(1.8rem, 3.2vw, 2.6rem);
+        letter-spacing: -0.039em;
+      }
+      h3 {
+        font-size: 1.23rem;
+        letter-spacing: -0.02em;
+        margin: 1.65rem 0 0.6rem;
+      }
+      p + p {
+        margin-top: 0.7rem;
+      }
+      p,
+      li,
+      td,
+      dd {
+        text-wrap: pretty;
+      }
+      code,
+      pre,
+      .eyebrow,
+      .num,
+      .back,
+      nav small {
+        font-family: var(--mono);
+      }
+      code {
+        font-size: 0.89em;
+        color: var(--deep);
+        overflow-wrap: anywhere;
+      }
+      svg {
+        display: block;
+        max-width: 100%;
+        height: auto;
+      }
+      .frame {
+        display: grid;
+        grid-template-columns: 215px minmax(0, 1fr);
+        gap: clamp(1.5rem, 4.5vw, 4.5rem);
+        max-width: 1260px;
+        padding: 2.5rem 3vw 5rem;
+        margin: auto;
+      }
+      aside {
+        position: sticky;
+        top: 2rem;
+        align-self: start;
+        max-height: calc(100vh - 3rem);
+        overflow: auto;
+        padding: 0.45rem;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 0.65rem;
+        color: var(--deep);
+        font-size: 1.6rem;
+        letter-spacing: -0.05em;
+        font-weight: 750;
+        text-decoration: none;
+      }
+      .eyebrow,
+      nav small,
+      .back {
+        font-size: 0.76rem;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        font-weight: 650;
+      }
+      nav small {
+        display: block;
+        color: var(--muted);
+        margin: 2.4rem 0 0.65rem;
+      }
+      nav ol {
+        list-style: none;
+        padding: 0;
+      }
+      nav a {
+        display: flex;
+        align-items: baseline;
+        gap: 0.7rem;
+        padding: 0.65rem 0.5rem;
+        font-size: 0.92rem;
+        font-weight: 550;
+        color: var(--text);
+        text-decoration: none;
+        border-top: 1px solid var(--line);
+      }
+      .num {
+        font-size: 0.82em;
+        letter-spacing: 0.025em;
+        color: var(--copper);
+        font-weight: 650;
+      }
+      nav a:hover,
+      nav a:focus-visible {
+        color: var(--green);
+        background: #dfece4;
+      }
+      aside p {
+        color: var(--muted);
+        margin-top: 2rem;
+        font-size: 0.85rem;
+      }
+      main {
+        min-width: 0;
+      }
+      section {
+        --pad: clamp(1.6rem, 3.8vw, 3.2rem);
+        background: var(--paper);
+        padding: var(--pad);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        box-shadow: 0 6px 16px #17372b05;
+      }
+      section + section {
+        margin-top: 1.75rem;
+      }
+      section:target {
+        border-color: #77a99a;
+      }
+      header {
+        margin-bottom: 1.4rem;
+      }
+      .eyebrow {
+        color: var(--green);
+        margin-bottom: 0.75rem;
+      }
+      .eyebrow span {
+        color: var(--copper);
+        margin-right: 0.5rem;
+      }
+      .lede {
+        font-size: 1.1rem;
+        line-height: 1.5;
+        margin-top: 0.85rem;
+      }
+      .hero {
+        position: relative;
+        isolation: isolate;
+        overflow: hidden;
+        background: var(--deep);
+        color: #e2f2eb;
+        padding: var(--pad);
+        margin: calc(-1 * var(--pad)) calc(-1 * var(--pad)) 1.8rem;
+        border-radius: 15px 15px 0 0;
+      }
+      .hero h1 {
+        color: white;
+      }
+      .hero .eyebrow {
+        color: #ffd49f;
+      }
+      .hero .lede {
+        max-width: 35em;
+        padding-right: 2rem;
+      }
+      .traces {
+        position: absolute;
+        z-index: -1;
+        right: 0;
+        top: 0;
+        height: 100%;
+        opacity: 0.42;
+        mask-image: linear-gradient(to left, black 20%, transparent);
+      }
+      .status {
+        display: flex;
+        gap: 0.55rem 1.25rem;
+        flex-wrap: wrap;
+        font-size: 0.87rem;
+        font-weight: 600;
+        margin-top: 1.35rem;
+      }
+      .status span {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+      }
+      .status span:before {
+        content: "";
+        width: 0.44rem;
+        height: 0.44rem;
+        border: 2px solid #ffc78b;
+        border-radius: 50%;
+      }
+      .status span:first-child:before {
+        background: #9eeac4;
+        border-color: #9eeac4;
+      }
+      .back {
+        float: right;
+        text-decoration: none;
+        font-size: 0.7rem;
+        line-height: 1.8;
+      }
+      .loop {
+        background: #f6faf6;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 1.3rem;
+        margin-top: 1rem;
+        text-align: center;
+        font-size: 0.9rem;
+      }
+      .nodes {
+        display: grid;
+        grid-template-columns: 1fr 0.85fr 1fr;
+        align-items: stretch;
+      }
+      .node {
+        display: grid;
+        place-content: center;
+        background: white;
+        border: 1.5px solid #72988c;
+        border-radius: 8px;
+        padding: 0.9rem 0.5rem;
+      }
+      .node strong {
+        font-size: 1.08rem;
+        color: var(--deep);
+      }
+      .node small,
+      .branch small {
+        font-size: 0.9em;
+        color: var(--muted);
+      }
+      .wire {
+        display: grid;
+        align-content: center;
+        gap: 0.55rem;
+        font-size: 0.84rem;
+        font-weight: 650;
+        color: var(--green);
+        line-height: 1.25;
+      }
+      .arrow {
+        position: relative;
+        border-top: 2px solid currentColor;
+      }
+      .arrow:after {
+        content: "";
+        position: absolute;
+        right: 2px;
+        top: -5px;
+        width: 7px;
+        height: 7px;
+        transform: rotate(45deg);
+        border: solid currentColor;
+        border-width: 2px 2px 0 0;
+      }
+      .reverse {
+        transform: rotate(180deg);
+        color: var(--copper);
+      }
+      .cycle {
+        margin: 1rem 0 0.75rem;
+        display: flex;
+        align-items: center;
+        justify-content: space-evenly;
+        flex-wrap: wrap;
+        gap: 0.45rem;
+        background: var(--deep);
+        color: white;
+        border-radius: 7px;
+        padding: 0.75rem 0.5rem;
+        font-weight: 600;
+      }
+      .cycle b {
+        color: #f3be85;
+      }
+      .outcomes {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 0.8rem;
+        margin-top: 0.9rem;
+      }
+      .branch {
+        display: grid;
+        padding: 0.65rem 0.35rem;
+        border: 1px solid var(--line);
+        border-radius: 7px;
+        background: white;
+      }
+      .branch:first-child {
+        background: var(--pale);
+        border-color: #abd0bd;
+      }
+      .review {
+        margin-top: 0.95rem;
+        padding-top: 0.85rem;
+        border-top: 1px dashed #9eb4ab;
+      }
+      .note,
+      .source {
+        font-size: 0.93rem;
+        margin-top: 1.3rem;
+        border-left: 3px solid var(--green);
+        background: var(--pale);
+        padding: 0.9rem 1.15rem;
+      }
+      .warn {
+        background: var(--sand);
+        border-color: var(--copper);
+      }
+      .source {
+        font-size: 0.89rem;
+        background: none;
+        color: var(--muted);
+        border: solid var(--line);
+        border-width: 1px 0 0;
+        padding: 1rem 0 0;
+      }
+      .rows {
+        margin: 1rem 0;
+      }
+      .rows > div {
+        display: grid;
+        grid-template-columns: minmax(8.5rem, 23%) minmax(0, 1fr);
+        gap: 0.9rem;
+        border-top: 1px solid var(--line);
+        padding: 0.85rem 0;
+      }
+      dt {
+        font-weight: 650;
+      }
+      .rows > div:last-child {
+        border-bottom: 1px solid var(--line);
+      }
+      ol,
+      ul {
+        padding-left: 1.35rem;
+      }
+      main li + li {
+        margin-top: 0.5rem;
+      }
+      li::marker {
+        color: var(--green);
+        font-weight: 650;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        text-align: left;
+        font-size: 0.94rem;
+        line-height: 1.5;
+        margin-top: 1.25rem;
+      }
+      th,
+      td {
+        padding: 0.78rem 0.75rem;
+        vertical-align: top;
+        border-bottom: 1px solid var(--line);
+      }
+      thead th {
+        background: var(--pale);
+        font-size: 0.84rem;
+        color: var(--deep);
+      }
+      tbody th {
+        width: 27%;
+        font-weight: 600;
+      }
+      .tools tbody th code {
+        color: var(--green);
+        font-size: 0.94em;
+      }
+      pre {
+        font-size: 0.87rem;
+        line-height: 1.55;
+        border-radius: 8px;
+        padding: 1rem 1.25rem;
+        background: #153b35;
+        color: #e3f7ef;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        margin: 0.85rem 0;
+      }
+      pre code {
+        font-size: inherit;
+        color: inherit;
+      }
+      .route {
+        margin: 1.2rem 0;
+        padding: 1.1rem;
+        background: #f6faf6;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        display: grid;
+        grid-template-columns: 1.05fr 1fr;
+        gap: 1.25rem;
+        align-items: center;
+        font-size: 0.93rem;
+      }
+      .route svg {
+        width: 100%;
+        max-width: 420px;
+        justify-self: center;
+      }
+      .roadmap {
+        font-size: 0.91rem;
+      }
+      .roadmap th:first-child {
+        width: 26%;
+      }
+      .roadmap td:nth-child(2) {
+        width: 21%;
+        color: var(--muted);
+      }
+      .roadmap .num {
+        display: block;
+        font-size: 0.85em;
+      }
+      .roadmap tr:first-child .num {
+        color: var(--green);
+      }
+      @media (max-width: 970px) {
+        .frame {
+          grid-template-columns: minmax(0, 1fr);
+          max-width: 885px;
+          gap: 1.4rem;
+          padding-top: 1rem;
+        }
+        aside {
+          position: static;
+          max-height: none;
+          overflow: visible;
+        }
+        aside p,
+        nav small {
+          display: none;
+        }
+        nav ol {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 0 1.2rem;
+          margin-top: 0.7rem;
+        }
+        nav a {
+          padding: 0.3rem 0;
+          border: none;
+          gap: 0.4rem;
+        }
+      }
+      @media screen and (max-width: 690px) {
+        .frame {
+          padding: 0.8rem 0 1.8rem;
+          gap: 0.85rem;
+        }
+        aside {
+          padding: 0 1.2rem;
+        }
+        nav ol {
+          display: grid;
+          grid-template-columns: 1fr 1fr;
+          gap: 0 0.4rem;
+        }
+        nav a {
+          font-size: 0.85rem;
+        }
+        section {
+          --pad: 1.2rem;
+          border-radius: 0;
+          border-width: 1px 0;
+        }
+        section + section {
+          margin-top: 0.85rem;
+        }
+        .hero {
+          border-radius: 0;
+          padding-block: 1.8rem;
+        }
+        .hero .lede {
+          padding: 0;
+        }
+        .traces {
+          opacity: 0.17;
+        }
+        .lede {
+          font-size: 1.04rem;
+        }
+        .status {
+          font-size: 0.8rem;
+        }
+        .rows > div,
+        .route {
+          grid-template-columns: 1fr;
+          gap: 0.35rem;
+        }
+        .route {
+          gap: 1rem;
+        }
+        .loop {
+          padding: 0.8rem;
+        }
+        .nodes {
+          grid-template-columns: 1fr;
+        }
+        .wire {
+          grid-template-columns: 1fr auto auto 1fr;
+          align-items: center;
+          gap: 0.6rem;
+          font-size: 0.8rem;
+        }
+        .arrow {
+          height: 2.9rem;
+          border-top: 0;
+          border-left: 2px solid currentColor;
+        }
+        .arrow:after {
+          transform: rotate(135deg);
+          top: auto;
+          bottom: 2px;
+          right: -3px;
+        }
+        .cycle {
+          display: grid;
+          grid-template-columns: 1fr;
+          gap: 0.15rem;
+        }
+        .cycle b {
+          transform: rotate(90deg);
+          line-height: 1;
+        }
+        .cycle b:last-of-type {
+          transform: none;
+        }
+        .outcomes {
+          gap: 0.4rem;
+        }
+        table,
+        tbody,
+        tr,
+        th,
+        td {
+          display: block;
+        }
+        thead {
+          position: absolute;
+          clip-path: inset(50%);
+          height: 1px;
+          width: 1px;
+          overflow: hidden;
+        }
+        tr {
+          padding: 0.8rem 0;
+          border-bottom: 1px solid var(--line);
+        }
+        tbody tr:first-child {
+          border-top: 1px solid var(--line);
+        }
+        th,
+        td {
+          padding: 0;
+          border: none;
+        }
+        tbody th,
+        .roadmap th:first-child,
+        .roadmap td:nth-child(2) {
+          width: auto;
+        }
+        tbody th {
+          margin-bottom: 0.35rem;
+        }
+        .roadmap .num {
+          display: inline;
+          margin-right: 0.6rem;
+        }
+        .roadmap td:nth-child(2) {
+          font-size: 0.9em;
+          margin-bottom: 0.3rem;
+        }
+        pre {
+          padding: 0.85rem;
+          font-size: 0.8rem;
+        }
+      }
+      @page {
+        size: auto;
+        margin: 12mm 13mm;
+      }
+      @media print {
+        :root {
+          background: white;
+          font-size: 10pt;
+          line-height: 1.42;
+          print-color-adjust: exact;
+          -webkit-print-color-adjust: exact;
+        }
+        .frame {
+          display: block;
+          max-width: none;
+          padding: 0;
+        }
+        aside,
+        .back,
+        .traces {
+          display: none;
+        }
+        section {
+          --pad: 0px;
+          box-shadow: none;
+          background: white;
+          border: 0;
+          border-radius: 0;
+          padding: 0;
+        }
+        section + section {
+          break-before: page;
+          margin: 0;
+        }
+        .hero {
+          margin: 0 0 1rem;
+          border-radius: 0;
+          background: white;
+          color: var(--text);
+          border-bottom: 2px solid var(--green);
+          padding-bottom: 1rem;
+        }
+        .hero h1 {
+          color: var(--deep);
+          font-size: 2.7rem;
+        }
+        .hero .eyebrow {
+          color: var(--copper);
+        }
+        .hero .lede {
+          max-width: none;
+          padding: 0;
+        }
+        .status {
+          margin-top: 0.65rem;
+        }
+        h2 {
+          font-size: 2.25rem;
+        }
+        h3 {
+          margin-top: 1.1rem;
+        }
+        header {
+          margin-bottom: 1rem;
+        }
+        .eyebrow {
+          margin-bottom: 0.5rem;
+        }
+        .rows > div,
+        td,
+        th {
+          padding-block: 0.6rem;
+        }
+        .note,
+        .source,
+        table,
+        .rows,
+        .route {
+          margin-top: 1rem;
+        }
+        .loop {
+          padding: 1rem;
+        }
+        .cycle,
+        pre {
+          background: var(--pale);
+          color: var(--deep);
+        }
+        .cycle b {
+          color: var(--copper);
+        }
+        .roadmap {
+          font-size: 0.91rem;
+          line-height: 1.4;
+        }
+        .roadmap td,
+        .roadmap th {
+          padding: 0.46rem;
+        }
+        .roadmap th:first-child {
+          width: 22%;
+        }
+        .roadmap td:nth-child(2) {
+          width: 19%;
+        }
+        figure,
+        tr,
+        li,
+        pre,
+        .rows > div,
+        .note {
+          break-inside: avoid;
+        }
+        h3 {
+          break-after: avoid;
+        }
+        a {
+          color: inherit;
+          text-decoration: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="frame" id="top">
+      <aside>
+        <a class="brand" href="#overview" aria-label="pancb plan overview">
+          <svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true">
+            <rect width="36" height="36" rx="8" fill="#0b3c34" />
+            <g fill="none" stroke="#ffd19e" stroke-width="2.4">
+              <path d="M0 13h11l5-5h7M0 23h10l10-10h16M13 36V26l6-6h5" />
+              <circle cx="25" cy="8" r="2.4" />
+              <circle cx="27" cy="20" r="3" />
+            </g></svg
+          >pancb</a
+        >
+        <nav aria-label="Contents">
+          <small>Contents</small>
+          <ol>
+            <li>
+              <a href="#overview"><span class="num">01</span>Design loop</a>
+            </li>
+            <li>
+              <a href="#sessions"><span class="num">02</span>Pan sessions</a>
+            </li>
+            <li>
+              <a href="#draft"><span class="num">03</span>Draft &amp; review</a>
+            </li>
+            <li>
+              <a href="#tools"><span class="num">04</span>PCB tools</a>
+            </li>
+            <li>
+              <a href="#routing"><span class="num">05</span>Routing</a>
+            </li>
+            <li>
+              <a href="#devices"><span class="num">06</span>Verification</a>
+            </li>
+            <li>
+              <a href="#delivery"><span class="num">07</span>Milestones</a>
+            </li>
+          </ol>
+        </nav>
+        <p>Local main · <code>ddbb0c6</code><br />Only M0 is complete.</p>
+      </aside>
+      <main>
+        <section id="overview" aria-labelledby="title">
+          <header class="hero">
+            <svg
+              class="traces"
+              viewBox="0 0 210 300"
+              fill="none"
+              stroke="#8ac4ae"
+              stroke-width="1.6"
+              aria-hidden="true"
+            >
+              <path
+                d="M210 27h-56l-39 39v35M210 42h-50l-32 32v93l-21 21H83M210 57h-43l-26 26v91l-29 29H56l-24 24v24M210 120h-29l-25 25v38l-35 35H70l-22 22v60M210 134h-23l-16 16v43l-40 40h-21M210 224h-20l-49 49v27"
+              />
+              <g stroke="#ffca8d" stroke-width="3">
+                <circle cx="115" cy="107" r="6" />
+                <circle cx="77" cy="188" r="6" />
+                <circle cx="32" cy="257" r="6" />
+                <circle cx="104" cy="233" r="6" />
+              </g>
+            </svg>
+            <div class="eyebrow">01 &nbsp; / &nbsp; Reviewed implementation plan</div>
+            <h1 id="title">Pan MCP for pancb</h1>
+            <p class="lede">
+              Keep one Pan agent with the project. Let it build and check a working board in memory
+              while the user watches. Only <strong style="color: inherit">Accept</strong> changes
+              the project, in one undoable edit.
+            </p>
+            <div class="status">
+              <span>M0 complete · main ddbb0c6</span><span>M1–M10 planned</span
+              ><span>Release minimum · two copper layers</span>
+            </div>
+          </header>
+          <h2>From request to review</h2>
+          <figure class="loop" aria-label="Direct tool calls, results and review flow">
+            <div class="nodes">
+              <div class="node">
+                <small>User request ↓</small><strong>Persistent Pan agent</strong
+                ><small>Codex · Claude · Agy</small>
+              </div>
+              <div class="wire">
+                <span>HTTP MCP calls</span><i class="arrow" aria-hidden="true"></i
+                ><i class="arrow reverse" aria-hidden="true"></i><span>Results &amp; blockers</span>
+              </div>
+              <div class="node">
+                <small>pancb desktop · Bun</small><strong>PCB engine</strong
+                ><small>One in-memory draft</small>
+              </div>
+            </div>
+            <div class="cycle">
+              Inspect <b>→</b> Design <b>→</b> Route <b>→</b> Validate <b>↺</b> Correct &amp; retry
+            </div>
+            <div>
+              Draft snapshots → desktop RPC → live <strong>Board</strong> and
+              <strong>Schematic</strong>
+            </div>
+            <div class="review">
+              Ready or blocked → <strong>Freeze proposal</strong> → User review
+            </div>
+            <div class="outcomes">
+              <div class="branch">
+                <strong>Accept</strong><small>Apply one patch · one Undo</small>
+              </div>
+              <div class="branch">
+                <strong>Discard</strong><small>Keep the original board</small>
+              </div>
+            </div>
+          </figure>
+          <h3>Why the TP4057 board matters</h3>
+          <p>
+            Eight messages started eight sessions. With 15 components and 41 unassigned pins, the
+            board showed <strong>0 unrouted</strong>. After assignment it had 11 nets, 29 unrouted
+            connections and zero tracks. Shared USB-C lands caused four mask errors. Six labels were
+            malformed.
+          </p>
+          <p>
+            The agent needs to see each result while it can still fix the design. The
+            <a href="#charger">release test</a> checks pin intent, actual copper, pours and labels
+            independently.
+          </p>
+          <div class="note">
+            <strong>One toolset in both modes.</strong> Ask instructs the agent to inspect and
+            explain. Design instructs it to edit proactively. Only the instructions differ. Both can
+            call every PCB tool, including mutations and submission. pancb has no per-tool
+            permissions, mode gates, allowlists or approval prompts. Every mutation targets the
+            draft. No tool can accept a proposal or write the project file.
+          </div>
+        </section>
+        <section id="sessions" aria-labelledby="sessions-heading">
+          <header>
+            <a class="back" href="#top" aria-label="Back to contents">↑ Contents</a>
+            <div class="eyebrow"><span>02 / 07</span> Transport</div>
+            <h2 id="sessions-heading">One session per conversation</h2>
+          </header>
+          <p class="lede">
+            Pan owns the provider and session lifecycle. pancb owns the local MCP server, PCB
+            engine, draft, review and live views.
+          </p>
+          <h3>Baseline at ddbb0c6</h3>
+          <p>
+            In <code>src/pan/daemon.ts</code>, <code>PanBridge.sendPrompt</code> creates a
+            <code>PanTurn</code> for every message. Each turn calls <code>start</code>. Design
+            replies pass through <code>extractProposalPatch</code> and
+            <code>verifyDesignReply</code> in <code>src/pan/prompts.ts</code>. A saved transcript
+            supplies context without keeping the agent alive.
+          </p>
+          <h3>Connect the provider directly</h3>
+          <ol>
+            <li>
+              <strong>pancb</strong> starts a Streamable HTTP MCP server in desktop Bun on an
+              ephemeral loopback port. Bind the session’s URL and connection secret to this running
+              app. Keep them out of global registration, saved history, prompts and logs. Expire the
+              binding on release and close the listener on exit.
+            </li>
+            <li>
+              <strong>Pan</strong> supplies the per-session HTTP MCP configuration directly to the
+              chosen Codex, Claude or Agy adapter. Disable the general Pan bridge. Keep filesystem
+              isolation in Pan and the provider. The agent needs no project file access to use the
+              tools.
+            </li>
+            <li>
+              <strong>Keep the existing Pan WebSocket for session lifecycle only.</strong> Carry
+              start, follow-ups, turn events and cancellation there. Tool traffic goes directly
+              between provider and Bun. Add no callback relay. If a provider cannot attach, surface
+              the failure and stop.
+            </li>
+          </ol>
+          <h3>Reuse and release</h3>
+          <dl class="rows">
+            <div>
+              <dt>First message</dt>
+              <dd>
+                Key the binding by project conversation, including an unsaved board’s
+                <code>conversationId</code>, compatible provider settings and live app endpoint.
+                Call <code>start</code> once. Use <code>send</code> for follow-ups. Refresh the
+                selection, board identity and review outcome on each turn.
+              </dd>
+            </div>
+            <div>
+              <dt>Binding change</dt>
+              <dd>
+                Release the session on successful Clear, project switch, provider change,
+                incompatible model change or shutdown. After an app or daemon restart, establish a
+                fresh binding. Never resume against an old port. Keep saved conversation text
+                separate from the live handle.
+              </dd>
+            </div>
+            <div>
+              <dt>Stop or timeout</dt>
+              <dd>
+                Count real tool progress and matching turn output as activity. Ignore heartbeats and
+                unrelated sessions. Interrupt on Stop or idle expiry. On disconnect, retire the
+                binding and report the interruption. Require a fresh connection before another turn.
+              </dd>
+            </div>
+          </dl>
+          <p class="source">
+            <strong>Cutover.</strong> Replace reply parsing with tool submission. Remove clipboard
+            proposal import and generation from <code>src/mainview/panels/PanSettings.tsx</code> and
+            the corresponding controller and RPC paths. Retire the permission prompt flow in
+            <code>PanDrawer.tsx</code> and its transport. Keep the CLI removed. Eliminate the
+            proposal JSON fallback entirely.
+          </p>
+        </section>
+        <section id="draft" aria-labelledby="draft-heading">
+          <header>
+            <a class="back" href="#top" aria-label="Back to contents">↑ Contents</a>
+            <div class="eyebrow"><span>03 / 07</span> Desktop state</div>
+            <h2 id="draft-heading">One authoritative draft</h2>
+          </header>
+          <p class="lede">
+            A session can outlive many edits. Each design starts from the current committed board
+            and ends with a frozen result or no change.
+          </p>
+          <dl class="rows">
+            <div>
+              <dt>Base</dt>
+              <dd>
+                Flush pending UI edits and sync from disk in <code>src/bun/app-controller.ts</code>.
+                Capture an immutable <code>BoardDocument</code>, its revision and the project
+                identity. Keep the committed document separate throughout.
+              </dd>
+            </div>
+            <div>
+              <dt>Working copy</dt>
+              <dd>
+                Bun owns the working document. Track the session, turn, draft ID, phase and a
+                monotonic preview version independent of the board revision. Start in the working
+                phase. Freeze for review, then close on Accept, Discard or invalidation. If the turn
+                ends without submission, drop the draft and keep the committed board.
+              </dd>
+            </div>
+            <div>
+              <dt>Mutation order</dt>
+              <dd>
+                Serialize writes per draft. Check identity, version and phase before execution and
+                again before publishing async results. Resolve each batch against a private
+                candidate. Apply all operations together with <code>applyBoardPatch</code>. On
+                failure return operation errors and keep the previous version intact.
+              </dd>
+            </div>
+          </dl>
+          <h3>Render progress without saving it</h3>
+          <p>
+            Extend <code>src/shared/rpc.ts</code> and <code>src/bun/desktop.ts</code> with versioned
+            preview events. Coalesce bursts into the latest snapshot. Deliver the final frame before
+            review. Include actual counts such as nets routed and remaining airwires. Mark design
+            rule checks (DRC) pending until the matching report arrives. Drop stale results. Keep
+            draft checks separate from the revision-based project DRC runner.
+          </p>
+          <p>
+            Feed <code>activeDocument</code> in <code>src/mainview/store.ts</code> so Board and
+            Schematic follow the same draft. Preserve both cameras and valid selections. Block
+            conflicting manual edits, Undo and Redo during design and review. Keep drafts out of
+            autosave, recovery and fabrication exports.
+          </p>
+          <h3>Freeze, compare and apply</h3>
+          <ol>
+            <li>
+              <strong>Resolve once.</strong> After refill and validation, derive one
+              <code>BoardPatch</code> from base to final content. Set <code>baseRevision</code>
+              from the captured base. Preserve generated IDs, references, pin maps, art, vias,
+              tracks and filled zones. Omit abandoned attempts. Never regenerate geometry at
+              acceptance.
+            </li>
+            <li>
+              <strong>Prove equality.</strong> Replay against the captured base using
+              <code>computeProposalDiff</code> in <code>src/shared/model/ops.ts</code>. Require
+              equality with the reviewed content excluding only revision bookkeeping. Reject
+              mismatches. Freeze the patch, preview, blockers and before/after checks together.
+            </li>
+            <li>
+              <strong>Apply once.</strong> Recheck project identity, content and revision against
+              disk and memory. Invalidate a stale base. User Accept uses
+              <code>acceptProposal</code> and the existing <code>applyPatch</code> path for one
+              history entry. Discard restores the prior selection with no board write.
+            </li>
+          </ol>
+          <div class="note">
+            <strong>Interrupted work.</strong> Stop or disconnect cancels outstanding work and drops
+            the unfinished draft. Ignore late calls and frames. A frozen review stays local.
+            External edits invalidate either phase. On first Save, preserve the conversation and
+            recheck a name-only change against the saved base before showing the updated review.
+          </div>
+        </section>
+        <section id="tools" aria-labelledby="tools-heading">
+          <header>
+            <a class="back" href="#top" aria-label="Back to contents">↑ Contents</a>
+            <div class="eyebrow"><span>04 / 07</span> MCP contract</div>
+            <h2 id="tools-heading">Seven initial PCB tools</h2>
+          </header>
+          <p class="lede">
+            The agent describes intent with stable object IDs, pin numbers, names and constraints.
+            The engine resolves footprints, coordinates, copper and native operations. Each mutation
+            names the draft and expected version. Success returns the new version.
+          </p>
+          <table class="tools" aria-label="Initial tools and their inputs and outputs">
+            <thead>
+              <tr>
+                <th scope="col">Tool</th>
+                <th scope="col">Request and observable result</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row"><code>inspect_board</code></th>
+                <td>
+                  Query the current draft or a region. Return version, outline, stackup, rules,
+                  selection, components, nets and known check results.
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><code>search_parts</code></th>
+                <td>
+                  Search by device, package or family. Return candidate IDs, supported parameters
+                  and pin mapping evidence. Flag unknown functions.
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><code>place_components</code></th>
+                <td>
+                  Supply part IDs, values, side, rotation and optional absolute or relative
+                  placement in mm. Return resolved IDs, references and pad positions.
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><code>connect_pins</code></th>
+                <td>
+                  Group component pins by net. Reuse an ID or create a necessary net by name and
+                  class. Return IDs, changed assignments and unresolved pins. Preserve untouched
+                  assignments.
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><code>route_net</code></th>
+                <td>
+                  Request a net and routing constraints. Return connected groups, added tracks and
+                  vias, remaining airwires and any blocking objects by layer.
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><code>validate_board</code></th>
+                <td>
+                  Refill dirty zones, then check the resulting version. Report pin coverage, unknown
+                  functions, connectivity and DRC separately, with affected IDs and locations.
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><code>submit_proposal</code></th>
+                <td>
+                  Freeze the current version after final checks and replay. Return the review ID,
+                  change summary, completion status and remaining blockers. End mutations for this
+                  draft.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <h3>Return errors the agent can correct</h3>
+          <p>
+            Validate each batch against native schemas, references, locks and geometry rules. Return
+            the failing indices, field paths, codes, supplied values and repair hints. A rejected
+            batch changes nothing. A valid intermediate layout can still have outstanding design
+            issues.
+          </p>
+          <pre><code>{
+  "tool": "connect_pins", "version": 12, "applied": 0,
+  "errors": [
+    { "op": 1, "path": "pins[0].number", "code": "unknown_pin",
+      "value": "3", "hint": "J1 has pins 1 and 2" }
+  ]
+}</code></pre>
+          <h3>Extend the same toolset</h3>
+          <p>
+            Use <code>inspect_pins</code>, <code>inspect_selection</code> and
+            <code>inspect_part</code> for detail. Add <code>move_components</code>,
+            <code>set_outline</code>, <code>add_labels</code>, <code>upsert_zone</code> and
+            <code>refill_zones</code> for edits. Expose <code>route_connection</code>,
+            <code>route_all</code> and <code>rip_up</code> as the router advances. Return a view of
+            the requested side or region with <code>render_board</code>.
+          </p>
+        </section>
+        <section id="routing" aria-labelledby="routing-heading">
+          <header>
+            <a class="back" href="#top" aria-label="Back to contents">↑ Contents</a>
+            <div class="eyebrow"><span>05 / 07</span> PCB engine</div>
+            <h2 id="routing-heading">Two layers are required to ship</h2>
+          </header>
+          <p class="lede">
+            The first release must place parts on either side and automatically route across F.Cu
+            and B.Cu. Derive layer order and pad access from the stackup. Automatic routing on four
+            or more layers comes later.
+          </p>
+          <h3>Build on the current geometry</h3>
+          <p>
+            In <code>src/shared/routing/router.ts</code>, <code>walkaroundRoute</code> tries a
+            direct path and limited detours on one requested layer.
+            <code>insertLayerSwitchVia</code> builds a specified via. The engine still needs to
+            choose transitions and search across obstacles.
+          </p>
+          <dl class="rows">
+            <div>
+              <dt><span class="num">R1</span> &nbsp; Endpoints</dt>
+              <dd>
+                Resolve pad IDs, transformed positions and allowed layers with
+                <code>resolvePadPosition</code> and <code>padLayers</code> in
+                <code>connectivity.ts</code>. Use the existing walkaround for simple paths. Return
+                blocked endpoints, layer, object IDs and clearance failures when it cannot connect.
+              </dd>
+            </div>
+            <div>
+              <dt><span class="num">R2</span> &nbsp; Layer search</dt>
+              <dd>
+                Search a grid with A* over position and layer. Charge for length, bends and a
+                configurable via cost. Check width, clearance, edges, cutouts, keepouts, pads,
+                tracks and pours per layer. For each through via, check diameter, drill and annular
+                ring against board and net rules across its span. Make diameter and drill
+                configurable.
+              </dd>
+            </div>
+            <div>
+              <dt><span class="num">R3</span> &nbsp; Whole nets</dt>
+              <dd>
+                Join disconnected copper groups for multi-pin nets. Route constrained nets first,
+                update obstacles after each path and expose <code>route_all</code>. Report real
+                progress per net. Confirm reachability through touching copper on common layers and
+                legal via spans.
+              </dd>
+            </div>
+            <div>
+              <dt><span class="num">R4</span> &nbsp; Recovery</dt>
+              <dd>
+                Rip up conflicting draft routes selectively, preserve locked copper and retry with a
+                different order or path. Bound the search. Keep the best valid result and return
+                unresolved blockers. Refill pours and planes on both sides with
+                <code>fillAllZones</code> in <code>pours.ts</code> before connectivity and
+                layer-aware DRC.
+              </dd>
+            </div>
+          </dl>
+          <h3 id="transition">Mandatory transition fixture</h3>
+          <figure class="route">
+            <svg viewBox="0 0 340 166" role="img" aria-labelledby="via-title via-desc">
+              <title id="via-title">Forced front to back route</title>
+              <desc id="via-desc">
+                Two top surface mount pads connect via two plated holes and a bottom trace crossing
+                beneath a top-only barrier.
+              </desc>
+              <defs>
+                <pattern
+                  id="hatch"
+                  width="7"
+                  height="7"
+                  patternUnits="userSpaceOnUse"
+                  patternTransform="rotate(45)"
+                >
+                  <path d="M0 0V7" stroke="#b4815f" stroke-width="2" />
+                </pattern>
+              </defs>
+              <rect x="2" y="2" width="336" height="162" rx="9" stroke="#92aca0" fill="#fffefa" />
+              <path d="M141 2h58v162h-58z" fill="#fff0db" />
+              <path d="M141 2h58v162h-58z" fill="url(#hatch)" />
+              <g fill="#a4511e">
+                <rect x="20" y="55" width="39" height="37" rx="4" />
+                <rect x="281" y="55" width="39" height="37" rx="4" />
+              </g>
+              <path d="M56 74h42m144 0h42" stroke="#a4511e" stroke-width="9" />
+              <path d="M98 74l36 36h72l36-36" fill="none" stroke="#006953" stroke-width="9" />
+              <g stroke="#0c4038" stroke-width="6" fill="white">
+                <circle cx="98" cy="74" r="9" />
+                <circle cx="242" cy="74" r="9" />
+              </g>
+              <rect x="125" y="19" width="90" height="46" rx="4" fill="#fff0db" />
+              <rect x="136" y="122" width="68" height="28" rx="4" fill="#fffefa" />
+              <g
+                text-anchor="middle"
+                font-family="sans-serif"
+                font-weight="600"
+                font-size="16"
+                fill="#74360f"
+              >
+                <text x="44" y="39">F.Cu</text>
+                <text x="296" y="39">F.Cu</text>
+                <text x="170" y="37">Top only</text>
+                <text x="170" y="56">blocked</text>
+                <text x="170" y="142" fill="#006953">B.Cu</text>
+                <text x="80" y="114" fill="#0c4038">Via 1</text>
+                <text x="260" y="114" fill="#0c4038">Via 2</text>
+              </g>
+            </svg>
+            <figcaption>
+              <strong>Force the crossing.</strong> Separate two top SMD pads with an edge-to-edge
+              top barrier. Require legal vias down and back, a bottom trace, one connected copper
+              group, zero airwires and clean DRC. Remove either via and the connection must break.
+            </figcaption>
+          </figure>
+          <p>
+            <strong>No path.</strong> Block both layers across the board. Expect a bounded failure
+            with the affected net, blocked layers and obstacle IDs. Keep the airwire visible and
+            leave no partial tracks or orphan vias.
+          </p>
+        </section>
+        <section id="devices" aria-labelledby="devices-heading">
+          <header>
+            <a class="back" href="#top" aria-label="Back to contents">↑ Contents</a>
+            <div class="eyebrow"><span>06 / 07</span> Design checks</div>
+            <h2 id="devices-heading">What counts as complete</h2>
+          </header>
+          <p class="lede">
+            Validate electrical intent against a verified pin map and the requested circuit. DRC
+            checks physical rules. A clean report alone cannot prove electrical correctness.
+          </p>
+          <h3>Resolve the device before wiring it</h3>
+          <p>
+            A <strong>device</strong> defines electrical functions. A
+            <strong>package</strong> defines the physical pin numbering for that variant. A
+            <strong>footprint</strong> defines the board lands. Record the exact part, package,
+            source drawing and verified function → pin → land mapping.
+            <code>validatePinNets</code> in <code>src/pan/parts.ts</code> checks pad and net
+            existence. It cannot infer a charger pinout from a matching package.
+          </p>
+          <dl class="rows">
+            <div>
+              <dt>Unassigned pins</dt>
+              <dd>
+                List every pin without a net by reference and number. Distinguish documented
+                no-connects from missing required assignments. Zero airwires can coexist with an
+                unwired board.
+              </dd>
+            </div>
+            <div>
+              <dt>Unknown functions</dt>
+              <dd>
+                Report missing or conflicting mapping evidence even on assigned pins. Request
+                clarification if intent is ambiguous. Never guess from pad order.
+              </dd>
+            </div>
+            <div>
+              <dt>Unrouted</dt>
+              <dd>
+                Use <code>connectivityReport</code> for net islands and airwires. Use
+                <code>src/shared/pin-routing.ts</code> for per-pin detail. Two locally connected
+                groups can still form a broken net.
+              </dd>
+            </div>
+            <div>
+              <dt>Violations</dt>
+              <dd>
+                Run <code>runDrc</code> in <code>src/shared/drc/drc.ts</code> after refill. Report
+                severity, rule, objects, location and layer for the checked version.
+              </dd>
+            </div>
+          </dl>
+          <h3>Fix shared lands and malformed labels</h3>
+          <p>
+            <strong>USB-C.</strong> <code>src/shared/footprints/connectors-usb.ts</code> expands
+            each contact number into a pad. Represent a shared contact such as A12 and B1 as one
+            physical land with both logical pins. Reject conflicting net assignments. Emit one
+            copper and mask shape per land. Verify that distinct pads with a narrow mask dam still
+            trigger <code>maskSliver</code>.
+          </p>
+          <p>
+            <strong>Labels.</strong> Resolve label text, anchor, side, size and rotation to native
+            silkscreen <code>ArtItem</code> geometry using <code>src/shared/model/schema.ts</code>.
+            Reject the malformed six-label batch atomically. Return indexed field errors and retry
+            the corrected batch. Verify exactly six readable labels in the preview and accepted
+            board.
+          </p>
+          <h3>Bound the correction loop</h3>
+          <p>
+            Inspect blockers, change the relevant assignment, placement, route or label, then refill
+            and validate again. Compare outstanding IDs and counts across attempts. Stop on success,
+            a repeated state without improvement, the attempt or time limit, or cancellation. For a
+            valid partial result, mark the proposal <strong>Incomplete</strong> and list blockers
+            and attempted fixes. Never present it as ready to fabricate.
+          </p>
+        </section>
+        <section id="delivery" aria-labelledby="delivery-heading">
+          <header>
+            <a class="back" href="#top" aria-label="Back to contents">↑ Contents</a>
+            <div class="eyebrow"><span>07 / 07</span> Delivery</div>
+            <h2 id="delivery-heading">Milestones and release gates</h2>
+          </header>
+          <p>
+            Start each milestone with a failing end-to-end test in the closest existing fixture. M7
+            and M8 can start alongside M1. Deliver R1 before integrating the initial tools.
+          </p>
+          <table
+            class="roadmap"
+            aria-label="Milestones, repositories, dependencies and acceptance tests"
+          >
+            <thead>
+              <tr>
+                <th scope="col">Milestone</th>
+                <th scope="col">Repo · requires</th>
+                <th scope="col">Acceptance proof</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row"><span class="num">M0 · Done</span>CLI removal</th>
+                <td>pancb · ddbb0c6</td>
+                <td>
+                  CLI, desktop command socket and workspace edit mode removed. Desktop and
+                  <code>pancb/sdk</code> retained.
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><span class="num">M1</span>Direct transport</th>
+                <td>Pan + pancb · M0</td>
+                <td>
+                  Each real provider discovers and calls a loopback test tool without prompting.
+                  Verify the result, denied project file writes, general bridge off and visible
+                  failure for a dead endpoint.
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><span class="num">M2</span>Session reuse</th>
+                <td>Pan + pancb · M1</td>
+                <td>
+                  Fake daemon in <code>test/pan.e2e.test.ts</code> observes one start and seven
+                  sends per saved or unsaved conversation. Test Clear, project and provider changes,
+                  restart, Stop, progress and idle expiry.
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><span class="num">M3</span>Draft transactions</th>
+                <td>pancb · M2</td>
+                <td>
+                  Race writes, cancel mid-call and deliver late results. A failed operation rolls
+                  back the batch. External edits and replay mismatches invalidate review.
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><span class="num">M4</span>Tool contract</th>
+                <td>pancb · M3 + R1</td>
+                <td>
+                  Exercise all seven tools in both modes with identical availability. Correct a bad
+                  pin from feedback. Retire JSON paths.
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><span class="num">M5</span>Live views</th>
+                <td>pancb · M3–M4</td>
+                <td>
+                  Extend <code>test/pan-drawer.e2e.test.ts</code>. Both views advance before
+                  submission. Stale frames, disconnect and Discard leave no draft in saved,
+                  recovered or exported data.
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><span class="num">M6</span>LED integration</th>
+                <td>pancb · M5 + R1</td>
+                <td>
+                  Start blank. Place an LED, series resistor and header. Verify polarity, net
+                  assignments, connected copper and clean DRC. Prove Discard, Accept and one Undo.
+                  This slice alone cannot ship.
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><span class="num">M7</span>Two-layer routing</th>
+                <td>pancb · independent start</td>
+                <td>
+                  Deliver R1 early for M4, then R2–R4. Pass
+                  <a href="#transition">forced crossing and no-path tests</a>, bottom placement,
+                  multi-net retry and both-side refill in <code>test/routing-drc.test.ts</code>.
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><span class="num">M8</span>Verified devices</th>
+                <td>pancb · independent start</td>
+                <td>
+                  Verify TP4057 and USB-C pin maps. Prove shared lands, conflicting-net rejection
+                  and real mask errors with <code>test/footprints.test.ts</code> and DRC fixtures.
+                </td>
+              </tr>
+              <tr>
+                <th scope="row"><span class="num">M9</span>Correction loop</th>
+                <td>pancb · M6–M8</td>
+                <td>
+                  Correct six labels and incomplete wiring from tool results. Stalled attempts stop
+                  with blockers. Unassigned required pins prevent a false success.
+                </td>
+              </tr>
+              <tr id="charger">
+                <th scope="row"><span class="num">M10</span>TP4057 release</th>
+                <td>Pan + pancb · M9</td>
+                <td>
+                  Replay the incident and repeat real Codex, Claude and Agy smoke tests with the
+                  complete toolset. Confirm session reuse, draft edits and user-only acceptance.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="note warn">
+            <strong>Ship only when all gates pass.</strong> Compare the 15-component charger against
+            the verified circuit pin by pin. Require all intended nets connected by real copper,
+            filled pours on both sides, six correct labels, zero airwires and zero DRC errors.
+            Reopen the accepted board and match the review. Pass the separate two-layer fixture even
+            if the charger routes entirely on top.
+          </div>
+        </section>
+      </main>
+    </div>
+  </body>
+</html>
