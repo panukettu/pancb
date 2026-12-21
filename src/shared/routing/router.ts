@@ -1,6 +1,7 @@
 import { difference, type Paths64 } from "clipper2-ts";
 
 import type {
+  ArtItem,
   BoardDocument,
   BoardRoutes,
   CopperLayer,
@@ -8,7 +9,8 @@ import type {
   TrackSegment,
   Via,
 } from "../../types.ts";
-import { compileAllArt } from "../art/recipes.ts";
+import { resolveAnchoredArt } from "../art/motifs.ts";
+import { artShapePaths, compileAllArt, type CompiledArtLayer } from "../art/recipes.ts";
 import { boardAreaIndex, isInsideBoardArea, type BoardAreaIndex } from "./board-area.ts";
 import {
   SpatialIndex,
@@ -108,6 +110,37 @@ interface Block {
   id: string;
   paths: Paths64;
 }
+function artPaths(doc: BoardDocument, entry: CompiledArtLayer, source?: ArtItem): Paths64 {
+  if (entry.polarity === "dark" && source) {
+    return artShapePaths(resolveAnchoredArt(doc, source));
+  }
+  return entry.polygons.map((path) => path.map(toNm));
+}
+
+function sameNetDarkArt(entry: CompiledArtLayer, source: ArtItem | undefined, netId: string) {
+  return (
+    entry.polarity === "dark" && Boolean(netId) && source?.netId === netId && !source.isolatedCopper
+  );
+}
+
+function artBlock(
+  doc: BoardDocument,
+  entry: CompiledArtLayer,
+  source: ArtItem | undefined,
+  netId: string,
+  reqGap: number,
+  netMap: Map<string, number>,
+): Block | undefined {
+  if (sameNetDarkArt(entry, source, netId)) {
+    return undefined;
+  }
+  const artGap = entry.polarity === "dark" ? (netMap.get(source?.netId ?? "") ?? 0) : 0;
+  return {
+    id: entry.sourceArtId,
+    paths: offset(artPaths(doc, entry, source), Math.max(reqGap, artGap)),
+  };
+}
+
 export function routingObstacles(
   doc: BoardDocument,
   netId: string,
@@ -119,19 +152,19 @@ export function routingObstacles(
   const reqGap = Math.max(doc.rules.minClearanceMm, netMap.get(netId) ?? 0, gapMm);
   const items = [...board.route, ...board.zone, ...keepoutCopper(doc)];
   const blocks = items.filter((i) => i.layers.includes(layer) && i.netId !== netId);
-  const art = compileAllArt(doc).layers.filter((a) => a.layer === layer);
+  const artById = new Map(doc.art.map((item) => [item.id, item]));
+  const art = compileAllArt(doc)
+    .layers.filter((a) => a.layer === layer)
+    .flatMap((a) => {
+      const block = artBlock(doc, a, artById.get(a.sourceArtId), netId, reqGap, netMap);
+      return block ? [block] : [];
+    });
   return [
     ...blocks.map((i) => ({
       id: i.id,
       paths: offset(i.paths, Math.max(reqGap, netMap.get(i.netId) ?? 0)),
     })),
-    ...art.map((a) => ({
-      id: a.sourceArtId,
-      paths: offset(
-        a.polygons.map((path) => path.map(toNm)),
-        reqGap,
-      ),
-    })),
+    ...art,
   ];
 }
 

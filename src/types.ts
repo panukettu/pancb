@@ -714,15 +714,19 @@ export interface DevicePin {
   notes?: string;
 }
 
-export interface DeviceSource {
-  manufacturer: string;
-  mpn: string;
+interface PinEvidence {
   document: string;
   revision?: string;
   url: string;
   verifiedAt: string;
   limitations: string[];
 }
+
+export type DeviceSource = PinEvidence &
+  (
+    | { kind: "datasheet"; manufacturer: string; mpn: string }
+    | { kind: "board-convention"; manufacturer?: never; mpn?: never }
+  );
 
 export interface DeviceDefinition {
   id: string;

@@ -2,7 +2,7 @@ import { z } from "zod";
 
 import { footprintPinNumbers, findPadNetConflicts } from "../../shared/footprints/index.ts";
 import type { BoardDocument, BoardOp, Net } from "../../types.ts";
-import { edit, fail, id, padRef, stamp } from "./contract.ts";
+import { edit, fail, id, native, padRef, stamp } from "./contract.ts";
 import { findComponent, unlocked } from "./parts.ts";
 
 const group = z
@@ -10,6 +10,7 @@ const group = z
     netId: id.optional(),
     name: id.optional(),
     netClass: id.optional(),
+    minWidthMm: native.nets.element.shape.minWidthMm,
     pins: z.array(padRef).min(1),
   })
   .refine((g) => g.netId || g.name, "Supply an existing netId or a net name.");
@@ -28,7 +29,12 @@ function resolveNet(nets: Net[], g: Group, i: number) {
   if (net) {
     return existing(net, g, i);
   }
-  return { id: crypto.randomUUID(), name: g.name ?? "", netClass: g.netClass ?? "Default" };
+  return {
+    id: crypto.randomUUID(),
+    name: g.name ?? "",
+    netClass: g.netClass ?? "Default",
+    minWidthMm: g.minWidthMm,
+  };
 }
 
 function existing(net: Net, g: Group, i: number) {
@@ -37,6 +43,15 @@ function existing(net: Net, g: Group, i: number) {
   }
   if (g.netClass && net.netClass !== g.netClass) {
     fail("net_mismatch", `Existing net class is ${net.netClass}.`, "netClass", g.netClass, i);
+  }
+  if (g.minWidthMm !== undefined && net.minWidthMm !== g.minWidthMm) {
+    fail(
+      "net_mismatch",
+      "Omit minWidthMm to use the existing net width.",
+      "minWidthMm",
+      g.minWidthMm,
+      i,
+    );
   }
   return net;
 }
@@ -125,7 +140,7 @@ function applyAssignments(doc: BoardDocument, changes: Assignments, ops: BoardOp
 }
 
 export const connectPins = edit(
-  "Assign component pin numbers by net. Reuse an ID or create a net by name. Other pins retain their assignments.",
+  "Assign component pin numbers by net. Reuse an ID or create a net by name with optional minWidthMm. Other pins retain their assignments.",
   stamp.extend({ nets: z.array(group).min(1) }),
   ({ workingDocument }, args) => connect(workingDocument, args.nets),
 );
