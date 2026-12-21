@@ -467,6 +467,7 @@ function routed(doc: BoardDocument, result: routing.RouteResult) {
   if (!applied.ok) {
     throw new Error(applied.error);
   }
+  expect(result.drc.revision).toBe(applied.document.revision);
   expect(computeConnectivity(applied.document)).toEqual(result.connectivity);
   expect(runDrc(applied.document).violations).toEqual(result.drc.violations);
   return applied.document;
@@ -701,24 +702,24 @@ test("both planes refill before routing, connectivity and DRC, and replay with t
     zone({
       id: "back-plane",
       layer: "B.Cu",
-      netId: "b",
-      outline: rect(0, 11, 20, 8),
+      netId: "a",
+      removeIslands: true,
+      outline: rect(7, 4, 4, 2),
       filledPolygons: [rect(0, 0, 20, 20)],
     }),
   ];
   expect(computeConnectivity(doc).unroutedCount).toBe(2);
+  expect(fillAllZones(doc).routes.zones[1]!.filledPolygons).toEqual([]);
   const result = routing.routeAll(doc);
   const done = routed(doc, result);
   expect(result.ops.filter((o) => o.op === "upsert-zone")).toHaveLength(2);
   expect(done.routes.tracks.every((t) => t.netId === "a")).toBeTrue();
   expect(done.routes.vias).toHaveLength(2);
-  for (const z of done.routes.zones) {
-    expect(inside(z.filledPolygons!, 4, 15)).toBeTrue();
-    expect(inside(z.filledPolygons!, 9, 5)).toBeFalse();
-  }
+  expect(inside(done.routes.zones[0]!.filledPolygons!, 4, 15)).toBeTrue();
+  expect(inside(done.routes.zones[1]!.filledPolygons!, 9, 5)).toBeTrue();
   expect(done.routes.zones).toEqual(fillAllZones(done).routes.zones);
   expect(computeConnectivity(done).unroutedCount).toBe(0);
-  expect(runDrc(done).errors).toBe(0);
+  expect(runDrc(done).violations).toEqual([]);
 });
 
 test("failed retry keeps the original complete connection with its airwire blocker", () => {
@@ -754,4 +755,37 @@ test("a foreign filled plane blocks the only remaining layer and reports its ID"
   expect(failed.routes.tracks).toEqual([]);
   expect(failed.routes.vias).toEqual([]);
   expect(result.connectivity.unroutedCount).toBe(1);
+});
+
+test("invalid route requests preserve dirty zones and the input revision", () => {
+  const doc = board();
+  doc.routes.zones = [zone()];
+  for (const result of [
+    routing.routeNet(doc, "missing"),
+    routing.routeNet(doc, "a", { gridMm: 0 }),
+    routing.routeConnection(doc, first, { ...second, number: "9" }),
+    routing.ripUp(doc, "missing", { draftRouteIds: [] }),
+    routing.routeAll(doc, { netIds: ["a", "missing"] }),
+  ]) {
+    expect(result.ops).toEqual([]);
+    expect(result.blockers.length).toBeGreaterThan(0);
+    expect(result.drc.revision).toBe(doc.revision);
+    expect(result.connectivity).toEqual(computeConnectivity(doc));
+  }
+});
+
+test("a plated endpoint can land directly on bottom without an extra via", () => {
+  const doc = board();
+  doc.footprints["plated"] = { ...footprint(), id: "plated", mount: "tht" };
+  const pad = doc.footprints["plated"]!.pads[0]!;
+  pad.mount = "tht";
+  pad.drillMm = 0.5;
+  doc.components[0]!.mount = "tht";
+  doc.components[0]!.footprintId = "plated";
+  doc.components[1]!.side = "bottom";
+  const result = routing.routeNet(doc, "a");
+  const done = routed(doc, result);
+  expect(done.routes.tracks).toMatchObject([{ layer: "B.Cu" }]);
+  expect(done.routes.vias).toEqual([]);
+  expect(runDrc(done).violations).toEqual([]);
 });

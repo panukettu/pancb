@@ -138,7 +138,8 @@ function result(before: BoardDocument, state: State, ids: string[]): RouteResult
   const ops = operations(before, doc);
   const connectivity = computeConnectivity(doc);
   const nets = ids.map((id) => netReport(state, id, ops, connectivity.airwires));
-  return { ops, nets, blockers, connectivity, drc };
+  const revision = ops.length ? before.revision + 1 : before.revision;
+  return { ops, nets, blockers, connectivity, drc: { ...drc, revision } };
 }
 
 function endpoints({ from, to }: Pair) {
@@ -217,11 +218,18 @@ function failed(state: State, pair: Pair, search: GridSearch, limit: Budget) {
   return false;
 }
 
+function joined(doc: BoardDocument, { from, to }: Pair) {
+  const { route, groups } = getBoardCopper(doc);
+  const a = route.find((p) => p.id === from.id && p.pad === from.pad);
+  const b = route.find((p) => p.id === to.id && p.pad === to.pad);
+  return a && b && groups.root(a) === groups.root(b);
+}
+
 function verify(state: State, pair: Pair, path: Path) {
   const doc = append(state.doc, path);
   const drc = runDrc(doc);
   const errors = newErrors(state.drc, drc);
-  if (drc.unroutedCount >= state.drc.unroutedCount) {
+  if (!joined(doc, pair) || drc.unroutedCount >= state.drc.unroutedCount) {
     state.blockers.push({
       ...endpoints(pair),
       code: "unconnected",
@@ -301,29 +309,33 @@ function invalid(doc: BoardDocument, net: Net | undefined, options: RouteOptions
   return invalidVia(doc, net, options);
 }
 
-function valid(state: State, netId: string, options: RouteOptions) {
-  const net = state.doc.nets.find((n) => n.id === netId);
-  const code = invalid(state.doc, net, options);
-  if (code) {
-    state.blockers.push({ netId, code, itemIds: [netId] });
-  }
-  return !code;
+function rejected(doc: BoardDocument, ids: string[], blockers: RouteBlocker[]) {
+  return result(doc, { doc, drc: runDrc(doc), blockers }, ids);
+}
+
+function validate(doc: BoardDocument, ids: string[], options: RouteAllOptions) {
+  const { maxRetries = 3 } = options;
+  const invalidRetries = !Number.isSafeInteger(maxRetries) || maxRetries < 0;
+  return ids.flatMap((netId) => {
+    const net = doc.nets.find((n) => n.id === netId);
+    const code = invalidRetries ? "invalid-options" : invalid(doc, net, options);
+    return code ? [{ netId, code, itemIds: [netId] }] : [];
+  });
 }
 
 function endpointNet(a?: Copper, b?: Copper) {
   return a?.netId ?? b?.netId ?? "";
 }
 
-function resolvePair(state: State, from: PadRef, to: PadRef): Pair | undefined {
-  const a = padAt(state.doc, from);
-  const b = padAt(state.doc, to);
+function resolvePair(doc: BoardDocument, from: PadRef, to: PadRef): Pair | RouteBlocker {
+  const a = padAt(doc, from);
+  const b = padAt(doc, to);
   if (a && b && a.netId && a.netId === b.netId) {
     return { from: a, to: b };
   }
   const code = a && b ? "net-mismatch" : "unknown-pad";
   const netId = endpointNet(a, b);
-  state.blockers.push({ netId, code, from, to, itemIds: [from.componentId, to.componentId] });
-  return undefined;
+  return { netId, code, from, to, itemIds: [from.componentId, to.componentId] };
 }
 
 export function routeConnection(
@@ -332,14 +344,17 @@ export function routeConnection(
   to: PadRef,
   options: RouteOptions = {},
 ): RouteResult {
-  const state = initial(doc);
-  const pair = resolvePair(state, from, to);
-  if (!pair) {
-    return result(doc, state, []);
+  const pair = resolvePair(doc, from, to);
+  if ("code" in pair) {
+    return rejected(doc, [], [pair]);
   }
   const { netId } = pair.from;
-  const { groups } = getBoardCopper(state.doc);
-  if (valid(state, netId, options) && groups.root(pair.from) !== groups.root(pair.to)) {
+  const issues = validate(doc, [netId], options);
+  if (issues.length) {
+    return rejected(doc, [netId], issues);
+  }
+  const state = initial(doc);
+  if (!joined(state.doc, pair)) {
     connect(state, pair, options, budget(options));
   }
   return result(doc, state, [netId]);
@@ -359,9 +374,6 @@ function pairs(doc: BoardDocument, netId: string) {
 }
 
 function joinNet(state: State, netId: string, options: RouteOptions) {
-  if (!valid(state, netId, options)) {
-    return;
-  }
   const start = state.blockers.length;
   const limit = budget(options);
   while (pairs(state.doc, netId).some((pair) => connect(state, pair, options, limit))) {
@@ -374,9 +386,7 @@ export function routeNet(
   netId: string,
   options: RouteOptions = {},
 ): RouteResult {
-  const state = initial(doc);
-  joinNet(state, netId, options);
-  return result(doc, state, [netId]);
+  return routeAll(doc, { ...options, netIds: [netId] });
 }
 
 function priority(doc: BoardDocument, net: Net) {
@@ -439,12 +449,20 @@ function recover(doc: BoardDocument, first: State, ids: string[], options: Route
 
 export function routeAll(doc: BoardDocument, options: RouteAllOptions = {}): RouteResult {
   const ids = order(doc, options);
+  const issues = validate(doc, ids, options);
+  if (issues.length) {
+    return rejected(doc, ids, issues);
+  }
   const first = initial(doc);
   runPass(first, ids, options, 0);
-  return result(doc, recover(doc, first, ids, options), ids);
+  const best = ids.length > 1 ? recover(doc, first, ids, options) : first;
+  return result(doc, best, ids);
 }
 
 export function ripUp(doc: BoardDocument, netId: string, options: RouteOwnership): RouteResult {
+  if (!doc.nets.some((n) => n.id === netId)) {
+    return rejected(doc, [], [{ netId, code: "unknown-net", itemIds: [netId] }]);
+  }
   const locked = protectedIds(doc, options);
   const routes = editable(doc, locked).filter(([root]) => root.netId === netId);
   const remove = new Set(routes.flatMap(([, items]) => items.map((i) => i.id)));
