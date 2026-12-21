@@ -34,6 +34,7 @@ export interface RouteRequest {
   layer: CopperLayer;
   mode: "45deg" | "90deg" | "any" | "arc" | "bezier";
   widthMm?: number;
+  clearanceMm?: number;
   mid?: Point2D;
   cp1?: Point2D;
   cp2?: Point2D;
@@ -102,16 +103,24 @@ interface Passage {
   obstacles: SpatialIndex<Block>;
 }
 interface Block {
+  id: string;
   paths: Paths64;
 }
 function passage(doc: BoardDocument, req: RouteRequest): Passage {
   const board = getBoardCopper(doc);
   const netMap = netClearanceMap(doc);
-  const reqGap = Math.max(doc.rules.minClearanceMm, netMap.get(req.netId) ?? 0);
+  const reqGap = Math.max(
+    doc.rules.minClearanceMm,
+    netMap.get(req.netId) ?? 0,
+    req.clearanceMm ?? 0,
+  );
   const items = [...board.route, ...board.zone, ...keepoutCopper(doc)];
   const blocks = items.filter((i) => i.layers.includes(req.layer) && i.netId !== req.netId);
   const obstacles = new SpatialIndex(
-    blocks.map((i) => ({ paths: offset(i.paths, Math.max(reqGap, netMap.get(i.netId) ?? 0)) })),
+    blocks.map((i) => ({
+      id: i.id,
+      paths: offset(i.paths, Math.max(reqGap, netMap.get(i.netId) ?? 0)),
+    })),
   );
   return { doc, req, obstacles, areaIndex: boardAreaIndex(doc, doc.rules.minCopperToEdgeMm) };
 }
@@ -195,7 +204,11 @@ function length(tracks: TrackSegment[]) {
   }
   return total;
 }
-export function walkaroundRoute(doc: BoardDocument, req: RouteRequest): TrackSegment[] {
+export function walkaroundRoute(
+  doc: BoardDocument,
+  req: RouteRequest,
+  blocked?: string[],
+): TrackSegment[] {
   const space = passage(doc, req);
   const direct = buildRouteSegments(doc, req);
   const blocks = collisions(space, direct);
@@ -205,6 +218,7 @@ export function walkaroundRoute(doc: BoardDocument, req: RouteRequest): TrackSeg
   if (!blocks.length) {
     return direct;
   }
+  blocked?.push(...blocks.map((b) => b.id));
   const candidates = bypasses(space, blocks, direct[0]?.widthMm ?? doc.rules.minTrackWidthMm);
   return (
     candidates

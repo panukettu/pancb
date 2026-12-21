@@ -12,3 +12,12 @@ export {
 export { fillAllZones, fillZone, invalidateZonesForBounds } from "./pours.ts";
 export { generateTeardropPolygon } from "./teardrops.ts";
 export { exportSpecctraDsn, importSpecctraSes } from "./dsn-ses.ts";
+export {
+  routeConnection,
+  routeNet,
+  type RouteOptions,
+  type PadRef,
+  type RouteBlocker,
+  type RouteResult,
+  type NetRoute,
+} from "./autoroute.ts";

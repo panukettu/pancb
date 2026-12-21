@@ -1,6 +1,8 @@
 import { expect, test } from "bun:test";
 
 import { FAB_PROFILES, getFabProfile, runDrc, createDrcRunner } from "../src/shared/drc/index.ts";
+import { applyBoardPatch } from "../src/shared/model/ops.ts";
+import * as routing from "../src/shared/routing/index.ts";
 import {
   buildRouteSegments,
   computeConnectivity,
@@ -91,9 +93,7 @@ function board(): BoardDocument {
     board: {
       outline: {
         start: p(0, 0),
-        edges: rect(0, 0, 20, 20)
-          .slice(1)
-          .map((to) => ({ kind: "line", to })),
+        edges: [...rect(0, 0, 20, 20), p(0, 0)].slice(1).map((to) => ({ kind: "line", to })),
       },
       cutouts: [],
       slots: [],
@@ -457,4 +457,66 @@ test("clearance follows the arc and cubic away from the straight chord", () => {
     cp2: p(11, 9),
   });
   expect(codes(doc)).toEqual(["clearance"]);
+});
+
+const first = { componentId: "J1", number: "1" };
+const second = { componentId: "J2", number: "1" };
+
+function routed(doc: BoardDocument, result: routing.RouteResult) {
+  const applied = applyBoardPatch(doc, { baseRevision: doc.revision, ops: result.ops });
+  if (!applied.ok) {
+    throw new Error(applied.error);
+  }
+  expect(computeConnectivity(applied.document)).toEqual(result.connectivity);
+  expect(runDrc(applied.document).violations).toEqual(result.drc.violations);
+  return applied.document;
+}
+
+test("automatic pad routing mirrors rotated bottom lands and joins only disconnected groups", () => {
+  const doc = board();
+  doc.footprints["tp"]!.pads[0]!.x = 1;
+  for (const component of doc.components) {
+    component.side = "bottom";
+    component.rotDeg = 90;
+  }
+  doc.components.push({ ...part("J3", 15, 11), side: "bottom", rotDeg: 90 });
+  doc.nets[0]!.minWidthMm = 0.4;
+  const pair = routing.routeConnection(doc, first, second);
+  const partial = routed(doc, pair);
+  expect(partial.routes.tracks).toMatchObject([
+    { start: p(3, 4), end: p(15, 4), layer: "B.Cu", widthMm: 0.4 },
+  ]);
+  expect(pair.nets[0]!.groups).toHaveLength(2);
+  expect(pair.connectivity.unroutedCount).toBe(1);
+  expect(doc.routes.tracks).toEqual([]);
+  const result = routing.routeNet(partial, "a");
+  expect(result.blockers).toEqual([]);
+  const done = routed(partial, result);
+  expect(done.routes.tracks).toHaveLength(2);
+  expect(runDrc(done).violations).toEqual([]);
+  expect(routing.routeNet(done, "a").ops).toEqual([]);
+});
+
+test("route blockers identify unknown, mismatched and inaccessible pads", () => {
+  const doc = board();
+  doc.components.push(part("J3", 9, 7, "b"));
+  expect(routing.routeConnection(doc, first, { ...second, number: "2" }).blockers[0]?.code).toBe(
+    "unknown-pad",
+  );
+  expect(
+    routing.routeConnection(doc, first, { ...second, componentId: "J3" }).blockers[0]?.code,
+  ).toBe("net-mismatch");
+  doc.keepouts.push({ id: "shield", layer: "F.Cu", shape: rect(3.6, 0, 0.4, 20) });
+  const result = routing.routeNet(doc, "a", { clearanceMm: 0.6 });
+  expect(result.ops).toEqual([]);
+  expect(result.blockers).toContainEqual(
+    expect.objectContaining({
+      netId: "a",
+      from: first,
+      to: second,
+      layer: "F.Cu",
+      itemIds: ["shield"],
+      code: "clearance",
+    }),
+  );
 });
