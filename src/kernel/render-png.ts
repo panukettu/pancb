@@ -4,6 +4,7 @@ import { fromPaths64, polygonsWithHoles } from "../shared/art/geometry.ts";
 import { resolveAnchoredArt } from "../shared/art/motifs.ts";
 import { artShapePaths } from "../shared/art/recipes.ts";
 import type {
+  BBox2D,
   FootprintGraphic,
   BoardDocument,
   MaskColor,
@@ -35,6 +36,7 @@ export interface RenderOptions {
   width?: number;
   height?: number;
   backlight?: boolean;
+  region?: BBox2D;
 }
 
 type Point = Point2D;
@@ -218,6 +220,17 @@ function intersect(xs: number[], a: Point | undefined, b: Point, y: number) {
   }
 }
 
+function viewBounds(o: RenderOptions, outline: Point[], t: number) {
+  const box = o.region;
+  const frame = box
+    ? [
+        { x: box.minX, y: box.minY },
+        { x: box.maxX, y: box.maxY },
+      ]
+    : outline;
+  return bounds(frame.flatMap((p) => [project(p, o, 0), project(p, o, -t)]));
+}
+
 class Raster {
   readonly options: RenderOptions;
   readonly width: number;
@@ -241,7 +254,7 @@ class Raster {
     }
     this.stride = this.width * 3 + 1;
     this.pixels = new Uint8Array(this.stride * this.height);
-    const b = bounds(outline.flatMap((p) => [project(p, o, 0), project(p, o, -t)]));
+    const b = viewBounds(o, outline, t);
     this.scale =
       Math.min(this.width / (b.right - b.left), this.height / (b.top - b.bottom)) *
       (o.view === "3d" ? 0.78 : 0.92);
