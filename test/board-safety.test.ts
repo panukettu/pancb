@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
 
-import { silkscreenMarkOps } from "../src/mainview/studio/silkscreen-marks.ts";
+import {
+  defaultMarkForPart,
+  silkscreenMarkOps,
+  type SilkscreenMarkKind,
+} from "../src/mainview/studio/silkscreen-marks.ts";
 import { compileAllArt } from "../src/shared/art/index.ts";
 import { runDrc } from "../src/shared/drc/index.ts";
 import {
@@ -10,8 +14,13 @@ import {
   parseExcellon,
   parseGerber,
 } from "../src/shared/export/index.ts";
-import { generateFootprint, importKicadMod } from "../src/shared/footprints/index.ts";
+import {
+  generateDeviceFootprint,
+  generateFootprint,
+  importKicadMod,
+} from "../src/shared/footprints/index.ts";
 import { applyBoardPatch, createEmptyBoard, rectContour } from "../src/shared/model/index.ts";
+import { resolvePadPosition } from "../src/shared/routing/index.ts";
 import type {
   ArtItem,
   BoardDocument,
@@ -280,3 +289,113 @@ test.each([0, 90, 215])(
     expect(gap("bottom")).toBeCloseTo(gap("top"), 4);
   },
 );
+
+function centroid(points: Point2D[]): Point2D {
+  const sum = points.reduce((acc, p) => ({ x: acc.x + p.x, y: acc.y + p.y }), { x: 0, y: 0 });
+  return { x: sum.x / points.length, y: sum.y / points.length };
+}
+
+function minDistance(points: Point2D[], target: Point2D): number {
+  return Math.min(...points.map((p) => Math.hypot(p.x - target.x, p.y - target.y)));
+}
+
+function addedSilkPoints(
+  baseDoc: BoardDocument,
+  doc: BoardDocument,
+  side: "top" | "bottom",
+): Point2D[] {
+  const ext = side === "top" ? "GTO" : "GBO";
+  const dark = (d: BoardDocument) => gerber(d, ext).regions.filter((r) => r.polarity === "dark");
+  const added = dark(doc).slice(dark(baseDoc).length);
+  expect(added.length).toBeGreaterThan(0);
+  return added.flatMap((r) => r.contours.flat());
+}
+
+function closestFlash(doc: BoardDocument, side: "top" | "bottom", target: Point2D): Point2D {
+  const flashes = gerber(doc, side === "top" ? "GTL" : "GBL").flashes;
+  const match = flashes.find((f) => Math.hypot(f.x - target.x, f.y - target.y) < 0.02);
+  if (!match) throw new Error(`missing pad flash near ${target.x},${target.y}`);
+  return match;
+}
+
+function markDoc(
+  footprint: EmbeddedFootprint,
+  partInit: Partial<ComponentInstance> & { id: string },
+  kind: SilkscreenMarkKind,
+) {
+  const baseDoc = board();
+  place(baseDoc, footprint, partInit);
+  const [part] = baseDoc.components;
+  const ops = silkscreenMarkOps(kind, {
+    doc: baseDoc,
+    recipe: "silkscreen",
+    side: part!.side,
+    part,
+  });
+  const result = applyBoardPatch(baseDoc, { baseRevision: baseDoc.revision, ops });
+  if (!result.ok) throw new Error(result.error);
+  return { baseDoc, doc: result.document, part: result.document.components[0]! };
+}
+
+function assertMarkCloserToPad(
+  baseDoc: BoardDocument,
+  doc: BoardDocument,
+  part: ComponentInstance,
+  nearNumber: string,
+  farNumber: string,
+) {
+  const fp = doc.footprints[part.footprintId]!;
+  const near = resolvePadPosition(
+    part,
+    fp.pads.find((p) => p.number === nearNumber)!,
+  );
+  const far = resolvePadPosition(
+    part,
+    fp.pads.find((p) => p.number === farNumber)!,
+  );
+  const nearFlash = closestFlash(doc, part.side, near);
+  const farFlash = closestFlash(doc, part.side, far);
+  const compiled = centroid(artPoints(doc));
+  expect(Math.hypot(compiled.x - near.x, compiled.y - near.y)).toBeLessThan(
+    Math.hypot(compiled.x - far.x, compiled.y - far.y),
+  );
+  const exported = addedSilkPoints(baseDoc, doc, part.side);
+  expect(minDistance(exported, nearFlash)).toBeLessThan(minDistance(exported, farFlash));
+}
+
+test.each([
+  ["top", 0],
+  ["top", 90],
+  ["top", 180],
+  ["top", 215],
+  ["bottom", 0],
+  ["bottom", 90],
+  ["bottom", 180],
+  ["bottom", 215],
+] as const)(
+  "led-0603-k1 polarity, minus and cathode marks align with physical K and A on %s at %d°",
+  (side, rotDeg) => {
+    const fp = generateDeviceFootprint("led-0603-k1");
+    const init = { id: "D1", deviceId: "led-0603-k1", side, rotDeg };
+    const cathode = markDoc(fp, init, "cathode");
+    expect(defaultMarkForPart(fp, cathode.part)).toBe("cathode");
+    assertMarkCloserToPad(cathode.baseDoc, cathode.doc, cathode.part, "1", "2");
+    const minus = markDoc(fp, init, "minus");
+    assertMarkCloserToPad(minus.baseDoc, minus.doc, minus.part, "1", "2");
+    const plus = markDoc(fp, init, "polarity");
+    assertMarkCloserToPad(plus.baseDoc, plus.doc, plus.part, "2", "1");
+  },
+);
+
+test("generic smd-led and battery-holder do not assume K on pad 1", () => {
+  for (const family of ["smd-led", "battery-holder"] as const) {
+    const fp = generateFootprint(family);
+    const plus = markDoc(fp, { id: "P1", side: "top", rotDeg: 0 }, "polarity");
+    expect(defaultMarkForPart(fp, plus.part)).toBe("polarity");
+    assertMarkCloserToPad(plus.baseDoc, plus.doc, plus.part, "1", "2");
+    const minus = markDoc(fp, { id: "P1", side: "top", rotDeg: 0 }, "minus");
+    assertMarkCloserToPad(minus.baseDoc, minus.doc, minus.part, "2", "1");
+    const cathode = markDoc(fp, { id: "P1", side: "top", rotDeg: 0 }, "cathode");
+    assertMarkCloserToPad(cathode.baseDoc, cathode.doc, cathode.part, "2", "1");
+  }
+});

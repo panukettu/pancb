@@ -3,11 +3,12 @@ import { expect } from "bun:test";
 import { runDrc } from "../../src/shared/drc/index.ts";
 import {
   checkBoardPinCoverage,
+  getDevice,
   padPinNumbers,
   type FootprintParams,
 } from "../../src/shared/footprints/index.ts";
 import { pinRouting } from "../../src/shared/pin-routing.ts";
-import { getBoardCopper } from "../../src/shared/routing/connectivity.ts";
+import { getBoardCopper, resolvePadPosition } from "../../src/shared/routing/connectivity.ts";
 import { computeConnectivity } from "../../src/shared/routing/index.ts";
 import type {
   BoardDocument,
@@ -334,6 +335,60 @@ function expectedPadCountsByNet(doc: BoardDocument): Record<string, number> {
   return counts;
 }
 
+function findPadCopper(
+  copper: ReturnType<typeof getBoardCopper>["copper"],
+  ref: string,
+  pin: string,
+) {
+  const pad = copper.find((item) => item.kind === "pad" && item.ref === `${ref}.${pin}`);
+  if (!pad) {
+    throw new Error(`missing copper pad ${ref}.${pin}`);
+  }
+  return pad;
+}
+
+function assertLedPhysicalPolarity(
+  doc: BoardDocument,
+  byRef: Map<string, BoardDocument["components"][number]>,
+  ref: "D1" | "D2",
+  statusPin: "1" | "5",
+  seriesRef: "R5" | "R6",
+  expectedX: { k: number; a: number },
+): void {
+  const u1 = byRef.get("U1")!;
+  const led = byRef.get(ref)!;
+  const series = byRef.get(seriesRef)!;
+  const device = getDevice(led.deviceId ?? "");
+  expect(device?.pins.map((p) => [p.number, p.name, p.function])).toEqual([
+    ["1", "K", "Cathode"],
+    ["2", "A", "Anode"],
+  ]);
+  expect(led.pinNets["1"]).toBe(u1.pinNets[statusPin]);
+  expect(led.pinNets["2"]).toBe(series.pinNets["2"]);
+  expect(series.pinNets["1"]).toBe(u1.pinNets["4"]);
+  const footprint = doc.footprints[led.footprintId]!;
+  const kPos = resolvePadPosition(
+    led,
+    footprint.pads.find((p) => p.number === "1")!,
+  );
+  const aPos = resolvePadPosition(
+    led,
+    footprint.pads.find((p) => p.number === "2")!,
+  );
+  expect(kPos).toEqual({ x: expectedX.k, y: led.y });
+  expect(aPos).toEqual({ x: expectedX.a, y: led.y });
+  const { copper, groups } = getBoardCopper(doc);
+  expect(groups.root(findPadCopper(copper, ref, "1"))).toBe(
+    groups.root(findPadCopper(copper, "U1", statusPin)),
+  );
+  expect(groups.root(findPadCopper(copper, ref, "2"))).toBe(
+    groups.root(findPadCopper(copper, seriesRef, "2")),
+  );
+  expect(groups.root(findPadCopper(copper, seriesRef, "1"))).toBe(
+    groups.root(findPadCopper(copper, "U1", "4")),
+  );
+}
+
 function assertDeviceAndPolarity(
   doc: BoardDocument,
   byRef: Map<string, BoardDocument["components"][number]>,
@@ -347,22 +402,8 @@ function assertDeviceAndPolarity(
   );
   const u1Fp = doc.footprints[byRef.get("U1")?.footprintId ?? ""];
   expect(u1Fp?.pads.map((p) => p.number)).toEqual(["1", "2", "3", "4", "5", "6"]);
-  const u1 = byRef.get("U1")!;
-  for (const [ref, status, series] of [
-    ["D1", "1", "R5"],
-    ["D2", "5", "R6"],
-  ] as const) {
-    const led = byRef.get(ref)!;
-    expect(led.pinNets["1"]).toBe(u1.pinNets[status]);
-    expect(led.pinNets["2"]).toBe(byRef.get(series)!.pinNets["2"]);
-    expect(byRef.get(series)!.pinNets["1"]).toBe(u1.pinNets["4"]);
-    const footprint = doc.footprints[led.footprintId]!;
-    expect(footprint.pin1Pos?.x).toBeLessThan(0);
-    expect(footprint.pads.map((p) => [p.number, p.x])).toEqual([
-      ["1", -0.8],
-      ["2", 0.8],
-    ]);
-  }
+  assertLedPhysicalPolarity(doc, byRef, "D1", "1", "R5", { k: 20.8, a: 19.2 });
+  assertLedPhysicalPolarity(doc, byRef, "D2", "5", "R6", { k: 44.2, a: 45.8 });
 }
 
 function assertVerifiedPartsAndPins(doc: BoardDocument, spec: ChargerFixtureSpec): void {
