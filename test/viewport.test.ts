@@ -1207,6 +1207,38 @@ test("hiding 3D parts reveals the bare board and skips hidden body raycasts", as
   });
 });
 
+for (const side of ["top", "bottom"] as const) {
+  const direction = side === "top" ? "down" : "up";
+  test(`right-dragging ${direction} from ${side} tilts into 3D, crosses the edge and returns`, async () => {
+    using view = new Bun.WebView({ width: 960, height: 720 });
+    await loadViewport(view);
+    const result = await view.evaluate(`(() => {
+      const sides = [];
+      const modes = [];
+      const activeSide = "${side}";
+      mount(null, {
+        activeSide,
+        onActiveSideChange: side => sides.push(side),
+        onCamera3dChange: in3d => modes.push(in3d),
+      });
+      const [from, to] = activeSide === "top" ? [32, 8] : [8, 32];
+      drag(32, from, 32, to, 2);
+      const tilted = modes.at(-1);
+      drag(32, from, 32, to, 2);
+      drag(32, to, 32, from, 2);
+      drag(32, to, 32, from, 2);
+      const preset = document.querySelector('[aria-label="View ${side}"]');
+      return { tilted, sides, modes, restored: preset.ariaPressed };
+    })()`);
+    expect(result).toEqual({
+      tilted: true,
+      sides: [side === "top" ? "bottom" : "top", side],
+      modes: [false, true, false],
+      restored: "true",
+    });
+  });
+}
+
 test("Shapr3D navigation orbits on right-drag, pans with Shift/middle, and zooms on any mouse wheel", async () => {
   using view = new Bun.WebView({ width: 960, height: 720 });
   await loadViewport(view);

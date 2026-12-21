@@ -53,7 +53,7 @@ A finish preset changes the board’s appearance. The artwork recipe determines 
 3. Use **Items** to inspect nets and copper layers. **Fill Copper Pour** recalculates existing zones. Refill after edits. For external routing, export a Specctra DSN and import the corresponding SES routing session.
 4. Switch to **Schematic** to search by reference or net. Click a symbol or pin, drag to pan, scroll to zoom, or use **Fit**. The routing readout tracks the copper still missing on Board.
 
-Right-drag or drag the view cube to orbit, or choose top, bottom, front or isometric view. Use **Shift+Right-drag** or middle-drag to pan, scroll or pinch to zoom, and **0** to fit the top view. **PARTS** hides or shows 3D component bodies to inspect the bare board, **PHOTO** previews the finish, **LED** toggles the backlight preview and **CUTOUTS** shows enclosure tooling. A preview does not simulate electrical behavior.
+Right-drag on the board or drag the view cube to orbit. You can tilt in either direction through the top and bottom views, or choose top, bottom, front or isometric view directly. Use **Shift+Right-drag** or middle-drag to pan, scroll or pinch to zoom, and **0** to fit the top view. **PARTS** hides or shows 3D component bodies to inspect the bare board, **PHOTO** previews the finish, **LED** toggles the backlight preview and **CUTOUTS** shows enclosure tooling. A preview does not simulate electrical behavior.
 
 ## Check and export
 

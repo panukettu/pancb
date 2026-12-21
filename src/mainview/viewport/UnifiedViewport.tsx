@@ -18,7 +18,7 @@ import {
 import { applyBoardPatch } from "../../shared/model/ops.ts";
 import { normalizeDeg } from "../../shared/model/units.ts";
 import { getBoardCopper, padLayers } from "../../shared/routing/connectivity.ts";
-import type { BoardDocument, BoardOp, BoardSide, CopperLayer, Point2D } from "../../types.ts";
+import type { BoardDocument, BoardOp, CopperLayer, Point2D } from "../../types.ts";
 import { findAlignmentGuides, snapPointToGrid, type AlignmentGuide } from "../canvas2d/spatial.ts";
 import { diffMarkers, type DiffMarker } from "../canvas2d/webgl-renderer.ts";
 import { commitPendingField } from "../pending-field.ts";
@@ -34,6 +34,8 @@ import {
   panCameraAround,
   resizeStudioCamera,
   screenToBoardPlane,
+  surfaceZ,
+  visibleSide,
   zoomCameraAtPointer,
   type Point3D,
   type StudioCameraState,
@@ -118,12 +120,6 @@ function initial(props: Props): ViewState {
     selected: none,
     ...empty,
   };
-}
-function visibleSide(camera: Camera): BoardSide {
-  return camera.pitchDeg > 90 ? "bottom" : "top";
-}
-function surfaceZ(doc: BoardDocument, camera: Camera) {
-  return visibleSide(camera) === "top" ? doc.stackup.thicknessMm : 0;
 }
 function boardPoint(doc: BoardDocument, camera: Camera, pos: Point2D) {
   return screenToBoardPlane(camera, pos.x, pos.y, surfaceZ(doc, camera));

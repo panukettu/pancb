@@ -10,7 +10,7 @@ import {
 
 import { contourBBox } from "../../shared/model/geometry.ts";
 import { localToBoard } from "../../shared/model/units.ts";
-import type { BBox2D, BoardDocument, Point2D } from "../../types.ts";
+import type { BBox2D, BoardDocument, BoardSide, Point2D } from "../../types.ts";
 import { boxCorners } from "../canvas2d/spatial.ts";
 import type { CameraPreset } from "./types.ts";
 
@@ -124,15 +124,31 @@ export function fitStudioCamera(
   };
 }
 
-export function flatView({ pitchDeg }: StudioCameraState) {
-  return pitchDeg < 1.5 || pitchDeg > 178.5;
+const FLAT_TILT_DEG = 1.5;
+
+function signedDegrees(degrees: number) {
+  const angle = degrees % 360;
+  return Math.abs(angle) <= 180 ? angle : angle - Math.sign(angle) * 360;
+}
+export function visibleSide({ pitchDeg }: StudioCameraState): BoardSide {
+  return Math.abs(signedDegrees(pitchDeg)) > 90 ? "bottom" : "top";
+}
+export function surfaceZ(doc: BoardDocument, camera: StudioCameraState) {
+  return visibleSide(camera) === "top" ? doc.stackup.thicknessMm : 0;
+}
+function tiltFromFlat({ pitchDeg }: StudioCameraState) {
+  const pitch = Math.abs(signedDegrees(pitchDeg));
+  return Math.min(pitch, 180 - pitch);
+}
+export function flatView(s: StudioCameraState) {
+  return tiltFromFlat(s) < FLAT_TILT_DEG;
 }
 function cameraDistance(s: StudioCameraState) {
-  if (flatView(s)) {
+  const tilt = tiltFromFlat(s);
+  if (tilt < FLAT_TILT_DEG) {
     return Math.max(100, s.distance);
   }
-  const tilt = Math.min(s.pitchDeg, 180 - s.pitchDeg);
-  return s.distance / MathUtils.clamp((tilt - 1.5) / 32, 0.01, 1);
+  return s.distance / MathUtils.clamp((tilt - FLAT_TILT_DEG) / 32, 0.01, 1);
 }
 const PART_REACH_MM = 50;
 const SCRATCH_ORTHO = new OrthographicCamera();
@@ -225,7 +241,7 @@ export function orbitCamera(
   return {
     ...s,
     yawDeg: (s.yawDeg - dx * degPerPx) % 360,
-    pitchDeg: MathUtils.clamp(s.pitchDeg + dy * degPerPx, 0, 180),
+    pitchDeg: (s.pitchDeg + dy * degPerPx) % 360,
   };
 }
 function orientationOf(s: StudioCameraState, out: Quaternion) {
@@ -302,14 +318,13 @@ export function focusStudioCamera(
 ): StudioCameraState {
   const orthoZoom = Math.max(s.orthoZoom, 30);
   const distance = Math.max(40, (s.distance * s.orthoZoom) / orthoZoom);
-  const targetZ = s.pitchDeg > 90 ? 0 : doc.stackup.thicknessMm;
   const insetLeft = dockOpen && s.widthPx >= 750 ? Math.min(424, s.widthPx * 0.45) : 0;
   const insetBottom = Math.max(s.insetBottom ?? 0, Math.min(136, s.heightPx * 0.22));
   return {
     ...s,
     targetX: point.x,
     targetY: point.y,
-    targetZ,
+    targetZ: surfaceZ(doc, s),
     orthoZoom,
     distance,
     insetLeft,
@@ -325,7 +340,7 @@ export function zoomCameraAtPointer(
 ): StudioCameraState {
   const orthoZoom = MathUtils.clamp(s.orthoZoom * factor, 0.02, 2000);
   const next = { ...s, orthoZoom, distance: Math.max(40, (s.distance * s.orthoZoom) / orthoZoom) };
-  if (Math.abs(s.pitchDeg - 90) < 12) {
+  if (tiltFromFlat(s) > 78) {
     return next;
   }
   const before = screenToBoardPlane(s, x, y, z);
@@ -354,11 +369,10 @@ export function lerpCameraState(
   if (t >= 1) {
     return b;
   }
-  const delta = MathUtils.euclideanModulo(b.yawDeg - a.yawDeg + 180, 360) - 180;
   return {
     ...b,
-    yawDeg: a.yawDeg + delta * t,
-    pitchDeg: MathUtils.lerp(a.pitchDeg, b.pitchDeg, t),
+    yawDeg: a.yawDeg + signedDegrees(b.yawDeg - a.yawDeg) * t,
+    pitchDeg: a.pitchDeg + signedDegrees(b.pitchDeg - a.pitchDeg) * t,
     distance: MathUtils.lerp(a.distance, b.distance, t),
     orthoZoom: MathUtils.lerp(a.orthoZoom, b.orthoZoom, t),
     targetX: MathUtils.lerp(a.targetX, b.targetX, t),
@@ -376,6 +390,8 @@ export function cubeOrbit(camera: StudioCameraState, dx: number, dy: number, dra
 
 export function matchesPreset(camera: StudioCameraState, preset: CameraPreset) {
   const { pitchDeg, yawDeg } = PRESET_CAMERAS[preset];
-  const yaw = MathUtils.euclideanModulo(camera.yawDeg - yawDeg + 180, 360) - 180;
-  return Math.abs(yaw) < 0.1 && Math.abs(camera.pitchDeg - pitchDeg) < 0.1;
+  return (
+    Math.abs(signedDegrees(camera.yawDeg - yawDeg)) < 0.1 &&
+    Math.abs(signedDegrees(camera.pitchDeg - pitchDeg)) < 0.1
+  );
 }
