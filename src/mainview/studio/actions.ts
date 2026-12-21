@@ -537,7 +537,7 @@ export function flipPartOps(doc: BoardDocument, part: ComponentInstance): BoardO
 }
 
 function componentActions(doc: BoardDocument, part: ComponentInstance): ContextAction[] {
-  const defaultKind = defaultMarkForPart(doc.footprints[part.footprintId]);
+  const defaultKind = defaultMarkForPart(doc.footprints[part.footprintId], part);
   const spec = markSpec(defaultKind);
   return [
     {

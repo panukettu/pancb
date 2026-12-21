@@ -41,6 +41,7 @@ import {
   pointsBBox,
   applyBoardPatch,
   computeProposalDiff,
+  createDeviceComponent,
   createDialReferenceBoard,
   parseBoardDocument,
   createStarterTemplate,
@@ -748,6 +749,37 @@ test("silkscreen marks pick sensible per-part defaults and compile cleanly", () 
   expect(defaultMarkForPart(generateFootprint("soic"))).toBe("pin1");
   expect(defaultMarkForPart(generateFootprint("ec11"))).toBe("dial-300");
   expect(defaultMarkForPart(generateFootprint("chip"))).toBe("label");
+  expect(defaultMarkForPart(generateFootprint("smd-led"))).toBe("polarity");
+
+  const { footprint: verifiedLedFp, component: verifiedLed } = createDeviceComponent(
+    doc,
+    "led-0603-k1",
+    { at: { x: 20, y: 20 }, rotDeg: 180 },
+  );
+  const ledDoc = apply(doc, [
+    { op: "upsert-footprint", footprint: verifiedLedFp },
+    { op: "add-component", component: verifiedLed },
+  ]);
+  expect(defaultMarkForPart(verifiedLedFp, verifiedLed)).toBe("cathode");
+  const ledLabels = contextActions(ledDoc, {
+    kind: "component",
+    id: verifiedLed.id,
+    padNumber: "",
+  }).map((a) => a.label);
+  expect(ledLabels).toContain("+ Cathode");
+  expect(ledLabels).not.toContain("+ Polarity +");
+  const savedLedUi = studio.getState();
+  try {
+    studio.update({
+      project: { ...savedLedUi.project, document: ledDoc },
+      selection: [verifiedLed.id],
+      target: { kind: "component", id: verifiedLed.id },
+    });
+    const ledHtml = render();
+    expect(ledHtml).toContain('class="key primary">+ Cathode<');
+  } finally {
+    studio.update(savedLedUi);
+  }
 
   const part = doc.components.find((c) => c.ref === "D1")!;
   let next = doc;

@@ -174,7 +174,12 @@ async function label(tools: ChargerTools, current: Version) {
   expect(token(rejected)).toEqual(current);
   expect((await invoke(tools, "inspect_board", {})).labels).toEqual([]);
   const fixed = await invoke(tools, "add_labels", { ...current, labels });
-  expect(fixed.labels).toHaveLength(6);
+  expect(fixed.labels).toHaveLength(spec.labels.length);
+  for (const { side, ...geometry } of spec.labels) {
+    expect(fixed.labels).toContainEqual(
+      expect.objectContaining({ side, geometry: { kind: "text", ...geometry } }),
+    );
+  }
   return token(fixed);
 }
 

@@ -1,5 +1,6 @@
 import { circlePolygon, rotatePoint } from "../../shared/art/geometry.ts";
 import { resolveAnchoredArt } from "../../shared/art/motifs.ts";
+import { getDevice, padMatchesPin } from "../../shared/footprints/index.ts";
 import { pointsBBox } from "../../shared/model/index.ts";
 import type {
   ArtGeometry,
@@ -9,6 +10,7 @@ import type {
   BoardOp,
   BoardSide,
   ComponentInstance,
+  DevicePin,
   EmbeddedFootprint,
   FinishRecipe,
   Point2D,
@@ -214,8 +216,100 @@ function isPin1Family(family: string): boolean {
   return PIN1_FAMILIES.has(family) || family.startsWith("jst-") || family.startsWith("molex-");
 }
 
-export function defaultMarkForPart(fp?: EmbeddedFootprint): SilkscreenMarkKind {
-  const family = fp?.family ?? "";
+interface PolarityPositions {
+  positive?: Point2D;
+  negative?: Point2D;
+  hasCathode: boolean;
+}
+
+const CATHODE_NAME = /^(?:k|cathode)$/i;
+const ANODE_NAME = /^(?:a|anode)$/i;
+const POSITIVE_NAME = /^(?:\+|pos|positive)$/i;
+const NEGATIVE_NAME = /^(?:-|neg|negative)$/i;
+
+function isCathodePin(pin: DevicePin): boolean {
+  return CATHODE_NAME.test(pin.name.trim()) || /\bcathode\b/i.test(pin.function);
+}
+
+function isAnodePin(pin: DevicePin): boolean {
+  return ANODE_NAME.test(pin.name.trim()) || /\banode\b/i.test(pin.function);
+}
+
+function isPositivePin(pin: DevicePin, pinCount: number): boolean {
+  if (isAnodePin(pin)) {
+    return true;
+  }
+  return (
+    pinCount === 2 && (POSITIVE_NAME.test(pin.name.trim()) || /\bpositive\b/i.test(pin.function))
+  );
+}
+
+function isNegativePin(pin: DevicePin, pinCount: number): boolean {
+  if (isCathodePin(pin)) {
+    return true;
+  }
+  return (
+    pinCount === 2 && (NEGATIVE_NAME.test(pin.name.trim()) || /\bnegative\b/i.test(pin.function))
+  );
+}
+
+function devicePinPos(fp: EmbeddedFootprint, pin?: DevicePin): Point2D | undefined {
+  if (!pin) {
+    return undefined;
+  }
+  const pad = fp.pads.find((p) => padMatchesPin(p, pin.landNumber));
+  return pad ? { x: pad.x, y: pad.y } : undefined;
+}
+
+function devicePolarity(
+  fp?: EmbeddedFootprint,
+  part?: ComponentInstance,
+): PolarityPositions | undefined {
+  const device = part?.deviceId ? getDevice(part.deviceId) : undefined;
+  if (!device || !fp) {
+    return undefined;
+  }
+  const count = device.pins.length;
+  const cathode = device.pins.find(isCathodePin);
+  const positive = devicePinPos(
+    fp,
+    device.pins.find((p) => isPositivePin(p, count)),
+  );
+  const negative = devicePinPos(fp, cathode ?? device.pins.find((p) => isNegativePin(p, count)));
+  if (!positive && !negative) {
+    return undefined;
+  }
+  return { positive, negative, hasCathode: Boolean(cathode) };
+}
+
+function invertPoint(p: Point2D): Point2D {
+  return { x: -p.x, y: -p.y };
+}
+
+function positivePinPoint(box: BBox2D, part?: ComponentInstance, fp?: EmbeddedFootprint): Point2D {
+  const resolved = devicePolarity(fp, part);
+  if (resolved?.positive) {
+    return resolved.positive;
+  }
+  if (resolved?.negative) {
+    return invertPoint(resolved.negative);
+  }
+  return fp?.pin1Pos ?? { x: box.maxX, y: 0 };
+}
+
+function negativePinPoint(box: BBox2D, part?: ComponentInstance, fp?: EmbeddedFootprint): Point2D {
+  const resolved = devicePolarity(fp, part);
+  if (resolved?.negative) {
+    return resolved.negative;
+  }
+  if (resolved?.positive) {
+    return invertPoint(resolved.positive);
+  }
+  const pin = fp?.pin1Pos ?? { x: box.minX, y: 0 };
+  return invertPoint(pin);
+}
+
+function familyDefaultMark(family: string): SilkscreenMarkKind {
   if (ROTARY_FAMILIES.has(family)) {
     return "dial-300";
   }
@@ -226,6 +320,17 @@ export function defaultMarkForPart(fp?: EmbeddedFootprint): SilkscreenMarkKind {
     return "polarity";
   }
   return isPin1Family(family) ? "pin1" : "label";
+}
+
+export function defaultMarkForPart(
+  fp?: EmbeddedFootprint,
+  part?: ComponentInstance,
+): SilkscreenMarkKind {
+  const polarity = devicePolarity(fp, part);
+  if (polarity) {
+    return polarity.hasCathode ? "cathode" : "polarity";
+  }
+  return familyDefaultMark(fp?.family ?? "");
 }
 
 function shiftPoints(points: Point2D[], origin: Point2D): Point2D[] {
@@ -327,7 +432,7 @@ function polarityShape(
   fp?: EmbeddedFootprint,
 ): MarkShape {
   const box = fp?.courtyard ?? DEFAULT_COURTYARD;
-  const pin = fp?.pin1Pos ?? { x: box.maxX, y: 0 };
+  const pin = positivePinPoint(box, part, fp);
   const edge = part ? pin1Edge(box, pin, 1.3) : { offset: origin, dir: { x: 1, y: 0 } };
   const pts = crossPolygon(0.85, 0.18);
   return {
@@ -500,7 +605,7 @@ function dotShape(origin: Point2D, part?: ComponentInstance, fp?: EmbeddedFootpr
   };
 }
 
-function oppositeEdge(
+function negativeEdge(
   origin: Point2D,
   part: ComponentInstance | undefined,
   fp: EmbeddedFootprint | undefined,
@@ -510,8 +615,7 @@ function oppositeEdge(
     return { offset: origin, dir: { x: -1, y: 0 } };
   }
   const box = fp?.courtyard ?? DEFAULT_COURTYARD;
-  const pin = fp?.pin1Pos ?? { x: box.minX, y: 0 };
-  return pin1Edge(box, { x: -pin.x, y: -pin.y }, margin);
+  return pin1Edge(box, negativePinPoint(box, part, fp), margin);
 }
 
 function rectPoints(halfW: number, halfH: number): Point2D[] {
@@ -524,7 +628,7 @@ function rectPoints(halfW: number, halfH: number): Point2D[] {
 }
 
 function minusShape(origin: Point2D, part?: ComponentInstance, fp?: EmbeddedFootprint): MarkShape {
-  const edge = oppositeEdge(origin, part, fp, 1.3);
+  const edge = negativeEdge(origin, part, fp, 1.3);
   const pts = rectPoints(0.8, 0.18);
   return {
     name: "Polarity −",
@@ -538,7 +642,7 @@ function cathodeShape(
   part?: ComponentInstance,
   fp?: EmbeddedFootprint,
 ): MarkShape {
-  const edge = oppositeEdge(origin, part, fp, 0.7);
+  const edge = negativeEdge(origin, part, fp, 0.7);
   const horizontal = Math.abs(edge.dir.y) > Math.abs(edge.dir.x);
   const pts = horizontal ? rectPoints(1.1, 0.18) : rectPoints(0.18, 1.1);
   return {

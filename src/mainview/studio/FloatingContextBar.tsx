@@ -115,7 +115,7 @@ function orderedMarks(defaultKind: SilkscreenMarkKind) {
   ];
 }
 function MarksPopover({ doc, part }: PartProps & DocProps) {
-  const defaultKind = defaultMarkForPart(doc.footprints[part.footprintId]);
+  const defaultKind = defaultMarkForPart(doc.footprints[part.footprintId], part);
   const pick = (kind: SilkscreenMarkKind, event: MouseEvent<HTMLButtonElement>) => {
     void attempt(() =>
       commit(silkscreenMarkOps(kind, { doc, recipe: "silkscreen", side: part.side, part })),

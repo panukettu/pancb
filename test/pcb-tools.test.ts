@@ -11,7 +11,8 @@ import {
   sameBoardContent,
   serializeBoardDocument,
 } from "../src/shared/model/index.ts";
-import { computeConnectivity } from "../src/shared/routing/index.ts";
+import { getBoardCopper } from "../src/shared/routing/connectivity.ts";
+import { computeConnectivity, resolvePadPosition } from "../src/shared/routing/index.ts";
 import type { ComponentInstance, Pad, PinCoverageEntry } from "../src/types.ts";
 
 const initial = [
@@ -180,6 +181,30 @@ test("single PCB registry builds and freezes an LED series circuit, accepts once
     { 1: vcc, 2: anode },
     { 1: gnd, 2: anode },
   ]);
+  const led = document.components[2]!;
+  const ledFp = document.footprints[led.footprintId]!;
+  expect(
+    resolvePadPosition(
+      led,
+      ledFp.pads.find((p) => p.number === "1")!,
+    ),
+  ).toEqual({
+    x: 28.8,
+    y: 16.27,
+  });
+  expect(
+    resolvePadPosition(
+      led,
+      ledFp.pads.find((p) => p.number === "2")!,
+    ),
+  ).toEqual({
+    x: 27.2,
+    y: 16.27,
+  });
+  const { copper, groups } = getBoardCopper(document);
+  const padCopper = (ref: string) => copper.find((c) => c.kind === "pad" && c.ref === ref)!;
+  expect(groups.root(padCopper("D1.1"))).toBe(groups.root(padCopper("J1.2")));
+  expect(groups.root(padCopper("D1.2"))).toBe(groups.root(padCopper("R1.2")));
   expect(computeConnectivity(document).airwires).toEqual([]);
   expect(runDrc(document).errors).toBe(0);
   const undo = applyBoardPatch(document, { baseRevision: document.revision, ops: inverseOps });
