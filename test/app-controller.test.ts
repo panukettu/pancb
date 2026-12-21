@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { unzipSync } from "fflate";
 
 import { createAppController } from "../src/bun/app-controller.ts";
+import type { createDesignDraftManager } from "../src/bun/design-draft.ts";
 import { createProject, loadProject } from "../src/bun/project.ts";
 import { createPanBridge } from "../src/pan/index.ts";
 import {
@@ -23,8 +24,18 @@ import {
   createDialReferenceBoard,
   createStarterTemplate,
 } from "../src/shared/model/index.ts";
-import type { PanPermissionResolved, PanPromptRequest } from "../src/shared/rpc.ts";
+import type { DraftEvent, PanPromptRequest } from "../src/shared/rpc.ts";
 import type { BoardPatch, DrcReport, ProjectStatePayload } from "../src/types.ts";
+
+type DraftManager = ReturnType<typeof createDesignDraftManager>;
+
+function requestDrafts(req: unknown): DraftManager {
+  const drafts = req && typeof req === "object" ? Reflect.get(req, "drafts") : undefined;
+  if (!drafts) {
+    throw new Error("Expected request.drafts");
+  }
+  return drafts as DraftManager;
+}
 
 let dir: string;
 let configDir: string;
@@ -34,7 +45,7 @@ const rename: BoardPatch = { baseRevision: 0, ops: [{ op: "set-meta", meta: { na
 const changes: ProjectStatePayload[] = [];
 const reports: DrcReport[] = [];
 const chunks: string[] = [];
-const resolutions: PanPermissionResolved[] = [];
+const draftEvents: DraftEvent[] = [];
 const request: PanPromptRequest = {
   prompt: "Rename",
   selectedIds: [],
@@ -49,16 +60,17 @@ beforeEach(() => {
   changes.length = 0;
   reports.length = 0;
   chunks.length = 0;
-  resolutions.length = 0;
+  draftEvents.length = 0;
   pan = createPanBridge();
   app = createAppController({
     configDir,
     pan,
+    draftCoalesceMs: 0,
     send: {
       projectChanged: (project) => changes.push(project),
       drcResult: (report) => reports.push(report),
       panChunk: (chunk) => chunks.push(chunk.text),
-      panPermissionResolved: (event) => resolutions.push(event),
+      panDraftEvent: (event) => draftEvents.push(event),
     },
   });
 });
@@ -198,31 +210,53 @@ test("a pending watcher event cannot let a stale patch overwrite an external rev
   expect(loadProject(dir).document).toEqual(external);
 });
 
-test("a local edit during Design saves normally and invalidates the pending proposal", async () => {
+test("a local edit is refused during active draft and an external disk edit invalidates frozen review", async () => {
   app.newProject({ name: "Local", dir });
-  pan.sendPrompt = async () => {
-    const { proposal } = app.parseProposalJson({ text: JSON.stringify(rename) });
+  pan.sendPrompt = async (_doc, req) => {
+    const drafts = requestDrafts(req);
+    const snap = drafts.getSnapshot();
+    if (!snap) {
+      throw new Error("Expected active draft before sendPrompt");
+    }
+    // Conflicting manual edit is refused while draft is working
     expect(
-      app.applyPatch({ baseRevision: 0, ops: [{ op: "set-meta", meta: { author: "Local edit" } }] })
+      app.applyPatch({ baseRevision: 0, ops: [{ op: "set-meta", meta: { author: "Blocked" } }] })
         .ok,
-    ).toBe(true);
-    return { sessionId: "turn", proposal };
+    ).toBe(false);
+    await drafts.applyBatch({ draftId: snap.draftId, ops: rename.ops });
+    await drafts.submit({ draftId: snap.draftId, label: "Rename to Mix" });
+    // External disk edit invalidates frozen review before turn returns
+    const loaded = app.getProject().document;
+    const external = {
+      ...loaded,
+      revision: 2,
+      meta: { ...loaded.meta, author: "External edit" },
+    };
+    writeFileSync(join(dir, "board.pancb.json"), JSON.stringify(external));
+    return { sessionId: "turn" };
   };
   const result = await sendPrompt(request);
-  expect(result.error).toContain("changed");
   expect(result.proposal).toBeUndefined();
-  expect(loadProject(dir).document.meta).toMatchObject({ name: "Local", author: "Local edit" });
+  expect(result.review).toBeUndefined();
+  expect(draftEvents.some((e) => e.kind === "closed" && e.reason === "invalidated")).toBe(true);
+  expect(loadProject(dir).document.meta).toMatchObject({ name: "Local", author: "External edit" });
 });
 
 test("a Pan proposal for a project replaced at the same revision is never offered", async () => {
-  pan.sendPrompt = async () => {
-    const { proposal } = app.parseProposalJson({ text: JSON.stringify(rename) });
+  pan.sendPrompt = async (_doc, req) => {
+    const drafts = requestDrafts(req);
+    const snap = drafts.getSnapshot();
+    if (snap) {
+      await drafts.applyBatch({ draftId: snap.draftId, ops: rename.ops });
+      await drafts.submit({ draftId: snap.draftId });
+    }
     app.newProject({ name: "Other", dir });
-    return { sessionId: "turn", proposal };
+    return { sessionId: "turn" };
   };
   const result = await sendPrompt(request);
   expect(result.error).toContain("changed");
   expect(result.proposal).toBeUndefined();
+  expect(result.review).toBeUndefined();
 });
 
 test("board-only Dial export writes a round-trippable STEP", async () => {
@@ -248,19 +282,183 @@ test("Dial fab preflight blocks errors until overridden and writes each ZIP memb
   }
 });
 
-test("clipboard proposals preview without mutating and reject stale edits", () => {
-  const { text } = app.buildClipboardPrompt({
-    prompt: "Rename",
-    selectedIds: ["U1"],
-    includeDrc: false,
+test("draft bursts coalesce, final frame precedes frozen review, stale draft DRC drops, and Accept/Discard honor disk", async () => {
+  const coalesced: DraftEvent[] = [];
+  let releaseStaleDrc: (() => void) | undefined;
+  let drcCalls = 0;
+  const localApp = createAppController({
+    configDir,
+    pan,
+    draftCoalesceMs: 25,
+    runDraftDrc: async (doc) => {
+      drcCalls += 1;
+      const call = drcCalls;
+      if (call === 1) {
+        await new Promise<void>((resolve) => {
+          releaseStaleDrc = resolve;
+        });
+      }
+      return {
+        revision: doc.revision,
+        profileId: doc.rules.profileId,
+        qualified: doc.rules.qualified,
+        errors: call,
+        warnings: 0,
+        unroutedCount: 0,
+        violations: [],
+        durationMs: 1,
+      };
+    },
+    send: { panDraftEvent: (event) => coalesced.push(event) },
   });
-  expect(text).toContain('"selected":true');
-  expect(text).toContain('"baseRevision":0');
-  const input = { text: JSON.stringify(rename) };
-  expect(app.parseProposalJson(input).proposal?.previewDoc.meta.name).toBe("Mix");
-  expect(app.getProject().document.revision).toBe(0);
-  app.applyPatch(rename);
-  expect(app.parseProposalJson(input).error).toContain("Stale");
+  try {
+    const projectDir = join(dir, "Coalesce");
+    localApp.newProject({ name: "Start", dir: projectDir });
+    const conv = localApp.getProject().conversationId ?? "";
+    const diskBefore = loadProject(projectDir).document;
+
+    pan.sendPrompt = async (_doc, req, callbacks) => {
+      const drafts = requestDrafts(req);
+      const snap = drafts.getSnapshot();
+      if (!snap) {
+        throw new Error("Expected draft");
+      }
+      callbacks?.onStart?.("sess-draft");
+      await drafts.applyBatch({
+        draftId: snap.draftId,
+        ops: [{ op: "set-meta", meta: { name: "V1" } }],
+      });
+      await drafts.applyBatch({
+        draftId: snap.draftId,
+        ops: [{ op: "set-meta", meta: { name: "V2" } }],
+      });
+      await drafts.applyBatch({
+        draftId: snap.draftId,
+        ops: [{ op: "set-meta", meta: { name: "V3" } }],
+      });
+      // Wait for coalesced V3 preview to flush and trigger DRC #1
+      await Bun.sleep(40);
+      await drafts.applyBatch({
+        draftId: snap.draftId,
+        ops: [{ op: "set-meta", meta: { name: "V4" } }],
+      });
+      releaseStaleDrc?.();
+      await Bun.sleep(5);
+      // Submit immediately while V4 preview is still queued in coalescer -> final frame must precede frozen
+      await drafts.submit({
+        draftId: snap.draftId,
+        label: "Rename to V4",
+        completion: "incomplete",
+        blockers: [{ code: "unrouted", message: "1 net remaining" }],
+      });
+      return { sessionId: "sess-draft" };
+    };
+
+    const res = await localApp.panSendPrompt({ ...request, conversationId: conv });
+    expect(res.review?.completion).toBe("incomplete");
+    expect(res.review?.blockers).toEqual([{ code: "unrouted", message: "1 net remaining" }]);
+    expect(res.review?.sessionId).toBe("sess-draft");
+    // Disk untouched before Accept
+    expect(loadProject(projectDir).document).toEqual(diskBefore);
+
+    const previewVersions = coalesced
+      .filter((e): e is Extract<DraftEvent, { kind: "preview" }> => e.kind === "preview")
+      .map((e) => e.preview.previewVersion);
+    // V1 and V2 coalesced into V3; final V4 delivered right before frozen
+    expect(previewVersions).toEqual([3, 4]);
+    const frozenIdx = coalesced.findIndex((e) => e.kind === "frozen");
+    const lastPreviewIdx = coalesced.findLastIndex((e) => e.kind === "preview");
+    expect(lastPreviewIdx).toBeGreaterThan(-1);
+    expect(lastPreviewIdx).toBeLessThan(frozenIdx);
+    // Stale DRC from V3 was dropped after V4
+    expect(coalesced.some((e) => e.kind === "drc" && e.previewVersion === 3)).toBe(false);
+
+    // Non-pan edit is refused during review; mismatched pan patch is refused
+    expect(localApp.applyPatch({ baseRevision: 0, ops: rename.ops }).ok).toBe(false);
+    expect(localApp.applyPatch({ baseRevision: 0, ops: rename.ops, source: "pan" }).ok).toBe(false);
+
+    // Explicit Discard closes review and preserves disk
+    expect(
+      localApp.panDiscardDraft({ draftId: res.review?.draftId, conversationId: conv }),
+    ).toEqual({
+      ok: true,
+    });
+    expect(loadProject(projectDir).document).toEqual(diskBefore);
+
+    // Second turn: Ask mode receives same draft toolset and Accept commits once to disk
+    pan.sendPrompt = async (_doc, req) => {
+      const drafts = requestDrafts(req);
+      const snap = drafts.getSnapshot();
+      if (snap) {
+        await drafts.applyBatch({ draftId: snap.draftId, ops: rename.ops });
+        await drafts.submit({ draftId: snap.draftId, label: "Rename to Mix" });
+      }
+      return { sessionId: "sess-ask", answer: "Prepared Mix" };
+    };
+    const res2 = await localApp.panSendPrompt({ ...request, mode: "ask", conversationId: conv });
+    expect(res2.review?.proposal.previewDoc.meta.name).toBe("Mix");
+    if (!res2.proposal) {
+      throw new Error("Expected frozen proposal");
+    }
+    expect(localApp.applyPatch(res2.proposal.patch).ok).toBe(true);
+    expect(loadProject(projectDir).document).toMatchObject({
+      revision: 1,
+      meta: { name: "Mix" },
+    });
+  } finally {
+    localApp.close();
+  }
+});
+
+test("read-only project Ask inspection runs without starting a writable draft", async () => {
+  app.newProject({ name: "ReadOnly", dir });
+  const future = { ...app.getProject().document, schemaVersion: 99 };
+  writeFileSync(join(dir, "board.pancb.json"), JSON.stringify(future));
+  expect(app.openProject(dir).readOnly).toBe(true);
+  pan.sendPrompt = async (_doc, req) => {
+    const drafts = requestDrafts(req);
+    expect(drafts.getSnapshot()).toBeNull();
+    return { sessionId: "ro-ask", answer: "Read-only inspection ok" };
+  };
+  const result = await sendPrompt({ ...request, mode: "ask", prompt: "Inspect layers" });
+  expect(result).toMatchObject({ sessionId: "ro-ask", answer: "Read-only inspection ok" });
+  expect(result.error).toBeUndefined();
+});
+
+test("unfinished working draft drops at turn end and pre-start cancel drops draft cleanly", async () => {
+  pan.sendPrompt = async (_doc, req) => {
+    const drafts = requestDrafts(req);
+    const snap = drafts.getSnapshot();
+    if (snap) {
+      await drafts.applyBatch({ draftId: snap.draftId, ops: rename.ops });
+    }
+    return { sessionId: "unsubmitted", answer: "Explained only" };
+  };
+  const r1 = await sendPrompt({ ...request, mode: "ask" });
+  expect(r1.proposal).toBeUndefined();
+  expect(draftEvents.some((e) => e.kind === "closed" && e.reason === "turn-ended")).toBe(true);
+
+  let release: (() => void) | undefined;
+  pan.sendPrompt = async (_doc, req) => {
+    const drafts = requestDrafts(req);
+    const snap = drafts.getSnapshot();
+    if (snap) {
+      await drafts.applyBatch({ draftId: snap.draftId, ops: rename.ops });
+    }
+    await new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return { sessionId: "late" };
+  };
+  const pending = sendPrompt(request);
+  await Bun.sleep(5);
+  expect(await app.panCancel({ conversationId: conversation().conversationId })).toEqual({
+    ok: true,
+  });
+  release?.();
+  const r2 = await pending;
+  expect(r2.error).toContain("cancelled");
+  expect(draftEvents.some((e) => e.kind === "closed" && e.reason === "cancelled")).toBe(true);
 });
 
 test("partial settings persist across controllers", () => {
@@ -353,8 +551,13 @@ test("follow-ups use a redacted design summary and the latest accepted board", a
   };
   pan.sendPrompt = async (doc, req) => {
     if (req.prompt === design.prompt) {
-      const text = JSON.stringify({ ...rename, label: "Rename to Mix" });
-      return { sessionId: "design", ...app.parseProposalJson({ text }) };
+      const drafts = requestDrafts(req);
+      const snap = drafts.getSnapshot();
+      if (snap) {
+        await drafts.applyBatch({ draftId: snap.draftId, ops: rename.ops });
+        await drafts.submit({ draftId: snap.draftId, label: "Rename to Mix" });
+      }
+      return { sessionId: "design" };
     }
     expect(doc.meta.name).toBe("Mix");
     expect(req.history?.[0]?.response).toContain("Rename to Mix");
@@ -373,13 +576,19 @@ test("follow-ups use a redacted design summary and the latest accepted board", a
 
 test("first save keeps a design preview in flight on the same board", async () => {
   app.newProject({ name: "Original" });
-  pan.sendPrompt = async () => {
-    const { proposal } = app.parseProposalJson({ text: JSON.stringify(rename) });
+  pan.sendPrompt = async (_doc, req) => {
+    const drafts = requestDrafts(req);
+    const snap = drafts.getSnapshot();
+    if (snap) {
+      await drafts.applyBatch({ draftId: snap.draftId, ops: rename.ops });
+      await drafts.submit({ draftId: snap.draftId, label: "Rename to Mix" });
+    }
     expect(app.saveProject(join(dir, "Chosen")).ok).toBe(true);
-    return { sessionId: "design", proposal };
+    return { sessionId: "design" };
   };
   const result = await sendPrompt(request);
   expect(result.proposal?.previewDoc.meta.name).toBe("Mix");
+  expect(draftEvents.some((e) => e.kind === "rebound")).toBe(true);
   app.openProject(join(dir, "Chosen"));
   expect(app.panHistory(conversation())).toHaveLength(1);
 });
@@ -401,14 +610,12 @@ test.each(["before", "after"])(
         app.newProject({ name: "Other", dir });
       }
       callbacks?.onChunk?.({ sessionId: "old", text: "private", done: false });
-      callbacks?.onPermissionResolved?.("old", "edit");
       return { sessionId: "old", answer: "private" };
     };
     const result = await sendPrompt({ ...request, mode: "ask" });
     expect(interrupts).toEqual(["old"]);
     expect(result.error).toContain("changed");
     expect(chunks).not.toContain("private");
-    expect(resolutions).toEqual([]);
     expect(app.panHistory(conversation())).toEqual([]);
   },
 );
@@ -426,7 +633,7 @@ test("requests from a previous opening cannot read, clear or prompt the reopened
   expect(app.panHistory(conversation())).toEqual([{ prompt: request.prompt, response: "private" }]);
 });
 
-test("a connecting turn protects history and keeps its permission events through first save", async () => {
+test("a connecting turn protects history and survives first save", async () => {
   const current = conversation();
   pan.sendPrompt = async () => ({ sessionId: "prior", answer: "Earlier" });
   await sendPrompt({ ...request, mode: "ask" });
@@ -434,25 +641,10 @@ test("a connecting turn protects history and keeps its permission events through
     expect(app.clearPanHistory(current)).toEqual({ ok: false });
     expect(app.saveProject(join(dir, "Power")).ok).toBe(true);
     callbacks?.onStart?.("active");
-    callbacks?.onPermissionResolved?.("active", "edit");
     return { sessionId: "active", answer: "Later" };
   };
   await sendPrompt({ ...request, mode: "ask" });
-  expect(resolutions).toEqual([{ sessionId: "active", promptId: "edit" }]);
   expect(app.panHistory(current).map((item) => item.response)).toEqual(["Earlier", "Later"]);
-});
-
-test("a stale permission reply cannot authorize a session from the previous project", async () => {
-  pan.replyPermission = async () => ({ ok: true });
-  pan.cancelSession = async () => ({ ok: true });
-  pan.sendPrompt = async (_doc, _req, callbacks) => {
-    callbacks?.onStart?.("old");
-    app.newProject({ name: "Next" });
-    const reply = await app.panReplyPrompt({ sessionId: "old", promptId: "edit", choice: "once" });
-    expect(reply.ok).toBe(false);
-    return { sessionId: "old" };
-  };
-  await sendPrompt({ ...request, mode: "ask" });
 });
 
 test("a reply for a different session cannot enter project history", async () => {

@@ -2,7 +2,13 @@ import { useMemo, useState } from "react";
 
 import { buildCircuit } from "../schematic/circuit.ts";
 import { Schematic } from "../schematic/Schematic.tsx";
-import { activeDocument, studio, useCircuitSelection, useStudioStore } from "../store.ts";
+import {
+  activeDocument,
+  isDraftBusy,
+  studio,
+  useCircuitSelection,
+  useStudioStore,
+} from "../store.ts";
 
 export function ViewSwitch() {
   const schematic = useStudioStore((s) => s.viewMode === "schematic");
@@ -32,7 +38,7 @@ function SheetView() {
   const active = useStudioStore((s) => s.viewMode === "schematic");
   const doc = useStudioStore((s) => (active ? activeDocument(s) : undefined));
   const original = useStudioStore((s) =>
-    active && s.pendingProposal ? s.project.document : undefined,
+    active && isDraftBusy(s) ? s.project.document : undefined,
   );
   const circuit = useMemo(
     () => (doc ? buildCircuit(doc, original) : { parts: [], nets: [], unroutedCount: 0 }),

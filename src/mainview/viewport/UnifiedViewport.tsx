@@ -198,8 +198,11 @@ function align(props: Props, g: Gesture, m: Manipulator, delta: Point2D): Previe
   }
   return { guides, ops: moveOps(props.doc, m, position) };
 }
+function isReadOnly(props: Pick<UnifiedViewportProps, "proposal" | "readOnly">) {
+  return Boolean(props.proposal || props.readOnly);
+}
 function activePlacement(props: Props, state: ViewState) {
-  return props.proposal ? null : state.placement;
+  return isReadOnly(props) ? null : state.placement;
 }
 function ghostAt(props: Props, state: ViewState, pos = state.pointer) {
   const { camera } = state;
@@ -724,7 +727,7 @@ class Studio {
   }
   private select(target: HoverTarget, pos: Point2D) {
     const active = selection(target, pos);
-    if (!this.props.proposal) {
+    if (!isReadOnly(this.props)) {
       this.update({ selected: target, hover: target });
     }
     this.props.onSelect(active.id ? [active.id] : [], active);
@@ -773,7 +776,7 @@ class Studio {
       this.gesture = g;
       return;
     }
-    if (this.props.proposal) {
+    if (isReadOnly(this.props)) {
       this.select(this.pickSelection(g), g.screen);
       return;
     }
@@ -785,7 +788,7 @@ class Studio {
     this.startEdit(g);
   }
   private handleAt(p: Point2D) {
-    if (this.props.proposal) {
+    if (isReadOnly(this.props)) {
       return undefined;
     }
     const item = itemFor(this.props.doc, this.state, this.props);
@@ -1057,7 +1060,7 @@ class Studio {
     }
 
     const m = itemFor(this.props.doc, this.state, this.props);
-    if (m?.kind === "component" && !this.props.proposal) {
+    if (m?.kind === "component" && !isReadOnly(this.props)) {
       shortcut(this.props, m.id, key);
     } else if (key === "f") {
       this.preset(visibleSide(this.state.camera) === "top" ? "bottom" : "top");
@@ -1138,7 +1141,7 @@ function overlayProps(props: Props, state: ViewState) {
   return {
     ...props,
     doc,
-    readOnly: Boolean(props.proposal),
+    readOnly: isReadOnly(props),
     camera: state.camera,
     activeSide: visibleSide(state.camera),
     item: itemFor(doc, state, props),
@@ -1175,7 +1178,7 @@ function Viewport(input: UnifiedViewportProps) {
   const overlay = useRef<HTMLCanvasElement>(null);
   const { state, onPreset, onOrbit } = useStudio(canvas, overlay, props);
 
-  const cursor = props.proposal ? "default" : pointerCursor(state);
+  const cursor = isReadOnly(props) ? "default" : pointerCursor(state);
   const background = props.darkStudio ? "#141413" : "#efeee9";
   return (
     <div

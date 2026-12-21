@@ -11,7 +11,13 @@ import {
   serializeBoardDocument,
   type StarterChoice,
 } from "../shared/model/index.ts";
-import type { ExportFabRequest } from "../shared/rpc.ts";
+import type {
+  DraftEvent,
+  DraftPreviewSnapshot,
+  DraftProjectIdentity,
+  ExportFabRequest,
+  FrozenDraftReview,
+} from "../shared/rpc.ts";
 import { DEFAULT_SETTINGS, DEFAULT_KEYBINDINGS, mergeSettings } from "../shared/settings.ts";
 import type {
   AppSettings,
@@ -72,6 +78,8 @@ export interface StudioState extends BoardSelection {
   drc: DrcReport | null;
   undoStack: History | null;
   redoStack: History | null;
+  liveDraft: DraftPreviewSnapshot | null;
+  draftReview: FrozenDraftReview | null;
   pendingProposal: PanProposalDiff | null;
   previewSelection: BoardSelection | null;
   activeTool: Tool;
@@ -98,8 +106,32 @@ export interface StudioState extends BoardSelection {
 function localProject(document: BoardDocument): ProjectStatePayload {
   return { document, projectDir: null, dirty: false, readOnly: false };
 }
+const defaultViewState = {
+  activeTool: "select" as Tool,
+  activeLayer: "F.Cu" as CopperLayer,
+  singleLayerFocus: false,
+  viewMode: "2d" as ViewMode,
+  photoMode: false,
+  backlight: false,
+  showCutoutTools: false,
+  showParts: true,
+  activePanel: "inspector" as Panel,
+  collapsed: false,
+  paletteOpen: false,
+  templatePicker: null as "choose" | StarterChoice | null,
+  panDrawerOpen: false,
+  error: "",
+  notice: "",
+  appUpdate: null as UpdateState | null,
+  focus: null as Point2D | null,
+  feature: "hole" as NonNullable<BoardCanvas2DProps["outlineFeature"]>,
+  routeMode: "45deg" as NonNullable<BoardCanvas2DProps["routeMode"]>,
+  target: null as ActiveSelectionTarget | null,
+};
+
 function initial(project: ProjectStatePayload): StudioState {
   return {
+    ...defaultViewState,
     project,
     settings: DEFAULT_SETTINGS,
     fab: { target: "jlcpcb" },
@@ -107,30 +139,12 @@ function initial(project: ProjectStatePayload): StudioState {
     drc: null,
     undoStack: null,
     redoStack: null,
+    liveDraft: null,
+    draftReview: null,
     pendingProposal: null,
     selection: [],
     previewSelection: null,
-    activeTool: "select",
-    activeLayer: "F.Cu",
-    singleLayerFocus: false,
-    viewMode: "2d",
-    photoMode: false,
-    backlight: false,
-    showCutoutTools: false,
-    showParts: true,
-    activePanel: "inspector",
-    collapsed: false,
-    paletteOpen: false,
-    templatePicker: null,
-    panDrawerOpen: false,
     panProjectKey: project.conversationId ?? project.projectDir ?? "new",
-    error: "",
-    notice: "",
-    appUpdate: null,
-    focus: null,
-    feature: "hole",
-    routeMode: "45deg",
-    target: null,
   };
 }
 type Action = "edit" | "undo" | "redo";
@@ -177,8 +191,12 @@ function wirePatch(patch: BoardPatch, before: BoardDocument, after: BoardDocumen
   };
 }
 
+export function isDraftBusy(state: StudioState) {
+  return Boolean(state.liveDraft || state.pendingProposal);
+}
+
 export function activeDocument(state: StudioState) {
-  return state.pendingProposal?.previewDoc ?? state.project.document;
+  return state.pendingProposal?.previewDoc ?? state.liveDraft?.document ?? state.project.document;
 }
 
 export function visibleSelection(state: StudioState): BoardSelection {
@@ -270,18 +288,59 @@ function updatePreview(state: StudioState, changes: Partial<StudioState>, doc: B
   return { ...state, ...rest, previewSelection: validSelection(source, selected) };
 }
 
+function activePreviewDoc(state: StudioState): BoardDocument | null {
+  return state.pendingProposal?.previewDoc ?? state.liveDraft?.document ?? null;
+}
+
+function previewDocOf(state: StudioState, changes: Partial<StudioState>): BoardDocument | null {
+  const proposal =
+    changes.pendingProposal === undefined ? state.pendingProposal : changes.pendingProposal;
+  if (proposal) {
+    return proposal.previewDoc;
+  }
+  const draft = changes.liveDraft === undefined ? state.liveDraft : changes.liveDraft;
+  return draft ? draft.document : null;
+}
+
 function nextState(state: StudioState, changes: Partial<StudioState>) {
-  if (state.pendingProposal && changes.pendingProposal === undefined) {
-    return updatePreview(state, changes, state.pendingProposal.previewDoc);
+  const activeBefore = activePreviewDoc(state);
+  if (activeBefore && changes.pendingProposal === undefined && changes.liveDraft === undefined) {
+    return updatePreview(state, changes, activeBefore);
   }
+  const activeAfter = previewDocOf(state, changes);
   const next = { ...state, ...selectionChanges(state, changes) };
-  if (changes.pendingProposal === null) {
-    next.previewSelection = null;
-  } else if (changes.pendingProposal) {
-    next.previewSelection =
-      changes.previewSelection ?? validSelection(changes.pendingProposal.previewDoc, next);
-  }
+  next.previewSelection = activeAfter
+    ? (changes.previewSelection ?? validSelection(activeAfter, state.previewSelection ?? next))
+    : null;
   return next;
+}
+
+function isStaleDraftPreview(
+  state: StudioState,
+  preview: DraftPreviewSnapshot,
+  kind: "started" | "preview",
+) {
+  if (state.draftReview?.draftId === preview.draftId) {
+    return true;
+  }
+  return (
+    kind === "preview" &&
+    state.liveDraft?.draftId === preview.draftId &&
+    preview.previewVersion <= state.liveDraft.previewVersion
+  );
+}
+
+function commitBlockReason(before: StudioState, patch: BoardPatch) {
+  if (before.liveDraft && !before.pendingProposal) {
+    return "Wait for or cancel the Pan draft before editing";
+  }
+  if (before.pendingProposal && patch.source !== "pan") {
+    return "Accept or discard the Pan preview before editing";
+  }
+  if (before.project.readOnly) {
+    return before.project.readOnlyReason ?? "Board is read-only";
+  }
+  return undefined;
 }
 
 function selectionAfterPatch(state: StudioState, patch: BoardPatch, document: BoardDocument) {
@@ -309,6 +368,8 @@ function queuedEdit(before: StudioState, patch: BoardPatch, after: BoardDocument
       drc: before.drc,
       undoStack: before.undoStack,
       redoStack: before.redoStack,
+      liveDraft: before.liveDraft,
+      draftReview: before.draftReview,
       pendingProposal: before.pendingProposal,
       selection: before.selection,
       previewSelection: before.previewSelection,
@@ -334,6 +395,7 @@ class StudioStore {
     this.sync = sync;
   }
   private readonly listeners = new Set<() => void>();
+  private readonly closedDraftIds = new Set<string>();
   private pending = Promise.resolve();
   private generation = 0;
   private acknowledged?: BoardDocument;
@@ -399,6 +461,7 @@ class StudioStore {
   };
   readonly replace = (project: ProjectStatePayload) => {
     this.resetQueue();
+    this.closedDraftIds.clear();
     this.update({
       project,
       templatePicker: null,
@@ -407,6 +470,8 @@ class StudioStore {
       redoStack: null,
       selection: [],
       drc: null,
+      liveDraft: null,
+      draftReview: null,
       pendingProposal: null,
       focus: null,
       target: null,
@@ -466,6 +531,105 @@ class StudioStore {
       { op: "set-meta", meta: { fabProfileId } },
       { op: "set-rules", rules: getFabProfile(fabProfileId) },
     ]);
+  private matchesDraftProject(project: DraftProjectIdentity) {
+    const current = this.state.project;
+    return project.conversationId
+      ? project.conversationId === current.conversationId
+      : project.projectDir === current.projectDir;
+  }
+  private acceptDraftPreview(preview: DraftPreviewSnapshot, kind: "started" | "preview") {
+    if (
+      this.closedDraftIds.has(preview.draftId) ||
+      !this.matchesDraftProject(preview.project) ||
+      preview.baseRevision !== this.doc.revision ||
+      isStaleDraftPreview(this.state, preview, kind)
+    ) {
+      return;
+    }
+    this.update({ liveDraft: preview, draftReview: null, pendingProposal: null, error: "" });
+  }
+  private acceptDraftDrc(event: Extract<DraftEvent, { kind: "drc" }>) {
+    const { liveDraft } = this.state;
+    if (
+      this.closedDraftIds.has(event.draftId) ||
+      !liveDraft ||
+      liveDraft.draftId !== event.draftId ||
+      liveDraft.previewVersion !== event.previewVersion
+    ) {
+      return;
+    }
+    this.update({
+      liveDraft: {
+        ...liveDraft,
+        drc: { status: "ready", previewVersion: event.previewVersion, report: event.report },
+      },
+    });
+  }
+  private acceptReboundDraft(event: Extract<DraftEvent, { kind: "rebound" }>) {
+    if (
+      this.closedDraftIds.has(event.preview.draftId) ||
+      !this.matchesDraftProject(event.preview.project)
+    ) {
+      return;
+    }
+    const review = event.review ?? null;
+    this.update({
+      liveDraft: event.preview,
+      draftReview: review,
+      pendingProposal: review?.proposal ?? null,
+    });
+  }
+  private acceptClosedDraft(event: Extract<DraftEvent, { kind: "closed" }>) {
+    this.closedDraftIds.add(event.draftId);
+    const { liveDraft, draftReview } = this.state;
+    if (liveDraft?.draftId !== event.draftId && draftReview?.draftId !== event.draftId) {
+      return;
+    }
+    const error = event.reason === "invalidated" && event.error ? event.error : "";
+    this.update({
+      liveDraft: null,
+      draftReview: null,
+      pendingProposal: null,
+      ...validSelection(this.doc, this.state),
+      error,
+    });
+  }
+  readonly receiveDraftEvent = (event: DraftEvent) => {
+    if (event.kind === "started" || event.kind === "preview") {
+      this.acceptDraftPreview(event.preview, event.kind);
+    } else if (event.kind === "drc") {
+      this.acceptDraftDrc(event);
+    } else if (event.kind === "frozen") {
+      this.receiveDraftReview(event.review, event.preview);
+    } else if (event.kind === "rebound") {
+      this.acceptReboundDraft(event);
+    } else {
+      this.acceptClosedDraft(event);
+    }
+  };
+  readonly receiveDraftReview = (review: FrozenDraftReview, preview?: DraftPreviewSnapshot) => {
+    if (
+      this.closedDraftIds.has(review.draftId) ||
+      !this.matchesDraftProject(review.project) ||
+      review.proposal.patch.baseRevision !== this.doc.revision
+    ) {
+      return;
+    }
+    const existing = this.state.draftReview;
+    if (
+      existing?.reviewId === review.reviewId &&
+      existing.previewVersion >= review.previewVersion
+    ) {
+      return;
+    }
+    this.update({
+      liveDraft: preview ?? this.state.liveDraft,
+      draftReview: review,
+      pendingProposal: review.proposal,
+      panDrawerOpen: true,
+      error: "",
+    });
+  };
   readonly propose = (pendingProposal: PanProposalDiff) => {
     if (pendingProposal.patch.baseRevision !== this.doc.revision) {
       this.fail("Proposal revision is stale");
@@ -474,7 +638,19 @@ class StudioStore {
     this.update({ pendingProposal, panDrawerOpen: true, error: "" });
   };
   readonly discardProposal = () => {
+    const draftId = this.state.draftReview?.draftId ?? this.state.liveDraft?.draftId;
+    const { conversationId } = this.state.project;
+    if (draftId) {
+      this.closedDraftIds.add(draftId);
+      if (rpc) {
+        void attempt(async () => {
+          await rpc?.request.panDiscardDraft({ draftId, conversationId });
+        });
+      }
+    }
     this.update({
+      liveDraft: null,
+      draftReview: null,
       pendingProposal: null,
       ...validSelection(this.doc, this.state),
       error: "",
@@ -506,22 +682,24 @@ class StudioStore {
   };
   private commit(patch: BoardPatch, action: Action) {
     const before = this.state;
-    const { project } = before;
-    if (before.pendingProposal && patch.source !== "pan") {
-      return this.refuse("Accept or discard the Pan preview before editing");
-    }
-    if (project.readOnly) {
-      return this.refuse(project.readOnlyReason ?? "Board is read-only");
+    const blocked = commitBlockReason(before, patch);
+    if (blocked) {
+      return this.refuse(blocked);
     }
     const result = applyBoardPatch(this.doc, patch);
     if (!result.ok) {
       return this.refuse(result.error);
     }
+    if (before.draftReview) {
+      this.closedDraftIds.add(before.draftReview.draftId);
+    }
     this.update({
       ...history(before, patch, result.inverseOps, action),
-      project: { ...project, document: result.document, dirty: true },
+      project: { ...before.project, document: result.document, dirty: true },
       ...selectionAfterPatch(before, patch, result.document),
       drc: null,
+      liveDraft: null,
+      draftReview: null,
       pendingProposal: null,
       error: "",
     });

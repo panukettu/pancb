@@ -1,12 +1,8 @@
-import { useState } from "react";
-
-import { runDrc } from "../../shared/drc/index.ts";
-import { boardPatchSchema, computeProposalDiff } from "../../shared/model/index.ts";
 import type { PanDaemonStatus } from "../../types.ts";
 import { rpc } from "../rpc.ts";
-import { attempt, studio, useStudioStore } from "../store.ts";
+import { useStudioStore } from "../store.ts";
 import { Choice, Toggle } from "./InspectorPanel.tsx";
-import { type FormProps, modelsFor, request, type Request } from "./pan-request.ts";
+import { type FormProps, modelsFor } from "./pan-request.ts";
 
 interface ModelProps extends FormProps {
   status: PanDaemonStatus;
@@ -99,77 +95,6 @@ function Context({ form, change }: FormProps) {
     </>
   );
 }
-async function copy(form: Request, setText: (s: string) => void) {
-  const params = request(form);
-  const { prompt, selectedIds, includeDrc, viewportPngBase64 } = params;
-  const { doc } = studio;
-  const data = rpc
-    ? await rpc.request.buildClipboardPrompt({ prompt, selectedIds, includeDrc })
-    : {
-        prompt,
-        selectedIds,
-        board: doc,
-        drc: includeDrc ? runDrc(doc) : undefined,
-        response: { baseRevision: doc.revision, ops: [] },
-      };
-  const text = JSON.stringify({ ...data, viewportPngBase64 }, null, 2);
-  setText(text);
-  await navigator.clipboard.writeText(text);
-}
-async function paste(input: string) {
-  const text = input.trim() || (await navigator.clipboard.readText());
-  if (rpc) {
-    const result = await rpc.request.parseProposalJson({ text });
-    if (!result.proposal) {
-      throw new Error(result.error ?? "Invalid proposal");
-    }
-    studio.propose(result.proposal);
-    return;
-  }
-  const patch = boardPatchSchema.parse(JSON.parse(text));
-  const proposal = computeProposalDiff(studio.doc, patch);
-  proposal.drcBefore = runDrc(studio.doc).violations.length;
-  proposal.drcAfter = runDrc(proposal.previewDoc).violations.length;
-  studio.propose(proposal);
-}
-interface ClipboardProps {
-  form: Request;
-  close: () => void;
-}
-function Clipboard({ form, close }: ClipboardProps) {
-  const [text, setText] = useState("");
-  const [copied, setCopied] = useState("");
-  return (
-    <>
-      <button type="button" onClick={() => void attempt(async () => copy(form, setCopied))}>
-        Copy Request JSON
-      </button>
-      {copied && (
-        <label>
-          Request JSON
-          <textarea readOnly value={copied} />
-        </label>
-      )}
-      <label>
-        Proposal JSON
-        <textarea value={text} onChange={(e) => setText(e.target.value)} />
-      </label>
-      <button
-        type="button"
-        onClick={() =>
-          void attempt(async () => {
-            await paste(text);
-            if (studio.getState().pendingProposal) {
-              close();
-            }
-          })
-        }
-      >
-        Paste Proposal JSON
-      </button>
-    </>
-  );
-}
 interface ConnectionProps {
   status: PanDaemonStatus;
   refresh: (start: boolean) => void;
@@ -197,20 +122,14 @@ function Connection({ status, refresh }: ConnectionProps) {
     </>
   );
 }
-interface SettingsProps extends FormProps, ConnectionProps {
-  close: () => void;
-}
-export function PanSettings({ form, change, status, refresh, close }: SettingsProps) {
+type SettingsProps = FormProps & ConnectionProps;
+export function PanSettings({ form, change, status, refresh }: SettingsProps) {
   return (
     <div className="pan-settings">
       <Connection status={status} refresh={refresh} />
       <Models form={form} change={change} status={status} />
       <h3>Context</h3>
       <Context form={form} change={change} />
-      <details>
-        <summary>Clipboard</summary>
-        <Clipboard form={form} close={close} />
-      </details>
     </div>
   );
 }

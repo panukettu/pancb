@@ -5,7 +5,14 @@ import type { StarterChoice } from "../../shared/model/index.ts";
 import { SETTINGS_KEY } from "../../shared/settings.ts";
 import type { BoardOp, BoardSide, EmbeddedFootprint, Point2D } from "../../types.ts";
 import { focusedTextField } from "../pending-field.ts";
-import { attempt, commands, loadStarterTemplate, studio, togglePan } from "../store.ts";
+import {
+  attempt,
+  commands,
+  isDraftBusy,
+  loadStarterTemplate,
+  studio,
+  togglePan,
+} from "../store.ts";
 import type { CameraPreset } from "../viewport/types.ts";
 import { addedIds, holeOps, placePartOps, slotOps } from "./actions.ts";
 import { openGuides } from "./guides-store.ts";
@@ -248,8 +255,9 @@ export function hasModalOverlay(s = studio.getState()) {
   return s.paletteOpen || Boolean(s.templatePicker) || s.viewMode === "gerber";
 }
 function allowed(id: string) {
-  const { viewMode, pendingProposal } = studio.getState();
-  if (pendingProposal && id.startsWith("edit.")) {
+  const current = studio.getState();
+  const { viewMode } = current;
+  if (isDraftBusy(current) && id.startsWith("edit.")) {
     return false;
   }
   if (id.startsWith("dock.") && hasModalOverlay()) {

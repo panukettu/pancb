@@ -146,10 +146,8 @@ function createRpc() {
           : async () => app.panStatus(),
         panStartDaemon: async () => app.panStartDaemon(),
         panSendPrompt: async (req) => app.panSendPrompt(req),
-        panReplyPrompt: async (req) => app.panReplyPrompt(req),
         panCancel: async (req) => app.panCancel(req),
-        buildClipboardPrompt: (req) => app.buildClipboardPrompt(req),
-        parseProposalJson: (req) => app.parseProposalJson(req),
+        panDiscardDraft: (req) => app.panDiscardDraft(req),
         confirmClose: async ({ paths }) => dialogs.confirmClose(paths),
         checkUpdate: async (options) => updater.check(options),
         installUpdate: async () => updater.install(),
@@ -245,8 +243,7 @@ function createController(rpc: ReturnType<typeof createRpc>, stepEntry: string) 
         void rpc.send.settingsChanged(state);
       },
       panChunk: (chunk) => rpc.send.panChunk(chunk),
-      panPermission: (prompt) => rpc.send.panPermission(prompt),
-      panPermissionResolved: (event) => rpc.send.panPermissionResolved(event),
+      panDraftEvent: (event) => rpc.send.panDraftEvent(event),
     },
   });
 }

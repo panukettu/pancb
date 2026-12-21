@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 
-import type { PanPermissionPrompt, PanPermissionResolved } from "../../shared/rpc.ts";
-import { onPanPermission, onPanPermissionResolved, rpc } from "../rpc.ts";
-import { attempt, studio, useStudioStore } from "../store.ts";
+import type { DraftPreviewSnapshot } from "../../shared/rpc.ts";
+import { rpc } from "../rpc.ts";
+import { attempt, isDraftBusy, studio, useStudioStore } from "../store.ts";
 import { CloseIcon, Icon } from "../studio/Sheet.tsx";
 import { openStarter } from "../studio/shell-store.ts";
 import { boardSizeLabel } from "../studio/view-model.ts";
@@ -11,55 +11,6 @@ import { canSend, type FormProps, request, useConnection } from "./pan-request.t
 import { PanSettings } from "./PanSettings.tsx";
 import { Proposal } from "./Proposal.tsx";
 
-async function reply(prompt: PanPermissionPrompt, choice: string, done: () => void) {
-  const { sessionId, promptId } = prompt;
-  const result = await rpc?.request.panReplyPrompt({ sessionId, promptId, choice });
-  if (!result?.ok) {
-    throw new Error("Permission reply failed");
-  }
-  done();
-}
-function usePermissions() {
-  const [prompts, setPrompts] = useState<PanPermissionPrompt[]>([]);
-  const remove = ({ sessionId, promptId }: PanPermissionResolved) =>
-    setPrompts((list) => list.filter((p) => p.sessionId !== sessionId || p.promptId !== promptId));
-  useEffect(
-    () =>
-      onPanPermission((prompt) => {
-        studio.update({ panDrawerOpen: true });
-        setPrompts((list) => [...list, prompt]);
-      }),
-    [],
-  );
-  useEffect(() => onPanPermissionResolved(remove), []);
-  return { prompts, remove };
-}
-interface PermissionProps {
-  sessionId?: string;
-}
-function Permissions({ sessionId }: PermissionProps) {
-  const { prompts, remove } = usePermissions();
-  const prompt = prompts.find((p) => p.sessionId === sessionId);
-  if (!prompt) {
-    return null;
-  }
-  const done = () => remove(prompt);
-  return (
-    <section className="report">
-      <h3>{prompt.title}</h3>
-      <p>{prompt.detail}</p>
-      {prompt.options.map((option) => (
-        <button
-          key={option}
-          type="button"
-          onClick={() => void attempt(async () => reply(prompt, option, done))}
-        >
-          {option}
-        </button>
-      ))}
-    </section>
-  );
-}
 type Conversation = ReturnType<typeof usePanConversation>;
 
 function PanMark() {
@@ -121,7 +72,7 @@ interface NewBoardProps {
   compact?: boolean;
 }
 function NewBoard({ compact }: NewBoardProps) {
-  const locked = useStudioStore((s) => (!rpc && s.project.dirty) || Boolean(s.pendingProposal));
+  const locked = useStudioStore((s) => (!rpc && s.project.dirty) || isDraftBusy(s));
   return (
     <button
       type="button"
@@ -138,8 +89,8 @@ function NewBoard({ compact }: NewBoardProps) {
 }
 function Board() {
   const doc = useStudioStore((s) => s.project.document);
-  const review = useStudioStore((s) => s.pendingProposal);
-  if (review) {
+  const busy = useStudioStore((s) => isDraftBusy(s));
+  if (busy) {
     return null;
   }
   return (
@@ -150,6 +101,26 @@ function Board() {
         {boardSizeLabel(doc)} · {doc.stackup.layers} layers
       </small>
       <NewBoard />
+    </div>
+  );
+}
+
+function draftDrcLabel(draft: DraftPreviewSnapshot) {
+  return draft.drc.status === "ready" ? `DRC ${draft.drc.report.errors} errors` : "DRC pending";
+}
+
+function LiveDraftStatus() {
+  const draft = useStudioStore((s) => (s.pendingProposal ? null : s.liveDraft));
+  if (!draft) {
+    return null;
+  }
+  const { counts } = draft;
+  return (
+    <div className="pan-draft-status" role="status">
+      <strong>Draft v{draft.previewVersion}</strong>
+      <span>
+        {counts.routedNets} routed · {counts.airwires} airwires · {draftDrcLabel(draft)}
+      </span>
     </div>
   );
 }
@@ -249,7 +220,7 @@ function Expand() {
   );
 }
 function Composer({ chat, open, form, change, blocked, send }: ComposerProps) {
-  const review = useStudioStore((s) => Boolean(s.pendingProposal));
+  const review = useStudioStore((s) => isDraftBusy(s));
   const disabled = review || !form.prompt.trim() || blocked;
   return (
     <form
@@ -329,8 +300,8 @@ async function sendPrompt(
 ) {
   const { status, auto, reconnect, change } = connection;
   const next = !status.connected && auto ? await reconnect() : connection;
-  const { panProjectKey, pendingProposal } = studio.getState();
-  if (next === undefined || panProjectKey !== chat.projectKey || pendingProposal) {
+  const state = studio.getState();
+  if (next === undefined || state.panProjectKey !== chat.projectKey || isDraftBusy(state)) {
     return;
   }
   const ready = next && canSend(next, connection.form);
@@ -358,10 +329,10 @@ function Workspace({ chat, connection, open }: WorkspaceProps) {
       )}
       <Messages chat={chat} visible={open && !settings} />
       <div hidden={!showingSettings} className="pan-scroll">
-        <PanSettings {...connection} close={() => setSettings(false)} />
+        <PanSettings {...connection} />
       </div>
       <div hidden={!open} className="pan-review">
-        <Permissions sessionId={chat.sessionId} />
+        <LiveDraftStatus />
         <Proposal />
       </div>
       {chat.busy && (

@@ -24,8 +24,7 @@ const settings = channel<Events["settingsChanged"]>();
 const menu = channel<string>();
 const update = channel<Events["updateState"]>();
 const chunk = channel<Events["panChunk"]>();
-const permission = channel<Events["panPermission"]>();
-const permissionResolved = channel<Events["panPermissionResolved"]>();
+const draftEvent = channel<Events["panDraftEvent"]>();
 
 export const onProjectChanged = project.on;
 export const onDrcResult = drc.on;
@@ -33,8 +32,7 @@ export const onSettingsChanged = settings.on;
 export const onMenuAction = menu.on;
 export const onUpdateState = update.on;
 export const onPanChunk = chunk.on;
-export const onPanPermission = permission.on;
-export const onPanPermissionResolved = permissionResolved.on;
+export const onPanDraftEvent = draftEvent.on;
 
 let prepareClose: (() => Promise<boolean>) | undefined;
 export function onPrepareClose(handler: () => Promise<boolean>) {
@@ -59,8 +57,7 @@ async function connect() {
         menuAction: ({ action }) => menu.emit(action),
         updateState: update.emit,
         panChunk: chunk.emit,
-        panPermission: permission.emit,
-        panPermissionResolved: permissionResolved.emit,
+        panDraftEvent: draftEvent.emit,
       },
     },
   });

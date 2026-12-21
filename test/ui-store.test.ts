@@ -233,3 +233,108 @@ test("pin selection follows reassignment through review, discard, accept and und
     netId: "GND",
   });
 });
+
+test("live draft events advance activeDocument, guard stale frames/DRC, block edits, and avoid double proposals", async () => {
+  const { createDesignDraftManager } = await import("../src/bun/design-draft.ts");
+  const initialProject: ProjectStatePayload = {
+    conversationId: "conv-live",
+    document: createDialReferenceBoard(),
+    projectDir: null,
+    dirty: false,
+    readOnly: false,
+  };
+  const store = createStudioStore(initialProject);
+  store.update({ selection: ["SW1"] });
+
+  const events: Parameters<typeof store.receiveDraftEvent>[0][] = [];
+  const drafts = createDesignDraftManager({ onEvent: (e) => events.push(e) });
+  const started = drafts.beginDraft({
+    sessionId: "sess-1",
+    turnId: "turn-1",
+    project: initialProject,
+  });
+  if (!started.ok) {
+    throw new Error(started.error);
+  }
+  const b1 = await drafts.applyBatch({
+    draftId: started.draftId,
+    ops: [{ op: "set-meta", meta: { name: "Step 1" } }],
+  });
+  const b2 = await drafts.applyBatch({
+    draftId: started.draftId,
+    ops: [{ op: "set-meta", meta: { name: "Step 2" } }],
+  });
+  if (!b1.ok || !b2.ok) {
+    throw new Error("Draft edits failed");
+  }
+
+  // Deliver started + v2 first, then stale v1 out of order
+  const startedEvent = events.find((e) => e.kind === "started");
+  const preview1 = events.find((e) => e.kind === "preview" && e.preview.previewVersion === 1);
+  const preview2 = events.find((e) => e.kind === "preview" && e.preview.previewVersion === 2);
+  if (!startedEvent || !preview1 || !preview2) {
+    throw new Error("Missing preview events");
+  }
+  store.receiveDraftEvent(startedEvent);
+  store.receiveDraftEvent(preview2);
+  expect(activeDocument(store.getState()).meta.name).toBe("Step 2");
+  expect(store.doc.meta.name).toBe(initialProject.document.meta.name);
+  expect(visibleSelection(store.getState()).selection).toEqual(["SW1"]);
+
+  // Stale v1 preview is dropped
+  store.receiveDraftEvent(preview1);
+  expect(activeDocument(store.getState()).meta.name).toBe("Step 2");
+  expect(store.getState().liveDraft?.previewVersion).toBe(2);
+
+  // Stale DRC for v1 is dropped; matching DRC for v2 attaches
+  const drc2 = runDrc(b2.document);
+  store.receiveDraftEvent({
+    kind: "drc",
+    draftId: started.draftId,
+    previewVersion: 1,
+    report: drc2,
+  });
+  expect(store.getState().liveDraft?.drc.status).toBe("pending");
+  store.receiveDraftEvent({
+    kind: "drc",
+    draftId: started.draftId,
+    previewVersion: 2,
+    report: drc2,
+  });
+  expect(store.getState().liveDraft?.drc).toMatchObject({ status: "ready", previewVersion: 2 });
+
+  // Conflicting manual edits, undo, and redo are blocked during live draft
+  expect(store.edit([rename])).toBe(false);
+  expect(store.doc.revision).toBe(0);
+
+  // Freeze review -> idempotent receiveDraftReview avoids double proposal
+  const submitted = await drafts.submit({
+    draftId: started.draftId,
+    completion: "incomplete",
+    blockers: [{ code: "unrouted", message: "1 airwire remaining" }],
+  });
+  if (!submitted.ok) {
+    throw new Error(submitted.error);
+  }
+  const frozenEvent = events.find((e) => e.kind === "frozen");
+  if (!frozenEvent) {
+    throw new Error("Missing frozen event");
+  }
+  store.receiveDraftEvent(frozenEvent);
+  const firstPending = store.getState().pendingProposal;
+  expect(store.getState().draftReview?.completion).toBe("incomplete");
+  expect(store.getState().draftReview?.blockers).toHaveLength(1);
+  store.receiveDraftReview(submitted.review);
+  expect(store.getState().pendingProposal).toBe(firstPending);
+
+  // Stale working frame arriving after freeze cannot overwrite review
+  store.receiveDraftEvent(preview2);
+  expect(store.getState().pendingProposal).toBe(firstPending);
+
+  // Close event clears draft and blocks late frames for closed draftId
+  store.receiveDraftEvent({ kind: "closed", draftId: started.draftId, reason: "discarded" });
+  expect(store.getState().liveDraft).toBeNull();
+  expect(store.getState().pendingProposal).toBeNull();
+  store.receiveDraftEvent(preview2);
+  expect(store.getState().liveDraft).toBeNull();
+});
