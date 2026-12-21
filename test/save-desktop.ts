@@ -42,6 +42,7 @@ mock.module("electrobun/main", () => ({
       return { send: { projectChanged: studio.receiveProject, drcResult: studio.receiveDrc } };
     },
   },
+  PATHS: { VIEWS_FOLDER: root },
   Updater: {},
   Utils: {
     paths: { userData: root },
