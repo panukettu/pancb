@@ -7,6 +7,7 @@ import {
   boardItems,
   createEmptyBoard,
   createStarterTemplate,
+  deriveBoardOps,
   serializeBoardDocument,
   type StarterChoice,
 } from "../shared/model/index.ts";
@@ -152,143 +153,12 @@ export function message(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
-function replaceItems<T extends { id: string }>(
-  from: T[],
-  to: T[],
-  drop: (id: string) => BoardOp,
-  put: (item: T) => BoardOp,
-) {
-  let i = 0;
-  while (i < from.length && JSON.stringify(from[i]) === JSON.stringify(to[i])) {
-    i += 1;
-  }
-  const remove = from
-    .slice(i)
-    .toReversed()
-    .map((item) => drop(item.id));
-  return [...remove, ...to.slice(i).map(put)];
-}
-function mechanical(from: BoardDocument, to: BoardDocument): BoardOp[] {
-  const a = from.board;
-  const b = to.board;
-  if (JSON.stringify(a) === JSON.stringify(b)) {
-    return [];
-  }
-  return [
-    { op: "set-outline", outline: b.outline },
-    ...a.cutouts.map((_, index): BoardOp => ({ op: "remove-cutout", index })).toReversed(),
-    ...b.cutouts.map((contour): BoardOp => ({ op: "add-cutout", contour })),
-    ...replaceItems(
-      a.slots,
-      b.slots,
-      (id) => ({ op: "remove-slot", id }),
-      (slot) => ({ op: "add-slot", slot }),
-    ),
-    ...replaceItems(
-      a.mountingHoles,
-      b.mountingHoles,
-      (id) => ({ op: "remove-mounting-hole", id }),
-      (hole) => ({ op: "add-mounting-hole", hole }),
-    ),
-    ...replaceItems(
-      a.panelFeatures,
-      b.panelFeatures,
-      (id) => ({ op: "remove-panel-feature", id }),
-      (feature) => ({ op: "add-panel-feature", feature }),
-    ),
-  ];
-}
-function electrical(from: BoardDocument, to: BoardDocument): BoardOp[] {
-  const a = from.routes;
-  const b = to.routes;
-  return [
-    ...replaceItems(
-      from.nets,
-      to.nets,
-      (id) => ({ op: "remove-net", id }),
-      (net) => ({ op: "upsert-net", net }),
-    ),
-    ...replaceItems(
-      a.tracks,
-      b.tracks,
-      (id) => ({ op: "remove-track", id }),
-      (track) => ({ op: "add-track", track }),
-    ),
-    ...replaceItems(
-      a.vias,
-      b.vias,
-      (id) => ({ op: "remove-via", id }),
-      (via) => ({ op: "add-via", via }),
-    ),
-    ...replaceItems(
-      a.zones,
-      b.zones,
-      (id) => ({ op: "remove-zone", id }),
-      (zone) => ({ op: "upsert-zone", zone }),
-    ),
-    ...replaceItems(
-      from.keepouts,
-      to.keepouts,
-      (id) => ({ op: "remove-keepout", id }),
-      (keepout) => ({ op: "add-keepout", keepout }),
-    ),
-  ];
-}
-function unlock(from: BoardDocument, op: BoardOp): BoardOp[] {
-  if (op.op === "remove-art" && from.art.some((a) => a.id === op.id && a.locked)) {
-    return [{ op: "update-art", id: op.id, patch: { locked: false } }, op];
-  }
-  if (op.op === "remove-component" && from.components.some((c) => c.id === op.id && c.locked)) {
-    return [{ op: "update-component", id: op.id, patch: { locked: false } }, op];
-  }
-  return [op];
-}
-function settingsOps(a: BoardDocument, b: BoardDocument) {
-  const ops: BoardOp[] = [];
-  if (JSON.stringify(a.meta) !== JSON.stringify(b.meta)) {
-    ops.push({ op: "set-meta", meta: { author: b.meta.author, ...b.meta } });
-  }
-  if (JSON.stringify(a.stackup) !== JSON.stringify(b.stackup)) {
-    ops.push({ op: "set-stackup", stackup: b.stackup });
-  }
-  if (JSON.stringify(a.rules) !== JSON.stringify(b.rules)) {
-    ops.push({ op: "set-rules", rules: b.rules });
-  }
-  return ops;
-}
-function snapshotOps(a: BoardDocument, b: BoardDocument): BoardOp[] {
-  const components = replaceItems(
-    a.components,
-    b.components,
-    (id) => ({ op: "remove-component", id }),
-    (component) => ({ op: "add-component", component }),
-  );
-  const art = replaceItems(
-    a.art,
-    b.art,
-    (id) => ({ op: "remove-art", id }),
-    (item) => ({ op: "add-art", art: item }),
-  );
-  return [
-    ...settingsOps(a, b),
-    ...mechanical(a, b),
-    ...electrical(a, b),
-    ...replaceItems(
-      Object.values(a.footprints),
-      Object.values(b.footprints),
-      (id) => ({ op: "remove-footprint", id }),
-      (footprint) => ({ op: "upsert-footprint", footprint }),
-    ),
-    ...components.flatMap((op) => unlock(a, op)),
-    ...art.flatMap((op) => unlock(a, op)),
-  ];
-}
 // JSON drops undefined keys. Rebuild changed items when undo removes an optional field.
 function wirePatch(patch: BoardPatch, before: BoardDocument, after: BoardDocument) {
   const removesField = patch.ops.some(
     (op) => "patch" in op && Object.values(op.patch).includes(undefined),
   );
-  const ops = removesField ? snapshotOps(before, after) : patch.ops;
+  const ops = removesField ? deriveBoardOps(before, after) : patch.ops;
   if (
     !ops.some(
       (op) =>

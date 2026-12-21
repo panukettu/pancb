@@ -590,7 +590,7 @@ function segmentsIntersect(a1: Point2D, a2: Point2D, b1: Point2D, b2: Point2D): 
   return ab && cd;
 }
 
-function segmentToSegmentDist(a1: Point2D, a2: Point2D, b1: Point2D, b2: Point2D): number {
+export function segmentToSegmentDist(a1: Point2D, a2: Point2D, b1: Point2D, b2: Point2D): number {
   if (segmentsIntersect(a1, a2, b1, b2)) {
     return 0;
   }

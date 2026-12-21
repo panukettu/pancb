@@ -8,6 +8,7 @@ import type {
   TrackSegment,
   Via,
 } from "../../types.ts";
+import { compileAllArt } from "../art/recipes.ts";
 import { boardAreaIndex, isInsideBoardArea, type BoardAreaIndex } from "./board-area.ts";
 import {
   SpatialIndex,
@@ -23,6 +24,7 @@ import {
   pointsMm,
   rule,
   toMm,
+  toNm,
   trackShape,
 } from "./connectivity.ts";
 import { invalidateZonesForBounds } from "./pours.ts";
@@ -34,6 +36,7 @@ export interface RouteRequest {
   layer: CopperLayer;
   mode: "45deg" | "90deg" | "any" | "arc" | "bezier";
   widthMm?: number;
+  clearanceMm?: number;
   mid?: Point2D;
   cp1?: Point2D;
   cp2?: Point2D;
@@ -102,17 +105,38 @@ interface Passage {
   obstacles: SpatialIndex<Block>;
 }
 interface Block {
+  id: string;
   paths: Paths64;
 }
-function passage(doc: BoardDocument, req: RouteRequest): Passage {
+export function routingObstacles(
+  doc: BoardDocument,
+  netId: string,
+  layer: CopperLayer,
+  gapMm = 0,
+): Block[] {
   const board = getBoardCopper(doc);
   const netMap = netClearanceMap(doc);
-  const reqGap = Math.max(doc.rules.minClearanceMm, netMap.get(req.netId) ?? 0);
+  const reqGap = Math.max(doc.rules.minClearanceMm, netMap.get(netId) ?? 0, gapMm);
   const items = [...board.route, ...board.zone, ...keepoutCopper(doc)];
-  const blocks = items.filter((i) => i.layers.includes(req.layer) && i.netId !== req.netId);
-  const obstacles = new SpatialIndex(
-    blocks.map((i) => ({ paths: offset(i.paths, Math.max(reqGap, netMap.get(i.netId) ?? 0)) })),
-  );
+  const blocks = items.filter((i) => i.layers.includes(layer) && i.netId !== netId);
+  const art = compileAllArt(doc).layers.filter((a) => a.layer === layer);
+  return [
+    ...blocks.map((i) => ({
+      id: i.id,
+      paths: offset(i.paths, Math.max(reqGap, netMap.get(i.netId) ?? 0)),
+    })),
+    ...art.map((a) => ({
+      id: a.sourceArtId,
+      paths: offset(
+        a.polygons.map((path) => path.map(toNm)),
+        reqGap,
+      ),
+    })),
+  ];
+}
+
+function passage(doc: BoardDocument, req: RouteRequest): Passage {
+  const obstacles = new SpatialIndex(routingObstacles(doc, req.netId, req.layer, req.clearanceMm));
   return { doc, req, obstacles, areaIndex: boardAreaIndex(doc, doc.rules.minCopperToEdgeMm) };
 }
 
@@ -214,6 +238,17 @@ export function walkaroundRoute(doc: BoardDocument, req: RouteRequest): TrackSeg
   );
 }
 
+export function viaSize(doc: BoardDocument, netId: string, requestedDrill?: number) {
+  const net = doc.nets.find((n) => n.id === netId);
+  const drillMm = requestedDrill ?? Math.max(doc.rules.minViaDrillMm, net?.viaDrillMm ?? 0);
+  const diameterMm = Math.max(
+    doc.rules.minViaDiameterMm,
+    net?.viaDiameterMm ?? 0,
+    drillMm + 2 * doc.rules.minAnnularRingMm,
+  );
+  return { drillMm, diameterMm };
+}
+
 export function insertLayerSwitchVia(
   doc: BoardDocument,
   netId: string,
@@ -224,13 +259,7 @@ export function insertLayerSwitchVia(
   if (fromLayer === toLayer) {
     throw new RangeError("Layer switch requires two distinct layers");
   }
-  const net = doc.nets.find((n) => n.id === netId);
-  const drillMm = Math.max(doc.rules.minViaDrillMm, net?.viaDrillMm ?? 0);
-  const diameterMm = Math.max(
-    doc.rules.minViaDiameterMm,
-    net?.viaDiameterMm ?? 0,
-    drillMm + 2 * doc.rules.minAnnularRingMm,
-  );
+  const { diameterMm, drillMm } = viaSize(doc, netId);
   return {
     id: crypto.randomUUID(),
     netId,
