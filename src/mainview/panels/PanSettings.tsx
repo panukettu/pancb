@@ -198,23 +198,13 @@ function Connection({ status, refresh }: ConnectionProps) {
   );
 }
 interface SettingsProps extends FormProps, ConnectionProps {
-  writable: boolean;
   close: () => void;
 }
-export function PanSettings({ form, change, status, refresh, close, writable }: SettingsProps) {
+export function PanSettings({ form, change, status, refresh, close }: SettingsProps) {
   return (
     <div className="pan-settings">
       <Connection status={status} refresh={refresh} />
       <Models form={form} change={change} status={status} />
-      {form.mode !== "ask" && writable && (
-        <div className="pan-access">
-          <Toggle
-            label="Workspace write access · this turn"
-            value={form.mode === "cli-loop"}
-            change={(write) => change({ mode: write ? "cli-loop" : "proposal" })}
-          />
-        </div>
-      )}
       <h3>Context</h3>
       <Context form={form} change={change} />
       <details>

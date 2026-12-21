@@ -1607,22 +1607,16 @@ details > summary small {
   color: var(--ink);
   box-shadow: var(--keycap);
 }
-.pan-selection,
-.pan-write {
+.pan-selection {
   font: 600 11px var(--font);
   padding: 4px 6px;
   border-radius: 6px;
   white-space: nowrap;
-}
-.pan-selection {
   max-width: 11ch;
   text-overflow: ellipsis;
   overflow: hidden;
   background: var(--surfaceAlt);
   border: var(--line);
-}
-.pan-write {
-  background: var(--pressed);
 }
 .pan-send {
   flex: none;
@@ -1674,7 +1668,7 @@ details > summary small {
   top: 50%;
   translate: 0 -50%;
 }
-.pan-bar:has(.pan-progress) :is(.pan-mode, .pan-selection, textarea, .pan-write) {
+.pan-bar:has(.pan-progress) :is(.pan-mode, .pan-selection, textarea) {
   display: none;
 }
 .pan-scroll,
@@ -1701,8 +1695,7 @@ details > summary small {
 .pan-settings .row strong ~ button {
   flex: none;
 }
-.pan-settings details,
-.pan-access {
+.pan-settings details {
   border-top: var(--line);
   padding-top: 12px;
 }

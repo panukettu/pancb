@@ -12,7 +12,6 @@ import {
   applyBoardPatch,
   computeProposalDiff,
   createEmptyBoard,
-  createStarterTemplate,
   createDialReferenceBoard,
 } from "../src/shared/model/index.ts";
 import type { BoardOp, ProjectStatePayload } from "../src/types.ts";
@@ -24,7 +23,6 @@ function project(): ProjectStatePayload {
     projectDir: null,
     dirty: false,
     readOnly: false,
-    agentLocked: false,
   };
 }
 test("history reuses board geometry in both directions and branching clears redo", () => {
@@ -83,16 +81,15 @@ test("accept and undo retain only selected items still on the board", () => {
   store.undo();
   expect(store.getState().selection).toEqual(["SW1"]);
 });
-test("discarding reviewed workspace edits restores selection even if the agent removed the part", () => {
+test("discard restores the selection when a proposal removes the selected item", () => {
   const original = { ...project(), document: createDialReferenceBoard() };
   const store = createStudioStore(original);
   store.update({ selection: ["H1"] });
-  store.receiveProject({ ...original, agentLocked: true });
-  const { previewDoc } = computeProposalDiff(original.document, {
+  const proposal = computeProposalDiff(original.document, {
     baseRevision: original.document.revision,
     ops: [{ op: "remove-mounting-hole", id: "H1" }],
   });
-  store.receiveProject({ ...original, document: previewDoc });
+  store.propose(proposal);
   store.update({ selection: ["SW1"] });
   store.discardProposal();
   expect(store.getState().selection).toEqual(["H1"]);
@@ -113,12 +110,10 @@ test("optimistic edits roll back on refused revision and stale DRC cannot replac
   store.receiveDrc(stale);
   expect(store.getState().drc?.revision).toBe(0);
 });
-test("agent-locked and read-only projects block edits", () => {
-  for (const flags of [{ readOnly: true }, { agentLocked: true }]) {
-    const store = createStudioStore({ ...project(), ...flags });
-    store.edit([rename]);
-    expect(store.doc.revision).toBe(0);
-  }
+test("read-only projects block edits", () => {
+  const store = createStudioStore({ ...project(), readOnly: true });
+  store.edit([rename]);
+  expect(store.doc.revision).toBe(0);
 });
 test("view, tools, themes, layers and panels do not create board edits", () => {
   const store = createStudioStore();
@@ -164,43 +159,6 @@ test("an echoed project during rapid edits keeps the next edit and undo history"
   expect(remote.stackup.layers).toBe(2);
   expect(store.doc.revision).toBe(3);
 });
-test("CLI loop hot reload reviews all agent revisions together without double-applying them", () => {
-  const original = project();
-  const store = createStudioStore(original);
-  store.receiveProject({ ...original, agentLocked: true });
-  const changed = computeProposalDiff(original.document, {
-    baseRevision: 0,
-    ops: [rename],
-  }).previewDoc;
-  store.receiveProject({ ...original, document: changed, agentLocked: true });
-  const updated = computeProposalDiff(changed, {
-    baseRevision: 1,
-    ops: [{ op: "set-stackup", stackup: { layers: 4 } }],
-  }).previewDoc;
-  store.receiveProject({ ...original, document: updated });
-  expect(store.getState().pendingProposal?.previewDoc.meta.name).toBe("Wave");
-  store.acceptProposal();
-  expect(store.doc.revision).toBe(2);
-  store.undo();
-  expect(store.doc.meta.name).toBe("Untitled");
-  expect(store.doc.stackup.layers).toBe(2);
-  store.redo();
-  expect(store.doc.meta.name).toBe("Wave");
-});
-test("workspace review ignores reordered pin assignments alongside a real edit", () => {
-  const original = { ...project(), document: createStarterTemplate("pico-proto") };
-  const store = createStudioStore(original);
-  store.receiveProject({ ...original, agentLocked: true });
-  const document = structuredClone(original.document);
-  document.revision += 1;
-  const grid = document.components.find((part) => part.ref === "P1")!;
-  grid.pinNets = Object.fromEntries(Object.entries(grid.pinNets).toReversed());
-  document.meta.name = "Renamed";
-  store.receiveProject({ ...original, document });
-  expect(store.getState().pendingProposal?.movedIds).toEqual([]);
-  expect(store.getState().pendingProposal?.previewDoc.meta.name).toBe("Renamed");
-});
-
 test("undo clears optional component fields across the JSON transport", async () => {
   const original = { ...project(), document: createDialReferenceBoard() };
   let remote = original.document;

@@ -11,10 +11,7 @@ import { prepareClose, studio, type StudioState } from "../store.ts";
 import { requestCamera, updateShell } from "./shell-store.ts";
 
 export function blocked(state: StudioState) {
-  if (state.project.agentLocked) {
-    return "Wait for Pan to finish editing.";
-  }
-  if (state.pendingProposal || state.reviewBase) {
+  if (state.pendingProposal) {
     return "Finish the pending review first.";
   }
   return state.project.readOnly ? "This project is read-only." : "";
@@ -35,7 +32,7 @@ function blankProject(): ProjectStatePayload {
   document.meta.fabProfileId = defaultFabProfile;
   document.rules = getFabProfile(defaultFabProfile);
   document.stackup.layers = defaultFabProfile.includes("-4l-") ? 4 : 2;
-  return { document, dirty: false, projectDir: null, agentLocked: false, readOnly: false };
+  return { document, dirty: false, projectDir: null, readOnly: false };
 }
 
 function showBoard() {
@@ -104,10 +101,9 @@ function acceptProject(previous: BoardDocument, project: ProjectStatePayload) {
   }
 }
 
-function isBlank({ document: doc, dirty, agentLocked, readOnly }: ProjectStatePayload) {
+function isBlank({ document: doc, dirty, readOnly }: ProjectStatePayload) {
   return (
     !dirty &&
-    !agentLocked &&
     !readOnly &&
     !doc.revision &&
     doc.meta.name === projectName &&

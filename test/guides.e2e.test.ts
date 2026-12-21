@@ -112,16 +112,16 @@ async function finishBoard() {
   expect(await panel()).toContain("Gerber ZIP");
 }
 
-test("start protects unsaved work, Pan locks and pending reviews", async () => {
+test("start protects unsaved work, read-only projects and pending reviews", async () => {
   await act("edit();desktop();openGuides()");
   await next();
   expect(await view.evaluate("studio.doc.meta.name")).toBe("Other work");
   expect(await view.evaluate("window.created === undefined")).toBe(true);
-  await act("project({agentLocked:true})");
+  await act("project({readOnly:true})");
   expect(
     await view.evaluate("!!document.querySelector('.guide-panel button.primary:enabled')"),
   ).toBe(false);
-  await act("project({agentLocked:false});review()");
+  await act("project({readOnly:false});review()");
   expect(
     await view.evaluate("!!document.querySelector('.guide-panel button.primary:enabled')"),
   ).toBe(false);

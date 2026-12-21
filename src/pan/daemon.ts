@@ -369,7 +369,6 @@ export interface PanCallbacks {
   onChunk?: (chunk: PanTranscriptChunk) => void;
   onPermission?: (prompt: PanPermissionPrompt) => void;
   onPermissionResolved?: (sessionId: string, promptId: string) => void;
-  onLockChange?: (locked: boolean) => void;
 }
 
 export interface PanResult {
@@ -391,9 +390,6 @@ async function writeViewport(directory: string, base64: string) {
 
 function startParams(doc: BoardDocument, request: PanRequest, mode: PanMode, images?: string[]) {
   const { profile, model, effort, projectDir } = request;
-  if (mode === "cli-loop" && (!projectDir || !path.isAbsolute(projectDir))) {
-    throw new Error("Save the project before granting workspace access");
-  }
   if (!profile?.trim() || profile === "all") {
     throw new Error("Select one pan profile");
   }
@@ -402,7 +398,7 @@ function startParams(doc: BoardDocument, request: PanRequest, mode: PanMode, ima
     text: buildPanPrompt(doc, { ...request, mode }),
     images,
     cwd: projectDir ?? process.cwd(),
-    readOnly: mode !== "cli-loop",
+    readOnly: true,
     worktree: "none",
     permissions: "ask",
   };
@@ -463,10 +459,7 @@ function turnResult(doc: BoardDocument, sessionId: string, mode: PanMode, text: 
     return { sessionId, ...verifyDesignReply(doc, extractProposalPatch(text)) };
   }
   const answer = text.trim();
-  if (answer) {
-    return { sessionId, answer };
-  }
-  return mode === "ask" ? { sessionId, error: "Pan returned no answer." } : { sessionId };
+  return answer ? { sessionId, answer } : { sessionId, error: "Pan returned no answer." };
 }
 
 class Transcript {
@@ -527,10 +520,6 @@ class PanTurn {
     this.mode = request.mode ?? "proposal";
   }
 
-  get cli() {
-    return this.mode === "cli-loop";
-  }
-
   async run(doc: BoardDocument, req: PanRequest, options: PanBridgeOptions): Promise<PanResult> {
     let result: PanResult;
     try {
@@ -543,9 +532,6 @@ class PanTurn {
     } finally {
       clearTimeout(this.timer);
       this.shutdown.abort();
-      if (this.cli && this.socket) {
-        this.callbacks.onLockChange?.(false);
-      }
     }
     const { sessionId, error } = result;
     this.callbacks.onChunk?.({ sessionId, text: "", error, done: true });
@@ -562,9 +548,6 @@ class PanTurn {
       directory && png !== undefined ? [await writeViewport(directory.path, png)] : undefined;
     const params = startParams(doc, req, this.mode, images);
     this.socket = await this.connect(params, options);
-    if (this.cli) {
-      this.callbacks.onLockChange?.(true);
-    }
     this.sessionId = startedId(await this.socket.call("start", params));
     return await this.follow(doc, this.socket, options.timeoutMs);
   }
@@ -694,9 +677,6 @@ class PanBridge {
     callbacks: PanCallbacks = {},
   ): Promise<PanResult> {
     const turn = new PanTurn(req, callbacks);
-    if (turn.cli && [...this.turns].some((active) => active.cli)) {
-      return { sessionId: "", error: "Pan is already editing this project" };
-    }
     this.turns.add(turn);
     try {
       return await turn.run(doc, req, this.options);

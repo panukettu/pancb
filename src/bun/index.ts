@@ -31,5 +31,5 @@ if (process.argv[2] === STEP_JOB) {
   }
 } else {
   const { startDesktop } = await import("./desktop.ts");
-  await startDesktop(import.meta.path);
+  startDesktop(import.meta.path);
 }

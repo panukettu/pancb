@@ -1,6 +1,6 @@
 # Fabrication exports
 
-Choose the board stackup and the matching DRC profile before exporting. Use **Fill Copper Pour** after layout edits, then run DRC. In **Manufacturing**, choose **JLCPCB ZIP**, **PCBWay ZIP** or **All export options**. The equivalent CLI commands are `pancb export jlc <projectDir>`, `pancb export pcbway <projectDir>` and `pancb export gerber <projectDir>` for generic fabrication.
+Choose the board stackup and the matching DRC profile before exporting. Use **Fill Copper Pour** after layout edits, then run DRC. In **Manufacturing**, choose **JLCPCB ZIP**, **PCBWay ZIP** or **All export options**. For a generic ZIP, open **All export options**, select **Generic** under **Target** and choose **Export ZIP**.
 
 The vendor ZIPs bundle fabrication and assembly files. Generic omits the assembly CSVs. The desktop also writes loose files. Use the latest ZIP as the source for one order. Repacking the whole export directory can mix revisions, layer counts, old filenames and vendor files. Keep optional KiCad and IPC-D-356 outputs separate from the manufacturing set.
 
@@ -35,7 +35,7 @@ DNP and mechanical parts are excluded from assembly lists. Their board geometry 
 
 ## Preflight and limits
 
-- The UI waits for DRC and blocks export during Pan review, on errors or with unrouted connections. The inspector can preview boards with DRC errors. Desktop and CLI rerun DRC, which currently counts airwires as errors. CLI `--allow-drc-override` records a warning and bypasses that error gate. Treat overridden output as diagnostic.
+- The UI waits for DRC and blocks export during Pan review, on errors or with unrouted connections. The inspector can preview boards with DRC errors. The desktop reruns DRC before writing the ZIP and counts airwires as errors.
 - Export stops for unfilled zones, routes outside the stackup, blind or buried vias, missing footprints and missing through-pad drills. Vendor exports also reject case-insensitive reference collisions and ambiguous assembly references. A stored fill can still be stale. Refill after edits.
 - The target selects file formats. It does not change board rules or layer count. The export report warns about a vendor or layer-count mismatch. Built-in profiles are experimental. The desktop and browser show the warning alongside the ZIP path. Select the matching profile in Manufacturing and rerun DRC before ordering. The default profile applies to new blank desktop boards. Templates supply their own rules.
 - The inspector shows the outer surfaces and reads placement arrows from the selected ZIP’s CPL. The PCBWay overlay shows only SMD placements. Generic ZIPs have no CPL. Inspect inner layers and actual CSVs independently. Gerbonara 1.6.3 may require manual assignment of GKO as the outline. Local parsing and DRC cannot confirm vendor acceptance, sourcing or assembly orientation.

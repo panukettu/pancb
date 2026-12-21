@@ -3,13 +3,10 @@
   "version": "0.1.8",
   "private": true,
   "description": "Standalone native macOS PCB studio with STEP AP214, JLCPCB/PCBWay export, Teenage Engineering art recipes, and local pan AI integration",
-  "bin": {
-    "pancb": "./src/cli/pancb.ts"
-  },
   "type": "module",
   "exports": {
     ".": "./src/shared/model/index.ts",
-    "./sdk": "./src/cli/sdk.ts"
+    "./sdk": "./src/sdk/index.ts"
   },
   "scripts": {
     "dev": "hutch electrobun dev --watch",

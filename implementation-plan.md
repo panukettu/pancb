@@ -16,7 +16,7 @@ They can continue through conversation or edit the board manually.
 
 | Work | Priority | Owner        | Outcome                                                             |
 | ---- | -------- | ------------ | ------------------------------------------------------------------- |
-| F1   | P1       | Codex A      | Reconnecting respects provider choice and write permissions         |
+| F1   | P1       | Codex A      | Reconnecting respects provider and model choices                    |
 | F2   | P1       | Codex B      | Proposal descriptions match the validated board changes             |
 | F3   | P2       | Codex C      | Discard restores the original selection                             |
 | F4   | P2       | Orchestrator | Failed history deletion preserves the conversation                  |
@@ -37,13 +37,12 @@ Work in [pan-request.ts](src/mainview/panels/pan-request.ts) and
   and the draft through a temporary discovery failure.
 - If the selected provider disappears, stop the pending send. Keep the draft and require an
   explicit provider choice and a new send.
-- Clear one-turn workspace write permission whenever the provider changes.
-- After an asynchronous refresh, abandon the pending send if the project, provider, draft or
-  permissions changed while waiting.
+- After an asynchronous refresh, abandon the pending send if the project, provider, model,
+  effort or draft changed while waiting.
 
 **Acceptance** — Switch among Claude, Codex and Agy and check each model list. Disconnect,
-enable workspace access, then reconnect with the selected provider missing. Verify that no
-request reaches another provider and that the draft is still editable.
+then reconnect with the selected provider missing. Verify that no request reaches another
+provider and that the draft is still editable.
 
 ## F2 — Verified proposal summaries
 
@@ -185,7 +184,7 @@ After integration, assign three read-only Claude-PK reviews.
 
 | Reviewer | Focus                                                                           |
 | -------- | ------------------------------------------------------------------------------- |
-| A        | Provider selection, permissions, reconnection and delayed sends                 |
+| A        | Provider selection, model changes, reconnection and delayed sends                |
 | B        | Electrical accuracy, symbol and pin mapping, proposal summaries and persistence |
 | C        | Selection isolation, camera stability, navigation and responsive layout         |
 

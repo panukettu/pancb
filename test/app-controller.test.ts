@@ -16,7 +16,6 @@ import { join } from "node:path";
 import { unzipSync } from "fflate";
 
 import { createAppController } from "../src/bun/app-controller.ts";
-import { sendCliSocketRequest, startCliServer } from "../src/bun/cli-server.ts";
 import { createProject, loadProject } from "../src/bun/project.ts";
 import { createPanBridge } from "../src/pan/index.ts";
 import {
@@ -41,7 +40,7 @@ const request: PanPromptRequest = {
   selectedIds: [],
   includeDrc: false,
   profile: "codex",
-  mode: "cli-loop",
+  mode: "proposal",
 };
 
 beforeEach(() => {
@@ -199,20 +198,20 @@ test("a pending watcher event cannot let a stale patch overwrite an external rev
   expect(loadProject(dir).document).toEqual(external);
 });
 
-test("CLI turns lock UI edits, preserve the pre-turn board and unlock on cancellation", async () => {
-  pan.sendPrompt = async (before, _req, callbacks) => {
-    callbacks?.onChunk?.({ sessionId: "turn", text: "Editing", done: false });
-    expect(app.applyPatch(rename)).toMatchObject({ ok: false, code: "locked" });
-    expect(app.handleCli({ command: "patch", patch: rename })).toMatchObject({ ok: true });
-    expect(before.meta.name).toBe("Local");
-    return { sessionId: "turn", error: "Pan turn cancelled" };
-  };
+test("a local edit during Design saves normally and invalidates the pending proposal", async () => {
   app.newProject({ name: "Local", dir });
+  pan.sendPrompt = async () => {
+    const { proposal } = app.parseProposalJson({ text: JSON.stringify(rename) });
+    expect(
+      app.applyPatch({ baseRevision: 0, ops: [{ op: "set-meta", meta: { author: "Local edit" } }] })
+        .ok,
+    ).toBe(true);
+    return { sessionId: "turn", proposal };
+  };
   const result = await sendPrompt(request);
-  expect(result.error).toContain("cancelled");
-  expect(chunks).toEqual(["Editing"]);
-  expect(changes.map((state) => state.agentLocked)).toEqual([false, true, true, false]);
-  expect(app.getProject().document.meta.name).toBe("Mix");
+  expect(result.error).toContain("changed");
+  expect(result.proposal).toBeUndefined();
+  expect(loadProject(dir).document.meta).toMatchObject({ name: "Local", author: "Local edit" });
 });
 
 test("a Pan proposal for a project replaced at the same revision is never offered", async () => {
@@ -221,7 +220,7 @@ test("a Pan proposal for a project replaced at the same revision is never offere
     app.newProject({ name: "Other", dir });
     return { sessionId: "turn", proposal };
   };
-  const result = await sendPrompt({ ...request, mode: "proposal" });
+  const result = await sendPrompt(request);
   expect(result.error).toContain("changed");
   expect(result.proposal).toBeUndefined();
 });
@@ -276,40 +275,6 @@ test("partial settings persist across controllers", () => {
   reopened.close();
 });
 
-test("the socket and webview share patches, revisions, and DRC", async () => {
-  app.newProject({ name: "Live", dir });
-  const socket = join(dir, "app.sock");
-  const server = await startCliServer(socket, app.handleCli);
-  try {
-    expect(await sendCliSocketRequest(socket, { command: "inspect" })).toMatchObject({
-      ok: true,
-      revision: 0,
-      meta: { name: "Live" },
-      airwires: [],
-    });
-    const result = await sendCliSocketRequest(socket, { command: "patch", patch: rename });
-    expect(result).toMatchObject({
-      ok: true,
-      revision: 1,
-      appliedOps: 1,
-      drcErrors: 0,
-      unroutedCount: 0,
-    });
-    expect(changes.at(-1)?.document.meta.name).toBe("Mix");
-    expect(await sendCliSocketRequest(socket, { command: "drc" })).toMatchObject({
-      revision: 1,
-      errors: 0,
-    });
-    expect(await sendCliSocketRequest(socket, { command: "status" })).toMatchObject({
-      dirty: false,
-      revision: 1,
-    });
-    expect(await sendCliSocketRequest(socket, { command: "save" })).toEqual({ ok: true });
-  } finally {
-    await server.close();
-  }
-});
-
 test("Pan follows a design conversation across first save, switching projects, and reopening", async () => {
   const folder = join(dir, "Pico");
   const ask: PanPromptRequest = { ...request, mode: "ask", prompt: "What is selected?" };
@@ -326,7 +291,6 @@ test("Pan follows a design conversation across first save, switching projects, a
   expect(app.panHistory(conversation())).toEqual(expected);
   expect(app.saveProject(folder).ok).toBe(true);
   expect(readFileSync(join(folder, "board.pancb.json"), "utf8")).not.toContain(ask.prompt);
-  expect(app.handleCli({ command: "status" })).not.toHaveProperty("history");
   app.newProject({ name: "Other", templateId: "pico-proto" });
   expect(app.panHistory(conversation())).toEqual([]);
   app.close();
@@ -385,7 +349,6 @@ test("late replies cannot cross two unsaved boards and rejected turns are not re
 test("follow-ups use a redacted design summary and the latest accepted board", async () => {
   const design: PanPromptRequest = {
     ...request,
-    mode: "proposal",
     prompt: "Rename. API_KEY=private",
   };
   pan.sendPrompt = async (doc, req) => {
@@ -415,7 +378,7 @@ test("first save keeps a design preview in flight on the same board", async () =
     expect(app.saveProject(join(dir, "Chosen")).ok).toBe(true);
     return { sessionId: "design", proposal };
   };
-  const result = await sendPrompt({ ...request, mode: "proposal" });
+  const result = await sendPrompt(request);
   expect(result.proposal?.previewDoc.meta.name).toBe("Mix");
   app.openProject(join(dir, "Chosen"));
   expect(app.panHistory(conversation())).toHaveLength(1);

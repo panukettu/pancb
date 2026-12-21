@@ -29,7 +29,6 @@ export function modelsFor(status: PanDaemonStatus, profile: string) {
 function editForm(form: Request, patch: Partial<Request>): Request {
   const next = { ...form, ...patch };
   if (next.profile !== form.profile) {
-    next.mode = form.mode === "ask" ? "ask" : "proposal";
     next.model = undefined;
     next.effort = undefined;
   }
@@ -108,7 +107,7 @@ async function requestStatus(start: boolean): Promise<PanDaemonStatus> {
   }
 }
 function nextBoard(form: Request): Request {
-  return { ...form, prompt: "", viewport: false, mode: form.mode === "ask" ? "ask" : "proposal" };
+  return { ...form, prompt: "", viewport: false };
 }
 function useDiscovery(open: boolean) {
   const [state, setState] = useState<ConnectionState>({
@@ -139,20 +138,17 @@ function useDiscovery(open: boolean) {
 }
 export function useConnection(open: boolean, projectKey: string) {
   const [project, setProject] = useState(projectKey);
-  const writable = useStudioStore((s) => Boolean(s.project.projectDir && !s.project.readOnly));
   const { state, setState, refresh, refreshing, auto } = useDiscovery(open);
   const edits = useRef(0);
   useLayoutEffect(
     () => () => {
       edits.current += 1;
     },
-    [projectKey, writable],
+    [projectKey],
   );
   if (project !== projectKey) {
     setProject(projectKey);
     setState({ ...state, form: nextBoard(state.form) });
-  } else if (!writable && state.form.mode === "cli-loop") {
-    setState({ ...state, form: { ...state.form, mode: "proposal" } });
   }
   const change = (patch: Partial<Request>) => {
     edits.current += 1;
@@ -166,5 +162,5 @@ export function useConnection(open: boolean, projectKey: string) {
     }
     return next ? refreshedConnection(state, next) : null;
   };
-  return { ...state, refresh, refreshing, auto, change, reconnect, writable };
+  return { ...state, refresh, refreshing, auto, change, reconnect };
 }

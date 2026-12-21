@@ -520,7 +520,7 @@ export const boardPatchSchema = z.strictObject({
   baseRevision: index,
   ops: z.array(boardOpSchema),
   label: text.optional(),
-  source: z.enum(["ui", "cli", "pan", "script"]).optional(),
+  source: z.enum(["ui", "pan", "script"]).optional(),
 }) satisfies z.ZodType<BoardPatch>;
 
 export type BoardParseResult =

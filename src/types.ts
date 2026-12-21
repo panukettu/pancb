@@ -500,7 +500,7 @@ export interface BoardPatch {
   baseRevision: number;
   ops: BoardOp[];
   label?: string;
-  source?: "ui" | "cli" | "pan" | "script";
+  source?: "ui" | "pan" | "script";
 }
 
 export interface PatchSummary {
@@ -651,7 +651,7 @@ export interface UpdateState {
 
 export type CloseChoice = "save" | "discard" | "cancel";
 
-export type PanMode = "ask" | "proposal" | "cli-loop";
+export type PanMode = "ask" | "proposal";
 
 export interface PanModel {
   name: string;
@@ -686,5 +686,4 @@ export interface ProjectStatePayload {
   dirty: boolean;
   readOnly: boolean;
   readOnlyReason?: string;
-  agentLocked: boolean;
 }

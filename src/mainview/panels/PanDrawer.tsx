@@ -121,9 +121,7 @@ interface NewBoardProps {
   compact?: boolean;
 }
 function NewBoard({ compact }: NewBoardProps) {
-  const locked = useStudioStore(
-    (s) => s.project.agentLocked || (!rpc && s.project.dirty) || Boolean(s.pendingProposal),
-  );
+  const locked = useStudioStore((s) => (!rpc && s.project.dirty) || Boolean(s.pendingProposal));
   return (
     <button
       type="button"
@@ -276,7 +274,6 @@ function Composer({ chat, open, form, change, blocked, send }: ComposerProps) {
         onKeyDown={submitOnEnter}
       />
       <Mode form={form} change={change} />
-      {form.mode === "cli-loop" && <strong className="pan-write">Write</strong>}
       <Send chat={chat} disabled={disabled} />
     </form>
   );
@@ -321,7 +318,7 @@ interface WorkspaceProps extends ChatProps {
 }
 async function dispatch(chat: Conversation, { form, change }: FormProps) {
   const turn = chat.start(request(form));
-  change({ prompt: "", mode: form.mode === "ask" ? "ask" : "proposal" });
+  change({ prompt: "" });
   await turn;
 }
 

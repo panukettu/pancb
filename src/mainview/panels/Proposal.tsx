@@ -67,7 +67,7 @@ interface ChangesProps {
   proposal: PanProposalDiff;
 }
 function ProposalChanges({ proposal }: ChangesProps) {
-  const original = useStudioStore((s) => s.reviewBase ?? s.project.document);
+  const original = useStudioStore((s) => s.project.document);
   const { previewDoc, movedIds, removedIds } = proposal;
   const changes = useMemo(() => componentChanges(original, previewDoc), [original, previewDoc]);
   const routing = useMemo(() => pinRouting(previewDoc), [previewDoc]);

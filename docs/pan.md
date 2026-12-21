@@ -2,7 +2,7 @@
 
 Open a project, choose a starter in **Templates**, or open **Pan AI** and choose **New board** for a blank design. Use **⌘L** to expand the floating prompt. In Pan settings, choose a provider, then a model and effort if available. If the provider disappears, Pan keeps your draft. Select a provider and send again. If a model or effort expires during reconnection, review the updated settings and send again.
 
-**Ask** answers questions about the current board. **Design** proposes edits or asks for missing details. On a saved, writable project you can grant workspace access for a single Design turn. This lets the agent edit the project directly. Switching providers clears that grant.
+**Ask** answers questions about the current board. **Design** proposes edits or asks for missing details. Both modes run read-only on saved and unsaved boards. Design changes stay in preview until you choose **Accept**.
 
 ## Inspect a proposal
 

@@ -101,7 +101,7 @@ function readBytes(fd: number, size: number) {
   return data;
 }
 
-export function generateProjectAgentsMd(doc: BoardDocument): string {
+function generateProjectAgentsMd(doc: BoardDocument): string {
   return `# pancb project
 
 board.pancb.json is the source of truth (schemaVersion ${doc.schemaVersion}).
@@ -113,18 +113,6 @@ Use mm for distances and degrees (deg) for rotations. Coordinates are Y-up,
 - components reference embedded footprints by footprintId. pinNets maps pins to net IDs.
 - nets describe intent. routes holds tracks, vias and zones. Preserve art and keepouts.
 - Keep assets/, models/ and footprints/ project-relative. Generated files go in exports/.
-
-## CLI
-
-- pancb inspect — read the current revision and board summary before editing.
-- pancb patch ops.json — submit a BoardPatch with baseRevision set to the current
-  revision and ops set to an array of BoardOp objects. Respect locks and inspect
-  again after a revision conflict.
-- pancb script scripts/layout.ts — run a TypeScript board generator.
-- pancb check — validate the document.
-- pancb drc — review violations and unrouted connections.
-- pancb render --png exports/board.png — inspect the layout visually.
-- pancb export step — generate mechanical output. Use gerber for fabrication layers.
 
 Keep newer schema versions read-only. Never edit the recovery journal.
 `;
@@ -197,7 +185,6 @@ function tryLock(path: string) {
   }
 }
 
-/** The app and the CLI write the same project from separate processes. */
 function withBoardLock<T>(dir: string, action: () => T): T {
   const path = projectFile(dir, LOCK);
   const deadline = Date.now() + LOCK_TIMEOUT_MS;

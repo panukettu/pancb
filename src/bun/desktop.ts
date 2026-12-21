@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
 
 import Electrobun, {
@@ -15,7 +15,6 @@ import type { AppRPC } from "../shared/rpc.ts";
 import type { AppSettings } from "../types.ts";
 import { createAppController } from "./app-controller.ts";
 import { setAppIcon } from "./app-icon.ts";
-import { startCliServer } from "./cli-server.ts";
 import { createCloseGuard } from "./close-guard.ts";
 import { dialogs } from "./dialogs.ts";
 import { focusWebView, setFullFrameRate, type FrameRateResult } from "./frame-rate.ts";
@@ -78,7 +77,6 @@ function logError(error: unknown) {
 }
 
 let ready = false;
-let server: Awaited<ReturnType<typeof startCliServer>> | undefined;
 let app: ReturnType<typeof createAppController>;
 let win: BrowserWindow<ReturnType<typeof createRpc>>;
 let updater: ReturnType<typeof createAppUpdater>;
@@ -206,7 +204,6 @@ function wireClose(framePath: string, guard: ReturnType<typeof createCloseGuard>
     if (allow && updater.state().phase !== "applying") {
       updater.stop();
       app.close();
-      void server?.close();
     }
   });
   Electrobun.events.on("will-close", (event: CloseEvent) => {
@@ -278,17 +275,7 @@ function createWindowRuntime(rpc: ReturnType<typeof createRpc>, framePath: strin
   return guard;
 }
 
-async function serveCli() {
-  const socket = process.env["PANCB_SOCKET"] ?? path.join(Utils.paths.home, ".pancb", "app.sock");
-  try {
-    mkdirSync(path.dirname(socket), { recursive: true });
-    server = await startCliServer(socket, app.handleCli);
-  } catch (error) {
-    logError(error);
-  }
-}
-
-export async function startDesktop(stepEntry: string) {
+export function startDesktop(stepEntry: string) {
   const framePath = path.join(Utils.paths.userData, "window-state.json");
   const rpc = createRpc();
   app = createController(rpc, stepEntry);
@@ -311,6 +298,5 @@ export async function startDesktop(stepEntry: string) {
   });
   if (!check) {
     wireClose(framePath, guard);
-    await serveCli();
   }
 }

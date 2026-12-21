@@ -95,8 +95,8 @@ function Step() {
     </>
   );
 }
-function gate({ drc, project, pendingProposal }: ReturnType<typeof studio.getState>) {
-  if (project.agentLocked || pendingProposal) {
+function gate({ drc, pendingProposal }: ReturnType<typeof studio.getState>) {
+  if (pendingProposal) {
     return "Awaiting Pan review";
   }
   if (!drc) {

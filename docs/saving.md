@@ -17,7 +17,6 @@ First Save keeps the current revision, undo and redo stacks, selection and Pan c
 - Electrobun 2.0.8 supplies Open. The Save helper schedules AppKit operations on the macOS main thread and lets Bun await their completion asynchronously. Only a confirmed panel result can start a write.
 - The webview flushes pending edits before saving. `saveProject()` takes no arguments and returns a `SaveResult`. Success carries `ok: true`, `projectDir` and `name`. Cancellation carries `ok: false` and `cancelled: true`. Failures carry `ok: false` and `error`.
 - The initiating webview applies the successful reply to its current board and shows the saved name in the existing status hint. First Save does not send a project replacement event. New and Open still publish project changes. Keep the desktop and webview RPC code together when integrating.
-- The CLI save command requires an existing project.
 
 ## In a browser
 

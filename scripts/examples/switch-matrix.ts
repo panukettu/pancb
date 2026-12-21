@@ -1,4 +1,4 @@
-import type { BoardBuilder, GridCell } from "../../src/cli/sdk.ts";
+import type { BoardBuilder, GridCell } from "pancb/sdk";
 
 const ROWS = 4;
 const COLS = 4;

@@ -32,7 +32,7 @@ function SheetView() {
   const active = useStudioStore((s) => s.viewMode === "schematic");
   const doc = useStudioStore((s) => (active ? activeDocument(s) : undefined));
   const original = useStudioStore((s) =>
-    active && s.pendingProposal ? (s.reviewBase ?? s.project.document) : undefined,
+    active && s.pendingProposal ? s.project.document : undefined,
   );
   const circuit = useMemo(
     () => (doc ? buildCircuit(doc, original) : { parts: [], nets: [], unroutedCount: 0 }),

@@ -453,7 +453,7 @@ function useAnchor(screen?: Point2D) {
   return ref;
 }
 export function FloatingContextBar() {
-  const doc = useStudioStore((s) => s.reviewBase ?? s.project.document);
+  const doc = useStudioStore((s) => s.project.document);
   const selection = useStudioStore((s) => s.selection);
   const active = useStudioStore((s) => s.target);
   const target = resolveTarget(doc, selection, active);

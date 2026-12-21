@@ -108,7 +108,7 @@ function DrcScheduler() {
   return null;
 }
 function useViewportBoard() {
-  const doc = useStudioStore((s) => s.reviewBase ?? s.project.document);
+  const doc = useStudioStore((s) => s.project.document);
   const drc = useStudioStore((s) => s.drc);
   const proposal = useStudioStore((s) => s.pendingProposal);
   const selection = useStudioStore((s) => visibleSelection(s).selection);
@@ -527,12 +527,10 @@ function UpdateHint() {
 function StatusHint() {
   const readOnly = useStudioStore((s) => s.project.readOnly);
   const readOnlyReason = useStudioStore((s) => s.project.readOnlyReason);
-  const agentLocked = useStudioStore((s) => s.project.agentLocked);
   const error = useStudioStore((s) => s.error);
   return (
     <>
       {readOnly && <div className="hint glass">READ-ONLY · {readOnlyReason}</div>}
-      {agentLocked && <div className="hint glass">Pan is editing this project</div>}
       {error && (
         <div className="hint glass" role="alert">
           {error}

@@ -4,7 +4,6 @@ import { getFabProfile, runDrc } from "../shared/drc/index.ts";
 import {
   DEFAULT_STARTER_TEMPLATE_ID,
   applyBoardPatch,
-  boardChanges,
   boardItems,
   createEmptyBoard,
   createStarterTemplate,
@@ -73,7 +72,6 @@ export interface StudioState extends BoardSelection {
   undoStack: History | null;
   redoStack: History | null;
   pendingProposal: PanProposalDiff | null;
-  reviewBase: BoardDocument | null;
   previewSelection: BoardSelection | null;
   activeTool: Tool;
   activeLayer: CopperLayer;
@@ -97,7 +95,7 @@ export interface StudioState extends BoardSelection {
 }
 
 function localProject(document: BoardDocument): ProjectStatePayload {
-  return { document, projectDir: null, dirty: false, readOnly: false, agentLocked: false };
+  return { document, projectDir: null, dirty: false, readOnly: false };
 }
 function initial(project: ProjectStatePayload): StudioState {
   return {
@@ -109,7 +107,6 @@ function initial(project: ProjectStatePayload): StudioState {
     undoStack: null,
     redoStack: null,
     pendingProposal: null,
-    reviewBase: null,
     selection: [],
     previewSelection: null,
     activeTool: "select",
@@ -310,20 +307,6 @@ function wirePatch(patch: BoardPatch, before: BoardDocument, after: BoardDocumen
   };
 }
 
-function agentDiff(
-  before: BoardDocument,
-  previewDoc: BoardDocument,
-  patch: BoardPatch,
-): PanProposalDiff {
-  return {
-    patch,
-    previewDoc,
-    ...boardChanges(before, previewDoc),
-    drcBefore: runDrc(before).violations.length,
-    drcAfter: runDrc(previewDoc).violations.length,
-  };
-}
-
 export function activeDocument(state: StudioState) {
   return state.pendingProposal?.previewDoc ?? state.project.document;
 }
@@ -335,7 +318,7 @@ export function visibleSelection(state: StudioState): BoardSelection {
 function removedFrom(state: StudioState, selection: string[]) {
   const [id] = selection;
   if (id && selection.length === 1 && state.pendingProposal?.removedIds.includes(id)) {
-    return state.reviewBase ?? state.project.document;
+    return state.project.document;
   }
   return undefined;
 }
@@ -457,7 +440,6 @@ function queuedEdit(before: StudioState, patch: BoardPatch, after: BoardDocument
       undoStack: before.undoStack,
       redoStack: before.redoStack,
       pendingProposal: before.pendingProposal,
-      reviewBase: before.reviewBase,
       selection: before.selection,
       previewSelection: before.previewSelection,
       target: before.target,
@@ -484,7 +466,6 @@ class StudioStore {
   private readonly listeners = new Set<() => void>();
   private pending = Promise.resolve();
   private generation = 0;
-  private agentBase?: BoardDocument;
   private acknowledged?: BoardDocument;
   private acknowledgedDirty?: boolean;
   private sending?: QueuedEdit;
@@ -537,9 +518,6 @@ class StudioStore {
     const same = project.conversationId
       ? project.conversationId === current.conversationId
       : project.projectDir === current.projectDir;
-    if (same && this.agentUpdate(project)) {
-      return;
-    }
     if (same && this.isEcho(project.document)) {
       return;
     }
@@ -560,7 +538,6 @@ class StudioStore {
       selection: [],
       drc: null,
       pendingProposal: null,
-      reviewBase: null,
       focus: null,
       target: null,
       viewMode: "2d",
@@ -589,45 +566,9 @@ class StudioStore {
   }
   private resetQueue() {
     this.generation += 1;
-    this.agentBase = undefined;
     this.acknowledged = undefined;
     this.acknowledgedDirty = undefined;
     this.sending = undefined;
-  }
-  private agentUpdate(project: ProjectStatePayload) {
-    if (project.agentLocked) {
-      this.agentBase ??= this.doc;
-      this.update({ project, drc: null, pendingProposal: null, reviewBase: null });
-      return true;
-    }
-    const before = this.agentBase;
-    this.agentBase = undefined;
-    if (!before || sameBoard(before, project.document)) {
-      return false;
-    }
-    return this.review(before, project);
-  }
-  private review(before: BoardDocument, project: ProjectStatePayload) {
-    const patch: BoardPatch = {
-      baseRevision: before.revision,
-      ops: snapshotOps(before, project.document),
-      source: "pan",
-    };
-    const result = applyBoardPatch(before, patch);
-    if (!result.ok) {
-      return false;
-    }
-    const { document } = result;
-    document.revision = project.document.revision;
-    this.update({
-      ...history(this.state, patch, result.inverseOps, "edit"),
-      project: { ...project, document },
-      drc: null,
-      pendingProposal: agentDiff(before, document, patch),
-      reviewBase: before,
-      panDrawerOpen: true,
-    });
-    return true;
   }
   readonly receiveDrc = (drc: DrcReport) => {
     if (drc.revision === this.doc.revision && drc.profileId === this.doc.rules.profileId) {
@@ -660,33 +601,17 @@ class StudioStore {
       this.fail("Proposal revision is stale");
       return;
     }
-    if (this.state.reviewBase) {
-      this.fail("Review the project changes before starting another design");
-      return;
-    }
     this.update({ pendingProposal, panDrawerOpen: true, error: "" });
   };
   readonly discardProposal = () => {
-    if (this.state.reviewBase) {
-      this.undo();
-    } else {
-      this.update({
-        pendingProposal: null,
-        ...validSelection(this.doc, this.state),
-        error: "",
-      });
-    }
+    this.update({
+      pendingProposal: null,
+      ...validSelection(this.doc, this.state),
+      error: "",
+    });
   };
   readonly acceptProposal = () => {
     const { pendingProposal } = this.state;
-    if (this.state.reviewBase) {
-      this.update({
-        pendingProposal: null,
-        reviewBase: null,
-        ...validSelection(this.doc, visibleSelection(this.state)),
-      });
-      return;
-    }
     if (pendingProposal) {
       this.commit({ ...pendingProposal.patch, source: "pan" }, "edit");
     }
@@ -694,10 +619,6 @@ class StudioStore {
   readonly edit = (ops: BoardOp[]) => {
     if (!ops.length) {
       return false;
-    }
-
-    if (this.state.reviewBase) {
-      return this.refuse("Review the project changes before editing");
     }
     return this.commit({ baseRevision: this.doc.revision, ops, source: "ui" }, "edit");
   };
@@ -716,11 +637,11 @@ class StudioStore {
   private commit(patch: BoardPatch, action: Action) {
     const before = this.state;
     const { project } = before;
-    if (before.pendingProposal && patch.source !== "pan" && !before.reviewBase) {
+    if (before.pendingProposal && patch.source !== "pan") {
       return this.refuse("Accept or discard the Pan preview before editing");
     }
-    if (project.agentLocked || project.readOnly) {
-      return this.refuse(project.readOnlyReason ?? "Board locked");
+    if (project.readOnly) {
+      return this.refuse(project.readOnlyReason ?? "Board is read-only");
     }
     const result = applyBoardPatch(this.doc, patch);
     if (!result.ok) {
@@ -732,7 +653,6 @@ class StudioStore {
       ...selectionAfterPatch(before, patch, result.document),
       drc: null,
       pendingProposal: null,
-      reviewBase: null,
       error: "",
     });
     this.queue(before, patch);
@@ -933,7 +853,7 @@ function transformParts(rotate: boolean) {
 }
 export async function prepareClose() {
   const project = await flushedProject();
-  if (!project || saving || project.agentLocked) {
+  if (!project || saving) {
     return false;
   }
   if (!project.dirty) {

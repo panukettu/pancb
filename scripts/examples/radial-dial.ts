@@ -1,4 +1,4 @@
-import type { BoardBuilder, PolarCell } from "../../src/cli/sdk.ts";
+import type { BoardBuilder, PolarCell } from "pancb/sdk";
 
 const CENTER = { x: 30, y: 32 };
 const LEDS = 11;

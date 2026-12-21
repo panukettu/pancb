@@ -1,10 +1,5 @@
-import { afterAll, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { expect, test } from "bun:test";
 
-import { loadProject } from "../src/bun/project.ts";
-import { runCli } from "../src/cli/pancb.ts";
 import { runDrc } from "../src/shared/drc/index.ts";
 import { buildFabPackage, inspectFabZip } from "../src/shared/export/index.ts";
 import {
@@ -209,24 +204,6 @@ test("4×6 cm perfboard has 240 isolated dual-sided holes on a 2.54 mm grid", ()
     });
   }
 });
-
-const root = mkdtempSync(join(tmpdir(), "pancb-starters-"));
-afterAll(() => rmSync(root, { recursive: true, force: true }));
-const cliIds: StarterTemplateId[] = ["pico-proto", "half-breadboard-usbc", "proto-4x6"];
-for (const id of cliIds) {
-  test(`pancb init --template ${id} writes the selected board`, async () => {
-    const output: string[] = [];
-    const code = await runCli(["init", id, "--template", id], {
-      stdout: (text) => output.push(text),
-      stderr: (text) => output.push(text),
-      cwd: root,
-      env: {},
-    });
-    expect(code, output.join("")).toBe(0);
-    const loaded = loadProject(join(root, id));
-    expect(loaded.document).toEqual(JSON.parse(serializeBoardDocument(createStarterTemplate(id))));
-  });
-}
 
 test("camera socket breaks individual signals out to the adjacent holes", () => {
   const doc = createStarterTemplate("esp32-s3-cam-n16r8-proto");

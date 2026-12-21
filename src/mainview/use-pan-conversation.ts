@@ -20,9 +20,6 @@ function progressFor(mode: Turn["mode"], chunk: PanTranscriptChunk) {
   if (chunk.done) {
     return "Finishing";
   }
-  if (mode === "cli-loop") {
-    return "Editing project";
-  }
   if (mode === "ask") {
     return "Answering";
   }

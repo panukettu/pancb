@@ -1,11 +1,18 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync, existsSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+  existsSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { createAppController } from "../src/bun/app-controller.ts";
 import { createProject, loadProject, modelReader, saveBoardAtomic } from "../src/bun/project.ts";
-import { runCli } from "../src/cli/pancb.ts";
 import { createStudioStore } from "../src/mainview/store.ts";
 import { placePartOps, assignNetOps, svgImportOps } from "../src/mainview/studio/actions.ts";
 import { silkscreenMarkOps } from "../src/mainview/studio/silkscreen-marks.ts";
@@ -17,7 +24,7 @@ import {
   createStarterTemplate,
   type StarterChoice,
 } from "../src/shared/model/index.ts";
-import type { BoardDocument, BoardOp } from "../src/types.ts";
+import type { BoardOp } from "../src/types.ts";
 
 const root = mkdtempSync(join(tmpdir(), "pancb-edit-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -78,16 +85,6 @@ test("undo restores an off-grid part and its dial exactly", async () => {
   expect(store.getState().undoStack).not.toBeNull();
   expect(controller.getProject().document.components[0]?.x).toBe(at.x);
   controller.close();
-});
-
-test("an agent edit that keeps the revision still needs review", () => {
-  const document = createEmptyBoard("Agent");
-  const project = { document, projectDir: "/board", dirty: false, readOnly: false };
-  const store = createStudioStore({ ...project, agentLocked: false });
-  store.receiveProject({ ...project, agentLocked: true });
-  const edited: BoardDocument = { ...document, meta: { ...document.meta, author: "agent" } };
-  store.receiveProject({ ...project, document: edited, agentLocked: false });
-  expect(store.getState().pendingProposal).not.toBeNull();
 });
 
 test("picking a net by ID wins over another net's name", () => {
@@ -154,10 +151,14 @@ test("exports and STEP models stay inside the project", async () => {
   writeFileSync(join(outside, "secret.step"), "secret");
   rmSync(join(dir, "exports"), { recursive: true, force: true });
   symlinkSync(outside, join(dir, "exports"));
-  const errors: string[] = [];
-  const io = { stdout: () => {}, stderr: (s: string) => errors.push(s), cwd: root, env: {} };
-  expect(await runCli(["export", "svg", dir], io)).toBe(1);
-  expect(errors.join()).toContain("escapes");
+  const app = createAppController({ configDir: join(root, "config") });
+  try {
+    app.openProject(dir);
+    await expect(app.exportFab({ target: "jlcpcb" })).rejects.toThrow("escapes");
+    expect(readdirSync(outside)).toEqual(["secret.step"]);
+  } finally {
+    app.close();
+  }
   expect(() => modelReader(dir)("../outside/secret.step")).toThrow("Invalid");
 });
 

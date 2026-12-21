@@ -116,7 +116,7 @@ function start(ws: Socket, id: number, scenario: Scenario) {
       sessionId,
       id: promptId,
       kind: "permission",
-      title: "Edit",
+      title: "Read",
       detail: "board.json",
       options,
       at: Date.now(),
@@ -139,7 +139,7 @@ function handleRpc(ws: Socket, rpc: Rpc, scenario: Scenario) {
   ws.send(JSON.stringify({ id: rpc.id, result: null }));
   if (rpc.method === "answer") {
     emit(ws, { type: "prompt_resolved", promptId });
-    end(ws);
+    streamPatch(ws, proposalText);
   }
 }
 
@@ -416,7 +416,6 @@ test("Ask streams a plain text answer and never interprets even a valid edit", a
     {
       onStart: (id) => events.push(id),
       onChunk: (chunk) => events.push(chunk.done ? "done" : chunk.text),
-      onLockChange: () => events.push("lock"),
     },
   );
   expect(result).toEqual({ sessionId, answer: proposalText });
@@ -553,13 +552,6 @@ test.each([
     sessionId,
     error: expect.stringMatching(reason),
   });
-});
-
-test("CLI loop returns the final assistant summary", async () => {
-  const answer = "Moved SW1 up 2 mm.";
-  const bridge = await mock({ text: answer });
-  const result = await bridge.sendPrompt(doc, { ...request, mode: "cli-loop", projectDir: home });
-  expect(result).toEqual({ sessionId, answer });
 });
 
 const viewportPngBase64 =
@@ -702,92 +694,48 @@ test("a stale proposal never gets a preview", async () => {
   });
 });
 
-test("CLI access requires a workspace before starting", async () => {
-  const bridge = await mock("hang");
-  const result = await bridge.sendPrompt(doc, { ...request, mode: "cli-loop" });
-  expect(result.error).toMatch(/project/i);
-  expect(calls).toHaveLength(0);
-});
-
-test("CLI loop relays inline decisions through answer", async () => {
+test("read-only Design relays permission choices and ignores replies after resolution", async () => {
   const bridge = await mock("permission");
-  const locks: boolean[] = [];
   const resolved: string[] = [];
   const permissions: PanPermissionPrompt[] = [];
-  const result = await bridge.sendPrompt(
-    doc,
-    { ...request, mode: "cli-loop", projectDir: home },
-    {
-      onLockChange: (locked) => locks.push(locked),
-      onPermission: (prompt) => {
-        permissions.push(prompt);
-        void bridge.replyPermission(prompt.sessionId, prompt.promptId, "once");
-      },
-      onPermissionResolved: (_session, id) => resolved.push(id),
+  const result = await bridge.sendPrompt(doc, request, {
+    onPermission: (prompt) => {
+      permissions.push(prompt);
+      void bridge.replyPermission(prompt.sessionId, prompt.promptId, "once");
     },
-  );
-  expect(result).toEqual({ sessionId });
-  expect(locks).toEqual([true, false]);
+    onPermissionResolved: (session, id) => {
+      resolved.push(id);
+      void bridge.replyPermission(session, id, "once");
+    },
+  });
+  expect(result.proposal?.previewDoc.revision).toBe(1);
   expect(permissions).toEqual([
-    { sessionId, promptId, title: "Edit", detail: "board.json", options: ["once"] },
+    { sessionId, promptId, title: "Read", detail: "board.json", options: ["once"] },
   ]);
   expect(resolved).toEqual([promptId]);
-  expect(calls[0]?.params[0]).toMatchObject({
-    readOnly: false,
-    worktree: "none",
-    cwd: home,
-    text: expect.stringContaining("pancb inspect"),
-  });
+  expect(calls[0]?.params[0]).toMatchObject({ readOnly: true });
   expect(calls[1]).toMatchObject({
     method: "answer",
     params: [{ sessionId, promptId, optionId: "once" }],
   });
-});
-
-test("a resolved permission cannot be answered again while its session is active", async () => {
-  const bridge = await mock("permission");
-  const result = await bridge.sendPrompt(doc, request, {
-    onPermission: () => {
-      void bridge.replyPermission(sessionId, promptId, "once");
-    },
-    onPermissionResolved: () => {
-      void bridge.replyPermission(sessionId, promptId, "once");
-    },
-  });
-  expect(result.sessionId).toBe(sessionId);
   await servers[0]?.stop();
   expect(calls.filter((call) => call.method === "answer")).toHaveLength(1);
 });
 
-test("closing the bridge interrupts the agent and releases the lock once", async () => {
+test("closing the bridge interrupts the active turn", async () => {
   const bridge = await mock("hang");
-  const locks: boolean[] = [];
-  const result = await bridge.sendPrompt(
-    doc,
-    { ...request, mode: "cli-loop", projectDir: home },
-    {
-      onStart: () => bridge.close(),
-      onLockChange: (locked) => locks.push(locked),
-    },
-  );
+  const result = await bridge.sendPrompt(doc, request, {
+    onStart: () => bridge.close(),
+  });
   expect(result.error).toMatch(/closed/i);
-  expect(locks).toEqual([true, false]);
   await servers[0]?.stop();
   expect(calls.at(-1)).toMatchObject({ method: "interrupt", params: [sessionId] });
 });
 
-test("a missing start reply times out and releases the workspace", async () => {
+test("a missing start reply times out", async () => {
   const bridge = await mock("pending", 100);
-  const locks: boolean[] = [];
-  const result = await bridge.sendPrompt(
-    doc,
-    { ...request, mode: "cli-loop", projectDir: home },
-    {
-      onLockChange: (locked) => locks.push(locked),
-    },
-  );
+  const result = await bridge.sendPrompt(doc, request);
   expect(result.error).toMatch(/timed out/i);
-  expect(locks).toEqual([true, false]);
 }, 1000);
 
 test("an open permission prompt pauses the idle timeout", async () => {
@@ -811,21 +759,14 @@ test("timeout interrupts an unfinished turn", async () => {
   expect(calls.at(-1)).toMatchObject({ method: "interrupt", params: [sessionId] });
 });
 
-test("explicit cancellation interrupts the turn and releases the workspace lock", async () => {
+test("explicit cancellation interrupts the turn", async () => {
   const bridge = await mock("hang");
-  const locks: boolean[] = [];
-  const result = await bridge.sendPrompt(
-    doc,
-    { ...request, mode: "cli-loop", projectDir: home },
-    {
-      onStart: (id) => {
-        void bridge.cancelSession(id);
-      },
-      onLockChange: (locked) => locks.push(locked),
+  const result = await bridge.sendPrompt(doc, request, {
+    onStart: (id) => {
+      void bridge.cancelSession(id);
     },
-  );
+  });
   expect(result).toEqual({ sessionId, error: expect.stringMatching(/cancel/i) });
-  expect(locks).toEqual([true, false]);
   expect(calls.at(-1)).toMatchObject({ method: "interrupt", params: [sessionId] });
 });
 

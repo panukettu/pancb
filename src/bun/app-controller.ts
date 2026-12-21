@@ -3,7 +3,6 @@ import { homedir } from "node:os";
 import path from "node:path";
 
 import {
-  buildBoardSummary,
   buildPanPrompt,
   createPanBridge,
   extractProposalPatch,
@@ -11,7 +10,6 @@ import {
   startPanDaemon,
   verifyProposal,
   type PanCallbacks,
-  type PanRequest,
   type PanResult,
 } from "../pan/index.ts";
 import { createDrcRunner, getFabProfile, runDrc } from "../shared/drc/index.ts";
@@ -24,7 +22,6 @@ import {
   createStarterTemplate,
   type StarterChoice,
 } from "../shared/model/index.ts";
-import { computeConnectivity } from "../shared/routing/index.ts";
 import type {
   AppRPC,
   ExportFabRequest,
@@ -41,7 +38,6 @@ import type {
   ProjectStatePayload,
   StepExportReport,
 } from "../types.ts";
-import type { CliRequest } from "./cli-server.ts";
 import {
   createProject,
   loadProject,
@@ -161,7 +157,7 @@ function readBoard(projectDir: string): ProjectStatePayload {
     throw new Error(loaded.readOnlyReason);
   }
   const { document, readOnly, readOnlyReason } = loaded;
-  return { projectDir, document, readOnly, readOnlyReason, dirty: false, agentLocked: false };
+  return { projectDir, document, readOnly, readOnlyReason, dirty: false };
 }
 
 const staleBoard: PatchResult = {
@@ -202,7 +198,6 @@ function unsaved(document: BoardDocument): ProjectStatePayload {
     document,
     dirty: false,
     readOnly: false,
-    agentLocked: false,
   };
 }
 
@@ -251,7 +246,7 @@ class AppController {
   }
 
   private syncFromDisk() {
-    const { projectDir, agentLocked } = this.project;
+    const { projectDir } = this.project;
     if (!projectDir) {
       return false;
     }
@@ -262,7 +257,7 @@ class AppController {
     if (Bun.deepEquals(current.document, this.project.document)) {
       return false;
     }
-    this.replace({ ...current, agentLocked, conversationId: this.project.conversationId });
+    this.replace({ ...current, conversationId: this.project.conversationId });
     return true;
   }
 
@@ -274,14 +269,7 @@ class AppController {
     }
   }
 
-  private checkUnlocked() {
-    if (this.project.agentLocked) {
-      throw new Error("Pan is editing this project");
-    }
-  }
-
   openProject(dir: string) {
-    this.checkUnlocked();
     const projectDir = path.resolve(dir);
     const project = readBoard(projectDir);
     const history = readConversation(this.configDir, projectDir);
@@ -307,7 +295,6 @@ class AppController {
   }
 
   newProject({ name, dir, templateId }: Requests["newProject"]["params"]) {
-    this.checkUnlocked();
     const document = this.starterBoard(name, templateId);
     if (!dir) {
       this.watched?.close();
@@ -344,7 +331,6 @@ class AppController {
 
   saveProject(dir?: string): Requests["saveProject"]["response"] {
     try {
-      this.checkUnlocked();
       this.syncFromDisk();
       const { projectDir, document, readOnly, readOnlyReason } = this.project;
       if (readOnly) {
@@ -361,13 +347,6 @@ class AppController {
   }
 
   applyPatch(patch: BoardPatch): PatchResult {
-    if (this.project.agentLocked) {
-      return { ok: false, code: "locked", error: "Pan is editing this project" };
-    }
-    return this.commitPatch(patch);
-  }
-
-  private commitPatch(patch: BoardPatch): PatchResult {
     try {
       return this.syncFromDisk() ? staleBoard : this.writePatch(patch);
     } catch (error) {
@@ -520,9 +499,8 @@ class AppController {
       return { sessionId: "", error: "Project changed before Pan request" };
     }
     this.syncFromDisk();
-    const { readOnly, agentLocked } = this.project;
-    if (this.activeTurn || agentLocked || (req.mode === "cli-loop" && readOnly)) {
-      return { sessionId: "", error: "Project is locked or read-only" };
+    if (this.activeTurn) {
+      return { sessionId: "", error: "Pan is already running a turn" };
     }
     const turn: ActiveTurn = { conversationId: req.conversationId };
     this.activeTurn = turn;
@@ -538,10 +516,7 @@ class AppController {
   private async runTurn(req: Prompt, turn: ActiveTurn): Promise<PanResult> {
     const { document, projectDir } = this.project;
     const request = { ...req, projectDir, history: this.exchanges };
-    const callbacks = this.callbacks(turn);
-    const result = await (req.mode === "cli-loop"
-      ? this.cliTurn(request, callbacks)
-      : this.pan.sendPrompt(document, request, callbacks));
+    const result = await this.pan.sendPrompt(document, request, this.callbacks(turn));
     if (this.activeTurn !== turn || (turn.sessionId && turn.sessionId !== result.sessionId)) {
       return {
         sessionId: result.sessionId,
@@ -581,17 +556,6 @@ class AppController {
     return { ...result, answer: exchange.response };
   }
 
-  private async cliTurn(request: PanRequest, callbacks: PanCallbacks) {
-    const snapshot = structuredClone(this.project.document);
-    this.publish({ ...this.project, agentLocked: true });
-    try {
-      return await this.pan.sendPrompt(snapshot, request, callbacks);
-    } finally {
-      this.reload();
-      this.publish({ ...this.project, agentLocked: false });
-    }
-  }
-
   private callbacks(turn: ActiveTurn): PanCallbacks {
     return {
       onStart: (sessionId) => {
@@ -619,46 +583,6 @@ class AppController {
       },
     };
   }
-
-  private cliPatch(patch: BoardPatch) {
-    const result = this.commitPatch(patch);
-    if (!result.ok) {
-      return result;
-    }
-    const { revision, errors, unroutedCount } = this.runDrc();
-    return {
-      ok: true,
-      revision,
-      appliedOps: result.summary.appliedOps,
-      drcErrors: errors,
-      unroutedCount,
-    };
-  }
-
-  handleCli = (request: CliRequest) => {
-    if (request.command === "patch") {
-      return this.cliPatch(request.patch);
-    }
-    this.syncFromDisk();
-    const { document, ...status } = this.project;
-    switch (request.command) {
-      case "inspect": {
-        const { airwires } = computeConnectivity(document);
-        const summary = JSON.parse(buildBoardSummary(document));
-        return { ok: true, ...summary, meta: document.meta, airwires };
-      }
-      case "save": {
-        const result = this.saveProject();
-        return result.ok ? { ok: true } : result;
-      }
-      case "drc": {
-        return this.runDrc();
-      }
-      default: {
-        return { ok: true, ...status, revision: document.revision };
-      }
-    }
-  };
 
   close() {
     this.stepRunner.closed = true;

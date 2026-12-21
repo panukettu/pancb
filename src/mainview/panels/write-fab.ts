@@ -6,8 +6,8 @@ import { rpc } from "../rpc.ts";
 import { download, studio } from "../store.ts";
 
 function checkBoard(doc: BoardDocument) {
-  const { project, pendingProposal, reviewBase } = studio.getState();
-  if (project.document !== doc || project.agentLocked || pendingProposal || reviewBase) {
+  const { project, pendingProposal } = studio.getState();
+  if (project.document !== doc || pendingProposal) {
     throw new Error("Check the current board before exporting");
   }
 }

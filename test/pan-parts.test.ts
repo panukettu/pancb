@@ -31,7 +31,6 @@ test("Pan can preview two Pico connectors with spare pins and accept or undo bot
     projectDir: null,
     dirty: false,
     readOnly: false,
-    agentLocked: false,
   });
   const reply = { baseRevision: document.revision, ops: [connector, connector] };
   expect(boardPatchSchema.safeParse(reply).success).toBe(false);
@@ -200,6 +199,7 @@ test("reordered pin assignments leave an unchanged grid out of the preview summa
   if (!result.ok) {
     throw new Error(result.error);
   }
+  expect(result.proposal.movedIds).toEqual([]);
   expect(result.proposal.patch.label).toBe("Preview · Rename to Experiment");
 });
 

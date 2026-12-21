@@ -264,7 +264,6 @@ test("replacing with a new board at revision 0 and same profileId schedules DRC"
             projectDir: null,
             dirty: false,
             readOnly: false,
-            agentLocked: false,
           }),
         );
         const replaceDrcTimers = timers - startupDrcTimers;

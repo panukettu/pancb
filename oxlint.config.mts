@@ -534,7 +534,7 @@ export default defineConfig({
     {
       files: ["src/shared/**", "src/types.ts"],
       rules: forbid(
-        ["kernel", "pan", "cli", "bun", "mainview"],
+        ["kernel", "pan", "sdk", "bun", "mainview"],
         "shared code is pure: it imports only types and other shared modules",
         [RUNTIME],
       ),
@@ -542,21 +542,21 @@ export default defineConfig({
     {
       files: ["src/kernel/**"],
       rules: forbid(
-        ["pan", "cli", "bun", "mainview"],
+        ["pan", "sdk", "bun", "mainview"],
         "kernel workers import only src/shared and compute libraries",
       ),
     },
     {
       files: ["src/pan/**"],
       rules: forbid(
-        ["kernel", "cli", "bun", "mainview"],
+        ["kernel", "sdk", "bun", "mainview"],
         "pan integration imports only src/shared",
       ),
     },
     {
       files: ["src/mainview/**"],
       rules: forbid(
-        ["kernel", "pan", "cli", "bun"],
+        ["kernel", "pan", "sdk", "bun"],
         "mainview is browser-safe and communicates with the main process over RPC only",
         [RUNTIME],
       ),

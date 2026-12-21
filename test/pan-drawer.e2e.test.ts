@@ -31,7 +31,9 @@ beforeAll(async () => {
         window.parse = ({ text }) => ({proposal: computeProposalDiff(studio.doc, JSON.parse(text))});
         window.switchProject = () => studio.replace({...studio.getState().project, projectDir:"/another", conversationId:"B"});
         window.openPan = () => studio.update({panDrawerOpen: true});
-        window.makeReadOnly = () => studio.update({project: {...studio.getState().project, readOnly: true}});
+        window.design = () => computeProposalDiff(studio.doc, {
+          baseRevision: studio.doc.revision, ops: [{ op: "set-meta", meta: { name: "Mix" } }],
+        });
         window.markDirty = () => studio.update({project: {...studio.getState().project, dirty: true}});
         window.selectPart = () => studio.update({selection: ["U1"]});
         createRoot(document.body).render(<PanDrawer />);
@@ -59,6 +61,9 @@ beforeAll(async () => {
             if (window.hold) {
               window.chunk({sessionId: "pending", text: "", done: false});
               return new Promise(resolve => { window.finish = resolve; });
+            }
+            if (window.preview && req.mode === "proposal") {
+              return { sessionId: "test", proposal: window.design() };
             }
             return { sessionId: "test", answer: "Two vias" };
           },
@@ -186,12 +191,10 @@ test("Pan sends the chosen model name and only offers efforts for that model", a
 test("profile changes immediately replace models and efforts and reset shared choices", async () => {
   await savedProject();
   await chooseProvider();
-  await view.click(".pan-access input");
   expect(await options("Model")).toEqual(["Profile default", "Board Pro", "Quick", "Fixed"]);
   await select("Model", "pro");
   await select("Effort", "medium");
   await select("Profile", "codex");
-  expect(await view.evaluate('document.querySelector(".pan-access input").checked')).toBe(false);
   expect(await selection()).toEqual(["codex", "", ""]);
   expect(await options("Model")).toEqual(["Profile default", "Codex Pro"]);
   expect(await options("Effort")).toEqual(["Model default"]);
@@ -348,22 +351,26 @@ async function savedProject() {
   await view.type("Check");
 }
 
-test("workspace access applies to one Design turn and cannot carry into Ask", async () => {
+test("saved writable boards offer only context options and send Design for review", async () => {
   await savedProject();
   await chooseProvider();
-  await view.click(".pan-access input");
+  expect(
+    await view.evaluate(
+      'Array.from(document.querySelectorAll(".pan-settings input[type=checkbox]"), el => el.labels[0].innerText)',
+    ),
+  ).toEqual(["Selection", "DRC", "Viewport PNG"]);
+  await view.evaluate("window.preview = true");
   await send();
-  expect(await view.evaluate("window.sent.mode")).toBe("cli-loop");
+  expect(await view.evaluate("window.sent")).toMatchObject({ mode: "proposal", prompt: "Check" });
+  await click("Discard");
+  expect(await view.evaluate('document.querySelector(".pan-review").innerText')).toBe("");
   await view.click('[aria-label="Pan prompt"]');
-  await view.type("Again");
+  await view.type("Rename");
   await send();
-  expect(await view.evaluate("window.sent")).toMatchObject({ mode: "proposal", prompt: "Again" });
-  await settings();
-  await view.click(".pan-access input");
-  await click("Ask");
-  expect(await view.evaluate('document.querySelector(".pan-access")')).toBeNull();
-  await click("Design");
-  expect(await view.evaluate('document.querySelector(".pan-access input").checked')).toBe(false);
+  await click("Accept");
+  expect(await view.evaluate('document.querySelector(".pan-review").innerText')).toBe(
+    "Undo Pan edit",
+  );
 });
 
 test("New board honors cancel when the current project has unsaved edits", async () => {
@@ -391,11 +398,10 @@ test("a running Design can be cancelled from the floating bar", async () => {
   expect(await view.evaluate('document.querySelector(".pan-progress")')).toBeNull();
 });
 
-test("switching projects keeps the selected model but drops draft and workspace access", async () => {
+test("switching projects keeps the selected model but drops the draft", async () => {
   await chooseProvider();
   await select("Model", "pro");
   await select("Effort", "medium");
-  expect(await view.evaluate('document.querySelector(".pan-access input") === null')).toBe(true);
   await view.evaluate("window.switchProject()");
   await view.evaluate("new Promise(requestAnimationFrame)");
   expect(await selection()).toEqual(["claude", "pro", "medium"]);
@@ -442,19 +448,17 @@ async function offline() {
   await view.evaluate("window.pan.connected = true");
 }
 
-test("reconnecting without the chosen provider keeps the draft and revokes write access", async () => {
+test("reconnecting without the chosen provider keeps the draft", async () => {
   await savedProject();
   await chooseProvider("codex");
   await select("Model", "pro");
   await select("Effort", "medium");
   await offline();
-  await view.click(".pan-access input");
   await view.click('[aria-label="Close Pan"]');
   await view.evaluate('window.pan.profiles = ["agy"]');
   await send();
   expect(await view.evaluate("window.sent === undefined")).toBe(true);
   expect(await selection()).toEqual(["", "", ""]);
-  expect(await view.evaluate('document.querySelector(".pan-access input").checked')).toBe(false);
   await view.click('[aria-label="Pan prompt"]');
   await view.type(" again");
   await select("Profile", "agy");
@@ -505,19 +509,6 @@ test("a provider change during reconnect keeps the new choice without sending", 
   expect(await view.evaluate("window.sent")).toMatchObject({ profile: "agy", model: "flash" });
 });
 
-test("revoking write access while reconnecting prevents dispatch", async () => {
-  await savedProject();
-  await chooseProvider();
-  await view.click(".pan-access input");
-  await pendingReconnect();
-  await settings();
-  await view.click(".pan-access input");
-  await finishRefresh();
-  expect(await view.evaluate("window.sent === undefined")).toBe(true);
-  await send();
-  expect(await view.evaluate("window.sent")).toMatchObject({ mode: "proposal", prompt: "Check" });
-});
-
 test("a delayed reconnect cannot send the previous project's draft", async () => {
   await chooseProvider();
   await pendingReconnect();
@@ -538,19 +529,6 @@ test("Send during a refresh cannot use a provider that is disappearing", async (
   await finishRefresh();
   expect(await view.evaluate("window.sent === undefined")).toBe(true);
   expect(await selection()).toEqual(["", "", ""]);
-});
-
-test("a workspace becoming read-only during reconnect cancels the writable turn", async () => {
-  await savedProject();
-  await chooseProvider();
-  await view.click(".pan-access input");
-  await pendingReconnect();
-  await view.evaluate("window.makeReadOnly()");
-  await finishRefresh();
-  expect(await view.evaluate("window.sent === undefined")).toBe(true);
-  expect(await view.evaluate('document.querySelector(".pan-write")')).toBeNull();
-  await send();
-  expect(await view.evaluate("window.sent")).toMatchObject({ mode: "proposal", prompt: "Check" });
 });
 
 test("opening the drawer during a superseded reconnect keeps the draft and shows settings", async () => {

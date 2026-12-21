@@ -10,15 +10,11 @@ import {
   truncateSync,
   writeFileSync,
 } from "node:fs";
-import { createConnection } from "node:net";
 import { join } from "node:path";
-import { createInterface } from "node:readline";
 
-import { startCliServer, sendCliSocketRequest } from "../src/bun/cli-server.ts";
 import { createCloseGuard } from "../src/bun/close-guard.ts";
 import {
   createProject,
-  generateProjectAgentsMd,
   loadProject,
   loadUserKeybindings,
   loadUserSettings,
@@ -63,7 +59,7 @@ afterEach(() => {
   }
 });
 
-test("project scaffolding describes the board and CLI and keeps exports out of git", () => {
+test("project scaffolding describes the board and keeps exports out of git", () => {
   const { dir } = workspace();
   const doc = createDialReferenceBoard();
   createProject(dir, doc);
@@ -79,12 +75,8 @@ test("project scaffolding describes the board and CLI and keeps exports out of g
   ]);
   expect(readFileSync(join(dir, ".gitignore"), "utf8")).toContain("exports/");
   const guide = readFileSync(join(dir, "AGENTS.md"), "utf8");
-  expect(guide).toEqual(generateProjectAgentsMd(doc));
-  for (const word of ["board.pancb.json", "mm", "deg", "Y-up", "baseRevision"]) {
+  for (const word of ["board.pancb.json", "mm", "deg", "Y-up", "read-only", "recovery journal"]) {
     expect(guide).toContain(word);
-  }
-  for (const command of ["inspect", "patch", "script", "check", "drc", "render", "export"]) {
-    expect(guide).toContain(`pancb ${command}`);
   }
   expect(loadProject(dir).document).toEqual(doc);
 });
@@ -334,82 +326,6 @@ test("an install that never restarts revokes quit approval and can be retried", 
   expect((await updater.check()).phase).toBe("ready");
   options.relaunch = true;
   expect(await updater.install()).toEqual({ applied: true });
-});
-
-test("CLI exchanges JSON lines over a private Unix socket and preserves a live listener", async () => {
-  const socket = join(workspace().root, "cli.sock");
-  const child = Bun.spawnSync(
-    [
-      process.execPath,
-      "-e",
-      'import { createServer } from "node:net"; createServer().listen(process.env.SOCKET, () => process.exit(0));',
-    ],
-    { env: { ...process.env, SOCKET: socket } },
-  );
-  expect(child.exitCode).toBe(0);
-  expect(existsSync(socket)).toBe(true);
-  const server = await startCliServer(socket, async (req) => ({
-    ok: true,
-    command: req.command,
-    name: "µ\nboard",
-  }));
-  try {
-    await expect(startCliServer(socket, () => ({}))).rejects.toThrow();
-    expect(await sendCliSocketRequest(socket, { command: "inspect" })).toEqual({
-      ok: true,
-      command: "inspect",
-      name: "µ\nboard",
-    });
-  } finally {
-    await server.close();
-  }
-  expect(existsSync(socket)).toBe(false);
-});
-
-test("CLI handles split frames in order and rejects invalid patches before dispatch", async () => {
-  const socket = join(workspace().root, "cli.sock");
-  const calls: string[] = [];
-  const server = await startCliServer(socket, async (request) => {
-    calls.push(request.command);
-    await Bun.sleep(5);
-    return request.command;
-  });
-  const client = createConnection(socket);
-  const lines = createInterface({ input: client });
-  try {
-    client.write('{"command":"pat');
-    await Bun.sleep(10);
-    client.end(
-      'ch","patch":{"baseRevision":0,"ops":[]}}\n{"command":"patch"}\n{"command":"status"}\n',
-    );
-    const replies: unknown[] = [];
-    for await (const line of lines) {
-      replies.push(JSON.parse(line));
-      if (replies.length === 3) {
-        break;
-      }
-    }
-    expect(replies).toMatchObject(["patch", { ok: false }, "status"]);
-    expect(calls).toEqual(["patch", "status"]);
-  } finally {
-    lines.close();
-    client.destroy();
-    await server.close();
-  }
-});
-
-test("CLI never dispatches an unterminated command on disconnect", async () => {
-  const socket = join(workspace().root, "cli.sock");
-  const calls: string[] = [];
-  const server = await startCliServer(socket, (request) => calls.push(request.command));
-  try {
-    const client = createConnection(socket);
-    client.end('{"command":"save"}');
-    await new Promise<void>((resolve) => client.once("close", resolve));
-    expect(calls).toEqual([]);
-  } finally {
-    await server.close();
-  }
 });
 
 test.skipIf(process.platform !== "darwin")(
