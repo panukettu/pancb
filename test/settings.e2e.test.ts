@@ -313,6 +313,25 @@ test.each(["shortcut", "toolbar", "palette", "Find"])(
   },
 );
 
+test("studio labels stay readable and the rail sits on whole pixels after resizing", async () => {
+  using view = new Bun.WebView(desktop);
+  await mount(view);
+  for (const height of [900, 763]) {
+    await view.resize(desktop.width, height);
+    expect(
+      await view.evaluate(`(() => {
+        const label = find(".rail .tool-label");
+        return {
+          aligned: Number.isInteger(label.getBoundingClientRect().top),
+          rail: getComputedStyle(label).fontSize,
+          shortcut: getComputedStyle(find(".rail kbd")).fontSize,
+          controls: getComputedStyle(find('[aria-label="CUTOUTS"]')).fontSize,
+        };
+      })()`),
+    ).toEqual({ aligned: true, rail: "12px", shortcut: "11px", controls: "12px" });
+  }
+});
+
 test("the compact PHOTO control fits a modified shortcut alongside Guides", async () => {
   using view = new Bun.WebView({ width: 680, height: 520 });
   await mount(view);

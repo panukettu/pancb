@@ -874,6 +874,10 @@ test("compact panels keep Specs and view controls reachable", async () => {
     await open("Pan AI");
     await Bun.sleep(260);
     expect(
+      await view.evaluate(`document.querySelector(".rail").getBoundingClientRect().top >=
+        document.querySelector(".view-cube").getBoundingClientRect().bottom`),
+    ).toBe(true);
+    expect(
       await view.evaluate(
         `[...document.querySelectorAll(".view-cube button:not(.cube-face)")].filter(${centerHit}).length`,
       ),

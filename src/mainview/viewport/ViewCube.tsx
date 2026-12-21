@@ -22,7 +22,6 @@ interface CubeProps extends Pick<
   onPreset: (preset: CameraPreset) => void;
   onToggleNets: () => void;
 }
-const font = "650 10px/1.1 var(--font)";
 const orientations = [
   ["top", "TOP", "rotateX(0deg)"],
   ["bottom", "BOT", "rotateX(180deg)"],
@@ -45,7 +44,6 @@ function faceStyle(dark: boolean, rotation: string, i: number): CSSProperties {
     transition: "outline-color 100ms",
     background: `linear-gradient(145deg,#ffffff18,transparent 58%,#0001), ${dark ? graphite[i] : light[i]}`,
     color: dark ? "#fafaf5" : "#363633",
-    font,
     letterSpacing: "0.04em",
     padding: 0,
     boxShadow: "inset 0 1px 1px #ffffff60, inset 0 -2px 2px #0002",
@@ -145,8 +143,6 @@ function controlStyle(dark: boolean, active: boolean): CSSProperties {
   const base = dark ? "#282826ea" : "#fffffff2";
   const ink = dark ? "#eaeae5" : "#42423f";
   return {
-    font,
-    fontSize: 9.5,
     height: 22,
     transition: "box-shadow 120ms",
     color: active ? "white" : ink,
@@ -156,7 +152,7 @@ function controlStyle(dark: boolean, active: boolean): CSSProperties {
     borderRadius: 7,
     letterSpacing: "0.035em",
     minHeight: 0,
-    padding: "4px 2px",
+    padding: "3px 2px",
   };
 }
 function switches(p: CubeProps) {

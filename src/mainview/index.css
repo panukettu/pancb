@@ -557,8 +557,8 @@ button.pill[aria-expanded="true"] {
 .rail {
   position: absolute;
   left: var(--edge);
-  top: clamp(64px, 42%, calc(50% - 24px));
-  transform: translateY(-50%);
+  top: round(nearest, max(var(--rail-center-min, 64px), 42%), 1px);
+  transform: translateY(round(nearest, -50%, 1px));
   z-index: 5;
   width: 56px;
   padding: 4px;
@@ -579,17 +579,22 @@ button.pill[aria-expanded="true"] {
   flex-wrap: wrap;
   gap: 3px 2px;
 }
-.rail kbd {
+.rail kbd,
+.view-cube kbd {
+  font-size: 11px;
+  line-height: 14px;
   padding-inline: 2px;
 }
 .rail [aria-pressed="true"] kbd {
   border-color: currentColor;
   color: inherit;
 }
+.rail .tool-label,
+.view-cube button {
+  font: 500 12px/14px var(--font);
+}
 .rail .tool-label {
   width: 100%;
-  font-size: 10px;
-  font-weight: 580;
 }
 .studio[data-labels="false"] .tool-label {
   display: none;
@@ -1815,15 +1820,16 @@ details > summary small {
 }
 
 @container studio (width < 900px) {
+  .studio:has(.pan) .rail {
+    --rail-center-min: 266px;
+  }
   .studio:has(.pan) .view-cube {
     display: grid;
-    grid-template-columns: 72px 92px 132px;
+    grid-template-columns: 60px 92px 144px;
     align-items: center;
     gap: 6px;
     width: auto !important;
     top: 52px !important;
-    transform-origin: top right;
-    transform: scale(0.92);
   }
   .studio:has(.pan) .view-cube > div:last-child {
     grid-template-columns: max-content 1fr;
@@ -2798,13 +2804,11 @@ dialog.settings[open] {
     position: fixed !important;
     right: var(--edge) !important;
     display: grid;
-    grid-template-columns: 72px 92px 132px;
+    grid-template-columns: 60px 92px 144px;
     align-items: center;
     gap: 6px;
     width: auto !important;
     top: 52px !important;
-    transform-origin: top right;
-    transform: scale(0.92);
   }
   .studio:has(> .guide-panel) .view-cube > div:last-child {
     grid-template-columns: max-content 1fr;
