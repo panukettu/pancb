@@ -1,6 +1,6 @@
 # PCB tools for a DesignDraft
 
-Use [createPcbTools](../src/bun/pcb-tools.ts) with the active [Bun draft manager](../src/bun/design-draft.ts). Ask and Design share one registry. The app controller starts the draft, synchronizes project changes and supplies `request.tools` to the [Pan bridge](pan-mcp.md). The transport binds the session and turn. The tools operate only on the current draft. Acceptance and saving belong to the application.
+Use [createPcbTools](../src/bun/pcb-tools.ts) with the active [Bun draft manager](../src/bun/design-draft.ts). Ask and Design share one registry. The app controller starts the draft, synchronizes external project changes and supplies `request.tools` to the [Pan bridge](pan-mcp.md). The transport binds the session and turn and cancels outstanding calls on disconnect. The tools operate only on the current draft. Acceptance and saving belong to the application.
 
 ```ts
 const tools = createPcbTools(drafts);
@@ -77,7 +77,7 @@ Validation and submission expose logical `pins`, `unassigned`, `unknownFunctions
 
 - `coverage` separates assigned pins, missing required pins, unassigned optional pins, documented no-connects, unassigned unknowns, unknown functions and shared-land conflicts. Generic parts retain unknown functions even when wired. A value string cannot establish a device mapping.
 - Missing or isolated required pins, unknown functions, assigned no-connects and DRC errors including airwires yield an `incomplete` review. Unassigned optional pins and DRC warnings remain visible. Invalid references such as an assignment to a nonexistent pin must be repaired before submission.
-- Review completion is computed by the tools. A `ready` review means these checks found no blockers. Circuit intent, component ratings and fabrication suitability require separate verification. The calling agent owns the correction loop and its attempt and time limits.
+- Review completion is computed by the tools. A `ready` review means these checks found no blockers. Circuit intent, component ratings and fabrication suitability require separate verification. The agent corrects issues before submission. The [Pan transport](pan-mcp.md#correcting-a-draft) signals repeated failures and interrupts stalled retries.
 
 The [tool fixtures](../test/pcb-tools.test.ts) exercise a routed LED circuit with an explicit header, resistor and LED, six corrected labels, acceptance and undo, discard, shared lands and a correction after validation. The explicit LED circuit reaches `ready`. A separate fully routed generic circuit remains `incomplete` with zero airwires and zero DRC errors.
 
@@ -86,6 +86,8 @@ The [tool fixtures](../test/pcb-tools.test.ts) exercise a routed LED circuit wit
 Call `await driveTp4057Charger(request.tools)` from [the test helper](../test/fixtures/tp4057-tools.ts) on a fresh blank draft. Its input is `Pick<PanTools, "call">`, so a wire fixture can supply an adapter returning the MCP tool result. It returns the parsed submission including `reviewId`, `draftId`, `version`, `completion`, `blockers`, coverage, connectivity and both DRC reports. The helper uses Bun test assertions and leaves the proposal frozen for the caller.
 
 The helper places 15 components from the [charger specification](../test/fixtures/tp4057-charger.ts). It repairs an omitted R4 contact using validation feedback, routes the ten non-pour nets in one `route_all` call, adds and fills GND on F.Cu and B.Cu, then calls `route_net` for GND. If the pours already join all ground contacts, this last call needs no new tracks. The helper checks indexed errors on a malformed batch of six labels before adding the corrected batch and submitting.
+
+The [Pan transport test](../test/pan.e2e.test.ts) runs the helper over the controller's loopback HTTP endpoint with a simulated Pan daemon. It checks that the PROG and label repairs proceed without a correction stop and that the frozen review matches the submitted draft, version, review ID and DRC report.
 
 The [lifecycle test](../test/tp4057-charger.e2e.test.ts) uses the controller's real draft and registry with an in-process provider substitute. It checks all 37 logical pins, one physical copper group per net, both pours, six labels, zero airwires and zero DRC violations. Acceptance, one undo, redo and reopen exercise the desktop store and project persistence.
 

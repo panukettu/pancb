@@ -8,20 +8,21 @@
 
 ### Isolated benchmark summary
 
-| Benchmark | Before | After |
-| --- | ---: | ---: |
-| JS heap after 200 breadboard edits + GC | 1,273 MiB | 16.5 MiB |
-| Retained copper caches after 200 edits | 200 | 1 |
-| Serialized incremental DRC cache | 4.38 MiB | 55 KiB |
-| Live OCCT shapes after 3 STEP exports | 750 | 0 |
-| Parent Bun RSS growth after 3 desktop STEP exports | 140 MiB | 0.6 MiB |
-| Breadboard WebView canvas backing pixels | 22.10 M | 5.70 M |
-| Breadboard initial 3D geometry buffers | 6.61 MiB | 2.96 MiB |
-| Breadboard R1 rotate/undo/redo geometry uploads | 19.84 MiB | 0.26 MiB |
-| Draws for 11 rapid edits | 11 | 1 |
-| 4096 × 3072 PNG RSS growth | 69.8 MiB | 36.2 MiB |
+| Benchmark                                          |    Before |    After |
+| -------------------------------------------------- | --------: | -------: |
+| JS heap after 200 breadboard edits + GC            | 1,273 MiB | 16.5 MiB |
+| Retained copper caches after 200 edits             |       200 |        1 |
+| Serialized incremental DRC cache                   |  4.38 MiB |   55 KiB |
+| Live OCCT shapes after 3 STEP exports              |       750 |        0 |
+| Parent Bun RSS growth after 3 desktop STEP exports |   140 MiB |  0.6 MiB |
+| Breadboard WebView canvas backing pixels           |   22.10 M |   5.70 M |
+| Breadboard initial 3D geometry buffers             |  6.61 MiB | 2.96 MiB |
+| Breadboard R1 rotate/undo/redo geometry uploads    | 19.84 MiB | 0.26 MiB |
+| Draws for 11 rapid edits                           |        11 |        1 |
+| 4096 × 3072 PNG RSS growth                         |  69.8 MiB | 36.2 MiB |
 
 Repeatable memory tests:
+
 - `hutch test test/scene-memory.test.ts` — WebGL texture/buffer/canvas lifetime, incremental face updates, and unmount cleanup.
 - `hutch test test/engine-memory.test.ts` — 200-step undo/redo GC release, LRU pad cache eviction, compact incremental DRC cache, and queue rollback.
 - `hutch test test/step.test.ts` — OCCT handle release and desktop STEP subprocess RSS isolation.
@@ -34,18 +35,18 @@ Before the changes above, two isolated macOS arm64 builds were measured using th
 
 Values below are MiB from that historical comparison. For each sample, the probe added the physical footprints reported by macOS `footprint` for the app's Bun, WebContent and GPU processes, pausing 700 ms between samples. Peak is the highest sampled sum during the action or its final reading; settled is the reading 12 seconds after that action.
 
-| Action | `16d1867` peak | `1dcec38` peak | `16d1867` settled | `1dcec38` settled |
-| --- | ---: | ---: | ---: | ---: |
-| Open board | 910 | 742 | 908 | 702 |
-| Rotate one component 200 times | 3,416 | 2,786 | 1,250 | 1,394 |
-| Undo 200 times | 5,892 | 3,200 | 1,245 | 1,442 |
-| Redo 200 times | 4,818 | 1,803 | 1,241 | 1,465 |
-| Zoom 600 times | 1,499 | 1,724 | 1,238 | 1,471 |
-| Switch Board → Schematic → Board 40 times | 1,516 | 1,745 | 1,236 | 1,463 |
-| Toggle 3D 30 times | 1,520 | 1,751 | 1,233 | 1,460 |
-| Toggle PHOTO 20 times | 1,508 | 1,704 | 1,238 | 1,471 |
-| Request five JLCPCB ZIPs | 1,518 | 1,732 | 1,243 | 1,475 |
-| Request three enclosure STEP exports | 1,703 | 1,884 | 1,349 | 1,592 |
-| Idle another 20 seconds | 1,606 | 1,592 | 1,347 | 1,588 |
+| Action                                    | `16d1867` peak | `1dcec38` peak | `16d1867` settled | `1dcec38` settled |
+| ----------------------------------------- | -------------: | -------------: | ----------------: | ----------------: |
+| Open board                                |            910 |            742 |               908 |               702 |
+| Rotate one component 200 times            |          3,416 |          2,786 |             1,250 |             1,394 |
+| Undo 200 times                            |          5,892 |          3,200 |             1,245 |             1,442 |
+| Redo 200 times                            |          4,818 |          1,803 |             1,241 |             1,465 |
+| Zoom 600 times                            |          1,499 |          1,724 |             1,238 |             1,471 |
+| Switch Board → Schematic → Board 40 times |          1,516 |          1,745 |             1,236 |             1,463 |
+| Toggle 3D 30 times                        |          1,520 |          1,751 |             1,233 |             1,460 |
+| Toggle PHOTO 20 times                     |          1,508 |          1,704 |             1,238 |             1,471 |
+| Request five JLCPCB ZIPs                  |          1,518 |          1,732 |             1,243 |             1,475 |
+| Request three enclosure STEP exports      |          1,703 |          1,884 |             1,349 |             1,592 |
+| Idle another 20 seconds                   |          1,606 |          1,592 |             1,347 |             1,588 |
 
 Whole-desktop macOS `footprint` re-measurement of the current build has not yet been run; the isolated benchmarks above measure each subsystem directly.

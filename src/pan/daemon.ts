@@ -1,9 +1,11 @@
+import { mkdtempDisposableSync } from "node:fs";
 import { mkdtempDisposable, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 
 import type { PanPromptRequest, PanTranscriptChunk } from "../shared/rpc.ts";
 import type { BoardDocument, PanDaemonStatus, PanModel } from "../types.ts";
+import { CorrectionLoop } from "./corrections.ts";
 import { PcbMcpServer, type PanTools } from "./mcp.ts";
 import { buildPanPrompt, type PanPrompt, systemPrompt } from "./prompts.ts";
 import { redactCredentials } from "./redaction.ts";
@@ -215,7 +217,7 @@ function openSocket({ url, token }: PanEndpoint) {
     throw new Error("Expected a loopback pan WebSocket URL");
   }
   try {
-    return new WebSocket(`ws://127.0.0.1:${port}/ws?events=all`, ["pan", `pan.bearer.${token}`]);
+    return new WebSocket(`ws://127.0.0.1:${port}/ws?events=none`, ["pan", `pan.bearer.${token}`]);
   } catch {
     throw new Error("Cannot open pan WebSocket");
   }
@@ -535,6 +537,7 @@ class Transcript {
 class PanTurn {
   private readonly controller = new AbortController();
   readonly signal = this.controller.signal;
+  readonly corrections: CorrectionLoop;
   private readonly callbacks: PanCallbacks;
   private readonly timeoutMs: number;
   private timer?: ReturnType<typeof setTimeout>;
@@ -547,6 +550,7 @@ class PanTurn {
   sessionId = "";
 
   constructor(callbacks: PanCallbacks, timeoutMs = 120_000) {
+    this.corrections = new CorrectionLoop(timeoutMs, (reason) => this.stop(reason));
     this.callbacks = callbacks;
     this.timeoutMs = timeoutMs;
   }
@@ -625,6 +629,7 @@ class PanTurn {
   finish() {
     clearTimeout(this.timer);
     this.stream = undefined;
+    this.corrections.clear();
     this.controller.abort();
   }
 }
@@ -645,12 +650,17 @@ function exited(session: unknown, id: string) {
 class PanBinding {
   readonly key: string;
   private readonly socket: PanSocket;
-  private readonly mcp = new PcbMcpServer();
+  private readonly mcp: PcbMcpServer;
+  private readonly cwd: string;
   private readonly secrets: string[];
   private turn?: PanTurn;
   private id = "";
 
   constructor(socket: PanSocket, key: string, token: string) {
+    const workspace = mkdtempDisposableSync(path.resolve(tmpdir(), "pancb-agent-"));
+    this.cwd = workspace.path;
+    socket.closed.signal.addEventListener("abort", () => workspace.remove(), { once: true });
+    this.mcp = new PcbMcpServer();
     const { headers, url } = this.mcp.endpoint;
     this.secrets = [token, headers.Authorization.slice(7), url, new URL(url).origin];
     this.key = key;
@@ -683,7 +693,7 @@ class PanBinding {
 
   private async send(req: PanRequest, text: string, images?: string[]) {
     const { profile, model, effort } = req;
-    const cwd = req.projectDir ?? process.cwd();
+    const { cwd } = this;
     const context = JSON.stringify([text, cwd, profile, model, effort]);
     if (this.secrets.some((secret) => context.includes(secret))) {
       throw new Error("Request contains a Pan credential");
@@ -711,7 +721,12 @@ class PanBinding {
   private begin(turn: PanTurn, tools: PanTools) {
     this.turn = turn;
     turn.sessionId = this.id;
-    this.mcp.turn = { tools, signal: turn.signal, progress: turn.progress };
+    this.mcp.turn = {
+      tools,
+      signal: turn.signal,
+      progress: turn.progress,
+      corrections: turn.corrections,
+    };
     turn.signal.addEventListener("abort", this.close, { once: true });
     turn.progress();
   }

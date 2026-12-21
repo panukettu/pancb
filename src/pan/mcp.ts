@@ -1,5 +1,7 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 
+import type { CorrectionLoop } from "./corrections.ts";
+
 interface ToolDefinition {
   name: string;
   description: string;
@@ -17,7 +19,7 @@ interface ImageContent {
   mimeType: string;
 }
 
-interface CallToolResult {
+export interface CallToolResult {
   content: (TextContent | ImageContent)[];
   isError?: boolean;
 }
@@ -29,6 +31,7 @@ export interface PanTools {
 
 export interface ToolTurn {
   tools: PanTools;
+  corrections: CorrectionLoop;
   signal: AbortSignal;
   progress: () => void;
 }
@@ -71,11 +74,16 @@ async function invoke(
     turn.progress();
     const result = await turn.tools.call(name, params["arguments"] ?? {}, signal);
     signal.throwIfAborted();
-    turn.progress();
-    return reply(id, result);
+    return completed(turn, id, name, result);
   } catch {
     return failure(id, -32_603, signal.aborted ? "Turn cancelled" : "PCB tool failed");
   }
+}
+
+function completed(turn: ToolTurn, id: Id, name: string, result: CallToolResult) {
+  turn.progress();
+  turn.corrections.observe(name, result);
+  return reply(id, result);
 }
 
 function validId(id: unknown): id is Id {

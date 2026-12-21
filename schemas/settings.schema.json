@@ -14,18 +14,11 @@
     },
     "appIcon": {
       "type": "string",
-      "enum": [
-        "primary",
-        "secondary",
-        "tertiary"
-      ]
+      "enum": ["primary", "secondary", "tertiary"]
     },
     "units": {
       "type": "string",
-      "enum": [
-        "mm",
-        "mil"
-      ]
+      "enum": ["mm", "mil"]
     },
     "gridMm": {
       "type": "number",

@@ -3,6 +3,8 @@ import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
+import { createDesignDraftManager } from "../src/bun/design-draft.ts";
+import { createPcbTools } from "../src/bun/pcb-tools.ts";
 import { importNetlistOps, sharedPinNetPatch } from "../src/mainview/panels/netlist-ops.ts";
 import { NetlistPanel } from "../src/mainview/panels/NetlistPanel.tsx";
 import { studio } from "../src/mainview/store.ts";
@@ -30,12 +32,17 @@ import {
 } from "../src/shared/model/index.ts";
 import { pinRouting } from "../src/shared/pin-routing.ts";
 import { computeConnectivity } from "../src/shared/routing/index.ts";
+import { driveTp4057Charger } from "./fixtures/tp4057-tools.ts";
 
 describe("verified devices and pin coverage", () => {
   test("catalog separates manufacturer evidence from explicit board pin maps and rejects incompatible variants", () => {
     const devices = listDevices();
     const sourced = devices.filter((d) => d.source.kind === "datasheet");
-    expect(sourced.map((d) => d.id)).toEqual(["toppwr-tp4057-42-sot236", "gct-usb4125-gf-a"]);
+    expect(sourced.map((d) => d.id)).toEqual([
+      "toppwr-tp4057-42-sot236",
+      "gct-usb4125-gf-a",
+      "gct-usb4125-gf-a-0190",
+    ]);
     expect(getDevice("gct-usb4110-gf-a")).toBeUndefined();
 
     const maps = devices.filter((d) => d.source.kind === "board-convention");
@@ -429,4 +436,136 @@ describe("verified devices and pin coverage", () => {
     expect(parseBoardDocument(serialized).ok).toBe(false);
     expect(runDrc(serialized).violations.map((v) => v.code)).toContain("shared-pad-net-conflict");
   });
+});
+
+const shortJack = "gct-usb4125-gf-a";
+const longJack = "gct-usb4125-gf-a-0190";
+
+function deviceDraft(document = createEmptyBoard()) {
+  const drafts = createDesignDraftManager();
+  const project = { projectDir: null, document, dirty: false, readOnly: false };
+  const started = drafts.beginDraft({ project, sessionId: "parts", turnId: "test" });
+  if (!started.ok) {
+    throw new Error(started.error);
+  }
+  return { drafts, tools: createPcbTools(drafts), stamp: { draftId: started.draftId, version: 0 } };
+}
+
+async function invoke(
+  tools: ReturnType<typeof createPcbTools>,
+  name: string,
+  args: unknown,
+  fails = false,
+) {
+  const result = await tools.call(name, args);
+  const { text } = result.content[0];
+  expect(result.isError ?? false, text.slice(0, 200)).toBe(fails);
+  return JSON.parse(text);
+}
+
+test("USB4125 ordering codes select distinct sourcing and the same drawing land pattern", async () => {
+  const { tools, stamp } = deviceDraft();
+  const query = "USB4125-GF-A-0190";
+  const { parts } = await invoke(tools, "search_parts", { query });
+  expect(parts[0]).toMatchObject({
+    partId: longJack,
+    fixedMpn: query,
+    sourcing: { mpn: query },
+    source: {
+      kind: "datasheet",
+      mpn: query,
+      revision: "A6",
+      url: "https://gct.co/files/drawings/usb4125.pdf",
+    },
+  });
+  const a = await invoke(tools, "inspect_part", { partId: shortJack });
+  const b = await invoke(tools, "inspect_part", { partId: longJack });
+  expect(a.fixedMpn).toBe("USB4125-GF-A");
+  expect(a.device.description).toContain("1.00 mm");
+  expect(b.device.description).toContain("1.90 mm");
+  expect(b.pads).toEqual(a.pads);
+  const placed = await invoke(tools, "place_components", {
+    ...stamp,
+    components: [
+      { partId: shortJack, value: "USB-C 5V input" },
+      { partId: longJack },
+      { partId: "toppwr-tp4057-42-sot236", value: "TP4057-42" },
+      { partId: "chip-resistor", value: "10k 1%" },
+    ],
+  });
+  expect(placed.components).toMatchObject([
+    { value: "USB-C 5V input", sourcing: { mpn: "USB4125-GF-A" } },
+    { value: query, sourcing: { mpn: query } },
+    { value: "TP4057-42", sourcing: { mpn: "TP4057-42-SOT236" } },
+    { value: "10k 1%" },
+  ]);
+});
+
+test("a conflicting order code rejects the entire placement with a usable part ID", async () => {
+  const { tools, stamp } = deviceDraft();
+  const value = "USB4125-GF-A-0190";
+  const components = [{ partId: "test-pad" }, { partId: shortJack, value }];
+  const rejected = await invoke(tools, "place_components", { ...stamp, components }, true);
+  expect(rejected).toMatchObject({
+    applied: 0,
+    version: 0,
+    errors: [
+      {
+        op: 1,
+        path: "value",
+        code: "sourcing_mismatch",
+        value,
+        hint: expect.stringContaining(longJack),
+      },
+    ],
+  });
+  expect((await invoke(tools, "inspect_board", {})).components).toEqual([]);
+  const reverse = await invoke(
+    tools,
+    "place_components",
+    {
+      ...stamp,
+      components: [{ partId: longJack, value: "GCT usb4125-gf-a (input)" }],
+    },
+    true,
+  );
+  expect(reverse.errors[0].hint).toContain("USB4125-GF-A-0190");
+  const fixed = await invoke(tools, "place_components", {
+    ...stamp,
+    components: [{ partId: longJack, value: "GCT usb4125-gf-a-0190 (input)" }],
+  });
+  expect(fixed.components[0].sourcing.mpn).toBe(value);
+});
+
+test("existing value and sourcing conflicts prevent a clean routed board from being marked ready", async () => {
+  const base = deviceDraft();
+  await driveTp4057Charger(base.tools);
+  const board = structuredClone(base.drafts.getReview()!.proposal.previewDoc);
+  const jack = board.components.find((c) => c.ref === "J1")!;
+  const ic = board.components.find((c) => c.ref === "U1")!;
+  jack.value = "USB4125-GF-A-0190";
+  ic.sourcing!.mpn = "OTHER-IC";
+  board.components.find((c) => c.ref === "R1")!.sourcing = { mpn: "RC0603FR-075K1L" };
+  const { tools, stamp, drafts } = deviceDraft(board);
+  const update = await invoke(tools, "add_labels", {
+    ...stamp,
+    labels: [{ text: "REV B", at: { x: 52, y: 32 }, side: "top", fontSizeMm: 1 }],
+  });
+  const current = { ...stamp, version: update.version };
+  const checks = await invoke(tools, "validate_board", current);
+  expect(checks.drc.errors).toBe(0);
+  expect(checks.connectivity.airwires).toEqual([]);
+  const review = await invoke(tools, "submit_proposal", current);
+  expect(review.completion).toBe("incomplete");
+  expect(checks.blockers[1].message).toContain("OTHER-IC");
+  expect(review.blockers).toEqual(checks.blockers);
+  expect(drafts.getReview()?.blockers).toEqual(checks.blockers);
+  expect(checks.blockers).toMatchObject([
+    { code: "sourcing_mismatch", itemIds: [jack.id], message: expect.stringContaining(longJack) },
+    {
+      code: "sourcing_mismatch",
+      itemIds: [ic.id],
+      message: expect.stringContaining("TP4057-42-SOT236"),
+    },
+  ]);
 });

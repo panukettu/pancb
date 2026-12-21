@@ -83,12 +83,7 @@
           "$ref": "#/$defs/__schema3"
         }
       },
-      "required": [
-        "name",
-        "revisionLabel",
-        "fabProfileId",
-        "datum"
-      ],
+      "required": ["name", "revisionLabel", "fabProfileId", "datum"],
       "additionalProperties": false
     },
     "__schema3": {
@@ -116,10 +111,7 @@
           "$ref": "#/$defs/__schema6"
         }
       },
-      "required": [
-        "x",
-        "y"
-      ],
+      "required": ["x", "y"],
       "additionalProperties": false
     },
     "__schema6": {
@@ -136,29 +128,18 @@
       "properties": {
         "layers": {
           "type": "number",
-          "enum": [
-            2,
-            4
-          ]
+          "enum": [2, 4]
         },
         "thicknessMm": {
           "$ref": "#/$defs/__schema9"
         },
         "copperOz": {
           "type": "number",
-          "enum": [
-            1,
-            2
-          ]
+          "enum": [1, 2]
         },
         "finish": {
           "type": "string",
-          "enum": [
-            "enig",
-            "hasl",
-            "hasl-leadfree",
-            "osp"
-          ]
+          "enum": ["enig", "hasl", "hasl-leadfree", "osp"]
         },
         "maskColor": {
           "type": "string",
@@ -176,18 +157,11 @@
         },
         "silkColor": {
           "type": "string",
-          "enum": [
-            "white",
-            "black",
-            "yellow"
-          ]
+          "enum": ["white", "black", "yellow"]
         },
         "substrate": {
           "type": "string",
-          "enum": [
-            "fr4",
-            "aluminum"
-          ]
+          "enum": ["fr4", "aluminum"]
         }
       },
       "required": [
@@ -238,13 +212,7 @@
                 "$ref": "#/$defs/__schema15"
               }
             },
-            "required": [
-              "id",
-              "start",
-              "end",
-              "widthMm",
-              "plated"
-            ],
+            "required": ["id", "start", "end", "widthMm", "plated"],
             "additionalProperties": false
           }
         },
@@ -278,13 +246,7 @@
                 "$ref": "#/$defs/__schema9"
               }
             },
-            "required": [
-              "id",
-              "x",
-              "y",
-              "drillMm",
-              "plated"
-            ],
+            "required": ["id", "x", "y", "drillMm", "plated"],
             "additionalProperties": false
           }
         },
@@ -298,11 +260,7 @@
               },
               "kind": {
                 "type": "string",
-                "enum": [
-                  "hanger-tab",
-                  "mouse-bite",
-                  "v-score"
-                ]
+                "enum": ["hanger-tab", "mouse-bite", "v-score"]
               },
               "x": {
                 "$ref": "#/$defs/__schema6"
@@ -329,26 +287,12 @@
                 "$ref": "#/$defs/__schema9"
               }
             },
-            "required": [
-              "id",
-              "kind",
-              "x",
-              "y",
-              "widthMm",
-              "heightMm",
-              "rotDeg"
-            ],
+            "required": ["id", "kind", "x", "y", "widthMm", "heightMm", "rotDeg"],
             "additionalProperties": false
           }
         }
       },
-      "required": [
-        "outline",
-        "cutouts",
-        "slots",
-        "mountingHoles",
-        "panelFeatures"
-      ],
+      "required": ["outline", "cutouts", "slots", "mountingHoles", "panelFeatures"],
       "additionalProperties": false
     },
     "__schema11": {
@@ -361,10 +305,7 @@
           "$ref": "#/$defs/__schema12"
         }
       },
-      "required": [
-        "start",
-        "edges"
-      ],
+      "required": ["start", "edges"],
       "additionalProperties": false
     },
     "__schema12": {
@@ -387,10 +328,7 @@
               "$ref": "#/$defs/__schema5"
             }
           },
-          "required": [
-            "kind",
-            "to"
-          ],
+          "required": ["kind", "to"],
           "additionalProperties": false
         },
         {
@@ -407,11 +345,7 @@
               "$ref": "#/$defs/__schema5"
             }
           },
-          "required": [
-            "kind",
-            "mid",
-            "to"
-          ],
+          "required": ["kind", "mid", "to"],
           "additionalProperties": false
         },
         {
@@ -431,12 +365,7 @@
               "$ref": "#/$defs/__schema5"
             }
           },
-          "required": [
-            "kind",
-            "cp1",
-            "cp2",
-            "to"
-          ],
+          "required": ["kind", "cp1", "cp2", "to"],
           "additionalProperties": false
         }
       ]
@@ -480,11 +409,7 @@
             "$ref": "#/$defs/__schema9"
           }
         },
-        "required": [
-          "id",
-          "name",
-          "netClass"
-        ],
+        "required": ["id", "name", "netClass"],
         "additionalProperties": false
       }
     },
@@ -573,9 +498,7 @@
                 "$ref": "#/$defs/__schema22"
               }
             },
-            "required": [
-              "stepPath"
-            ],
+            "required": ["stepPath"],
             "additionalProperties": false
           }
         },
@@ -598,19 +521,11 @@
     },
     "__schema20": {
       "type": "string",
-      "enum": [
-        "top",
-        "bottom"
-      ]
+      "enum": ["top", "bottom"]
     },
     "__schema21": {
       "type": "string",
-      "enum": [
-        "smd",
-        "tht",
-        "hybrid",
-        "mechanical"
-      ]
+      "enum": ["smd", "tht", "hybrid", "mechanical"]
     },
     "__schema22": {
       "type": "object",
@@ -634,14 +549,7 @@
           "$ref": "#/$defs/__schema7"
         }
       },
-      "required": [
-        "x",
-        "y",
-        "z",
-        "rx",
-        "ry",
-        "rz"
-      ],
+      "required": ["x", "y", "z", "rx", "ry", "rz"],
       "additionalProperties": false
     },
     "__schema23": {
@@ -666,11 +574,7 @@
           },
           "density": {
             "type": "string",
-            "enum": [
-              "L",
-              "N",
-              "M"
-            ]
+            "enum": ["L", "N", "M"]
           },
           "verified": {
             "$ref": "#/$defs/__schema15"
@@ -697,12 +601,7 @@
                 "$ref": "#/$defs/__schema6"
               }
             },
-            "required": [
-              "minX",
-              "minY",
-              "maxX",
-              "maxY"
-            ],
+            "required": ["minX", "minY", "maxX", "maxY"],
             "additionalProperties": false
           },
           "pads": {
@@ -789,14 +688,7 @@
                 },
                 "kind": {
                   "type": "string",
-                  "enum": [
-                    "line",
-                    "rect",
-                    "circle",
-                    "arc",
-                    "polygon",
-                    "text"
-                  ]
+                  "enum": ["line", "rect", "circle", "arc", "polygon", "text"]
                 },
                 "points": {
                   "type": "array",
@@ -823,11 +715,7 @@
                   "$ref": "#/$defs/__schema9"
                 }
               },
-              "required": [
-                "layer",
-                "kind",
-                "widthMm"
-              ],
+              "required": ["layer", "kind", "widthMm"],
               "additionalProperties": false
             }
           },
@@ -862,12 +750,7 @@
                 "$ref": "#/$defs/__schema22"
               }
             },
-            "required": [
-              "bodyHeightMm",
-              "envelopes",
-              "detailed",
-              "cutoutTools"
-            ],
+            "required": ["bodyHeightMm", "envelopes", "detailed", "cutoutTools"],
             "additionalProperties": false
           },
           "provenance": {
@@ -875,11 +758,7 @@
             "properties": {
               "source": {
                 "type": "string",
-                "enum": [
-                  "parametric",
-                  "editor",
-                  "kicad_mod"
-                ]
+                "enum": ["parametric", "editor", "kicad_mod"]
               },
               "originPath": {
                 "$ref": "#/$defs/__schema3"
@@ -891,9 +770,7 @@
                 "$ref": "#/$defs/__schema3"
               }
             },
-            "required": [
-              "source"
-            ],
+            "required": ["source"],
             "additionalProperties": false
           }
         },
@@ -921,14 +798,7 @@
     },
     "__schema25": {
       "type": "string",
-      "enum": [
-        "rect",
-        "roundrect",
-        "circle",
-        "oval",
-        "trapezoid",
-        "polygon"
-      ]
+      "enum": ["rect", "roundrect", "circle", "oval", "trapezoid", "polygon"]
     },
     "__schema26": {
       "type": "number",
@@ -950,11 +820,7 @@
     },
     "__schema30": {
       "type": "string",
-      "enum": [
-        "smd",
-        "tht",
-        "npth"
-      ]
+      "enum": ["smd", "tht", "npth"]
     },
     "__schema31": {
       "$ref": "#/$defs/__schema9"
@@ -981,11 +847,7 @@
           "$ref": "#/$defs/__schema18"
         }
       },
-      "required": [
-        "rows",
-        "cols",
-        "gapMm"
-      ],
+      "required": ["rows", "cols", "gapMm"],
       "additionalProperties": false
     },
     "__schema36": {
@@ -1049,16 +911,7 @@
               "$ref": "#/$defs/__schema3"
             }
           },
-          "required": [
-            "kind",
-            "x",
-            "y",
-            "z",
-            "dx",
-            "dy",
-            "dz",
-            "color"
-          ],
+          "required": ["kind", "x", "y", "z", "dx", "dy", "dz", "color"],
           "additionalProperties": false
         },
         {
@@ -1093,15 +946,7 @@
               "$ref": "#/$defs/__schema3"
             }
           },
-          "required": [
-            "kind",
-            "x",
-            "y",
-            "z",
-            "radiusMm",
-            "heightMm",
-            "color"
-          ],
+          "required": ["kind", "x", "y", "z", "radiusMm", "heightMm", "color"],
           "additionalProperties": false
         },
         {
@@ -1136,16 +981,7 @@
               "$ref": "#/$defs/__schema18"
             }
           },
-          "required": [
-            "kind",
-            "x",
-            "y",
-            "z",
-            "dx",
-            "dy",
-            "dz",
-            "clearanceMm"
-          ],
+          "required": ["kind", "x", "y", "z", "dx", "dy", "dz", "clearanceMm"],
           "additionalProperties": false
         },
         {
@@ -1180,15 +1016,7 @@
               "$ref": "#/$defs/__schema18"
             }
           },
-          "required": [
-            "kind",
-            "x",
-            "y",
-            "z",
-            "radiusMm",
-            "heightMm",
-            "clearanceMm"
-          ],
+          "required": ["kind", "x", "y", "z", "radiusMm", "heightMm", "clearanceMm"],
           "additionalProperties": false
         }
       ]
@@ -1201,11 +1029,7 @@
     },
     "__schema41": {
       "type": "string",
-      "enum": [
-        "x",
-        "y",
-        "z"
-      ]
+      "enum": ["x", "y", "z"]
     },
     "__schema42": {
       "type": "object",
@@ -1249,15 +1073,7 @@
                 "$ref": "#/$defs/__schema48"
               }
             },
-            "required": [
-              "id",
-              "netId",
-              "layer",
-              "widthMm",
-              "kind",
-              "start",
-              "end"
-            ],
+            "required": ["id", "netId", "layer", "widthMm", "kind", "start", "end"],
             "additionalProperties": false
           }
         },
@@ -1291,15 +1107,7 @@
                 "$ref": "#/$defs/__schema50"
               }
             },
-            "required": [
-              "id",
-              "netId",
-              "x",
-              "y",
-              "diameterMm",
-              "drillMm",
-              "layers"
-            ],
+            "required": ["id", "netId", "x", "y", "diameterMm", "drillMm", "layers"],
             "additionalProperties": false
           }
         },
@@ -1325,11 +1133,7 @@
               },
               "thermalStyle": {
                 "type": "string",
-                "enum": [
-                  "relief",
-                  "solid",
-                  "none"
-                ]
+                "enum": ["relief", "solid", "none"]
               },
               "thermalGapMm": {
                 "$ref": "#/$defs/__schema18"
@@ -1339,10 +1143,7 @@
               },
               "fillStyle": {
                 "type": "string",
-                "enum": [
-                  "solid",
-                  "hatched"
-                ]
+                "enum": ["solid", "hatched"]
               },
               "hatchPitchMm": {
                 "$ref": "#/$defs/__schema9"
@@ -1380,29 +1181,16 @@
           }
         }
       },
-      "required": [
-        "tracks",
-        "vias",
-        "zones"
-      ],
+      "required": ["tracks", "vias", "zones"],
       "additionalProperties": false
     },
     "__schema43": {
       "type": "string",
-      "enum": [
-        "F.Cu",
-        "In1.Cu",
-        "In2.Cu",
-        "B.Cu"
-      ]
+      "enum": ["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"]
     },
     "__schema44": {
       "type": "string",
-      "enum": [
-        "line",
-        "arc",
-        "bezier"
-      ]
+      "enum": ["line", "arc", "bezier"]
     },
     "__schema45": {
       "$ref": "#/$defs/__schema5"
@@ -1477,10 +1265,7 @@
                     }
                   }
                 },
-                "required": [
-                  "kind",
-                  "points"
-                ],
+                "required": ["kind", "points"],
                 "additionalProperties": false
               },
               {
@@ -1504,11 +1289,7 @@
                     "$ref": "#/$defs/__schema15"
                   }
                 },
-                "required": [
-                  "kind",
-                  "points",
-                  "widthMm"
-                ],
+                "required": ["kind", "points", "widthMm"],
                 "additionalProperties": false
               },
               {
@@ -1543,14 +1324,7 @@
                     "$ref": "#/$defs/__schema3"
                   }
                 },
-                "required": [
-                  "kind",
-                  "text",
-                  "x",
-                  "y",
-                  "fontSizeMm",
-                  "rotDeg"
-                ],
+                "required": ["kind", "text", "x", "y", "fontSizeMm", "rotDeg"],
                 "additionalProperties": false
               },
               {
@@ -1687,23 +1461,12 @@
                           "$ref": "#/$defs/__schema9"
                         }
                       },
-                      "required": [
-                        "x",
-                        "y",
-                        "r"
-                      ],
+                      "required": ["x", "y", "r"],
                       "additionalProperties": false
                     }
                   }
                 },
-                "required": [
-                  "kind",
-                  "x",
-                  "y",
-                  "widthMm",
-                  "heightMm",
-                  "dots"
-                ],
+                "required": ["kind", "x", "y", "widthMm", "heightMm", "dots"],
                 "additionalProperties": false
               }
             ]
@@ -1724,12 +1487,7 @@
             "$ref": "#/$defs/__schema15"
           }
         },
-        "required": [
-          "id",
-          "finishRecipe",
-          "side",
-          "geometry"
-        ],
+        "required": ["id", "finishRecipe", "side", "geometry"],
         "additionalProperties": false
       }
     },
@@ -1781,11 +1539,7 @@
             "$ref": "#/$defs/__schema3"
           }
         },
-        "required": [
-          "id",
-          "layer",
-          "shape"
-        ],
+        "required": ["id", "layer", "shape"],
         "additionalProperties": false
       }
     },
@@ -1797,10 +1551,7 @@
         },
         "qualified": {
           "type": "string",
-          "enum": [
-            "experimental",
-            "stable"
-          ]
+          "enum": ["experimental", "stable"]
         },
         "effectiveDate": {
           "$ref": "#/$defs/__schema3"

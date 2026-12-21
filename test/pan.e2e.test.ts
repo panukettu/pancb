@@ -1,9 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
+import { createAppController } from "../src/bun/app-controller.ts";
 import {
   type PanTools,
   connectPanWs,
@@ -13,6 +14,8 @@ import {
 } from "../src/pan/index.ts";
 import { createDialReferenceBoard } from "../src/shared/model/index.ts";
 import type { PanTranscriptChunk } from "../src/shared/rpc.ts";
+import { assertTp4057ChargerBoard } from "./fixtures/tp4057-charger.ts";
+import { driveTp4057Charger } from "./fixtures/tp4057-tools.ts";
 
 const token = "test-pan-secret";
 const sessionId = "codex:board";
@@ -42,6 +45,7 @@ interface Rpc {
   params: unknown[];
 }
 interface StartParams {
+  cwd: string;
   text: string;
   systemPrompt: string;
   appMcp: Endpoint;
@@ -150,6 +154,7 @@ function nextSequence() {
   sequence += 1;
   return sequence;
 }
+const subscriptions: string[] = [];
 const calls: Rpc[] = [];
 const sockets: Socket[] = [];
 const servers: Bun.Server<undefined>[] = [];
@@ -163,6 +168,7 @@ function upgrade(req: Request, server: Bun.Server<undefined>) {
   if (JSON.stringify(protocols) !== JSON.stringify(["pan", `pan.bearer.${token}`])) {
     return new Response(null, { status: 401 });
   }
+  subscriptions.push(new URL(req.url).search);
   if (server.upgrade(req, { headers: { "sec-websocket-protocol": "pan" } })) {
     return undefined;
   }
@@ -269,6 +275,7 @@ afterEach(async () => {
   for (const server of servers.splice(0)) {
     await server.stop(true);
   }
+  subscriptions.length = 0;
   calls.length = 0;
   sockets.length = 0;
   if (home) {
@@ -470,6 +477,7 @@ test.each(["saved", "unsaved"])(
     }
     expect(calls.map((call) => call.method)).toEqual(["start", ...Array(7).fill("send")]);
     expect(sockets).toHaveLength(1);
+    expect(subscriptions).toEqual(["?events=none"]);
     const { text, systemPrompt, appMcp } = startParams();
     expect(startParams()).toMatchObject({
       agents: [{ profile: "codex", model: "board-model", effort: "high" }],
@@ -481,6 +489,10 @@ test.each(["saved", "unsaved"])(
     expect(appMcp.url).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/mcp$/u);
     expect(appMcp.headers.Authorization.startsWith("Bearer ")).toBe(true);
     expect(text).toContain("Design mode");
+    expect(systemPrompt).toMatch(/connect_pins.*create.*net/iu);
+    expect(systemPrompt).toMatch(
+      /route_all.*signal.*upsert_zone.*F\.Cu.*B\.Cu.*refill_zones.*stitch/isu,
+    );
     expect(systemPrompt).toContain("validate_board");
     expect(systemPrompt).toContain("submit_proposal");
     expect(systemPrompt).toMatch(/three attempts.*two minutes/u);
@@ -847,6 +859,7 @@ test.each(["disconnect", "provider exit"])(
     }
     expect((await pending).error).toMatch(/closed/iu);
     await expectRetired(startParams().appMcp);
+    expect(existsSync(startParams().cwd)).toBe(false);
     const next = bridge.sendPrompt(doc, request);
     await waitFor(
       () => sockets.length === 2 && calls.filter((call) => call.method === "start").length === 2,
@@ -1056,6 +1069,7 @@ test("failed attachment never publishes a session or MCP credentials", async () 
   expect(result.error?.includes(app.url)).toBe(false);
   expect(result.error?.includes(app.headers.Authorization.slice(7))).toBe(false);
   await expectRetired(app);
+  expect(existsSync(startParams().cwd)).toBe(false);
 });
 
 test("a credential in a malformed session ID cannot reach the desktop", async () => {
@@ -1072,3 +1086,299 @@ test("a credential in a malformed session ID cannot reach the desktop", async ()
   expect(result.sessionId.length).toBe(0);
   expect(result.error).toMatch(/session/iu);
 });
+
+interface DraftStamp {
+  draftId: string;
+  version: number;
+}
+
+function stamp({ draftId, version }: DraftStamp) {
+  return { draftId, version };
+}
+
+async function rawPcbCall(name: string, args: unknown) {
+  return mcp(startParams().appMcp, "tools/call", { name, arguments: args });
+}
+
+async function pcbCall(name: string, args: object = {}, isError = false) {
+  const result = await rawPcbCall(name, args);
+  const data = JSON.parse(result.content[0].text);
+  expect(Boolean(result.isError), JSON.stringify(data.errors)).toBe(isError);
+  return data;
+}
+
+async function desktopTurn(timeoutMs = 2000) {
+  const pan = await mock("hang", timeoutMs);
+  const app = createAppController({ pan, configDir: home });
+  const project = app.newProject({ name: "Blank" });
+  const req = {
+    conversationId: project.conversationId ?? "",
+    mode: "proposal" as const,
+    profile: "codex",
+    selectedIds: [],
+    includeDrc: true,
+    prompt: "Label and wire the board.",
+  };
+  const pending = app.panSendPrompt(req);
+  await waitFor(() => calls.length === 1);
+  const entries = await discover(startParams().appMcp, "pan");
+  expect(entries).toEqual(await discover(startParams().appMcp, "provider"));
+  const board = await pcbCall("inspect_board");
+  return { app, pending, board, req };
+}
+
+const sixLabels = ["J1", "+", "-", "R1", "D1", "K"].map((text, index) => ({
+  text,
+  at: { x: 5 + index * 6, y: 24 },
+  side: "top",
+  fontSizeMm: 1,
+}));
+
+async function correctedLabels(board: DraftStamp) {
+  const labels = structuredClone(sixLabels);
+  labels[1]!.fontSizeMm = -1;
+  labels[4]!.text = " ";
+  const rejected = await pcbCall("add_labels", { ...stamp(board), labels }, true);
+  expect(rejected).toMatchObject({
+    version: board.version,
+    applied: 0,
+    errors: [
+      { op: 1, path: "fontSizeMm" },
+      { op: 4, path: "text" },
+    ],
+  });
+  expect((await pcbCall("inspect_board")).labels).toHaveLength(0);
+  return pcbCall("add_labels", { ...stamp(board), labels: sixLabels });
+}
+
+async function header(board: DraftStamp) {
+  const components = [{ partId: "header", params: { pinsPerRow: 2 }, at: { x: 10, y: 15 } }];
+  return pcbCall("place_components", { ...stamp(board), components });
+}
+
+test("controller recovers malformed input over HTTP, routes copper and submits verified incomplete counts", async () => {
+  const { app, pending, board, req } = await desktopTurn();
+  try {
+    const labeled = await correctedLabels(board);
+    const placed = await header(labeled);
+    const componentId = placed.components[0].id;
+    const pins = [
+      { componentId, number: "1" },
+      { componentId, number: "9" },
+    ];
+    const nets = [{ name: "TEST", pins }];
+    const rejected = await pcbCall("connect_pins", { ...stamp(placed), nets }, true);
+    expect(rejected.errors[0]).toMatchObject({ path: "pins[1].number", code: "unknown_pin" });
+    pins[1]!.number = "2";
+    const wired = await pcbCall("connect_pins", { ...stamp(placed), nets });
+    const before = await pcbCall("validate_board", stamp(wired));
+    expect(before.connectivity.unroutedCount).toBe(1);
+    const routed = await pcbCall("route_all", { ...stamp(before), netIds: [wired.nets[0].id] });
+    const after = await pcbCall("validate_board", stamp(routed));
+    expect(after.connectivity.unroutedCount).toBe(0);
+    expect(after.unknownFunctions).toHaveLength(2);
+    expect(after.drc.errors).toBe(0);
+    const submitted = await pcbCall("submit_proposal", stamp(after));
+    expect(submitted.completion).toBe("incomplete");
+    streamAnswer(provider(), "Incomplete. Two unverified pin functions.");
+    const result = await pending;
+    expect(result.review?.blockers).toEqual(after.blockers);
+    expect(result.review?.proposal.previewDoc.art).toHaveLength(6);
+    expect(result.review?.proposal.previewDoc.routes.tracks.length).toBeGreaterThan(0);
+    expect(app.getProject().document.art).toHaveLength(0);
+    app.panDiscardDraft({ conversationId: req.conversationId, draftId: board.draftId });
+    const next = app.panSendPrompt({ ...req, mode: "ask", prompt: "Which labels remain?" });
+    await waitFor(() => calls.length === 2);
+    expect((await pcbCall("inspect_board")).labels).toHaveLength(0);
+    streamAnswer(provider(), "None.");
+    expect(await next).toEqual({ sessionId, answer: "None." });
+    expect(calls.map((c) => c.method)).toEqual(["start", "send"]);
+  } finally {
+    app.close();
+  }
+});
+
+async function chargerCall(name: string, args: unknown) {
+  const result = await rawPcbCall(name, args);
+  expect(JSON.parse(result.content[0].text).correction?.stop, name).not.toBe(true);
+  return result;
+}
+
+test("controller reviews a complete TP4057 charger after PROG and label corrections over HTTP", async () => {
+  const { app, pending, board } = await desktopTurn();
+  try {
+    const submitted = await driveTp4057Charger({ call: chargerCall });
+    expect(submitted.draftId).toBe(board.draftId);
+    streamAnswer(provider(), "37 assigned pins, zero airwires and zero DRC errors.");
+    const result = await pending;
+    expect(result.error).toBeUndefined();
+    expect(result.review).toMatchObject({
+      sessionId,
+      draftId: submitted.draftId,
+      reviewId: submitted.reviewId,
+      previewVersion: submitted.version,
+      completion: "ready",
+      blockers: [],
+      drcAfter: submitted.drcAfter,
+    });
+    assertTp4057ChargerBoard(result.review!.proposal.previewDoc);
+  } finally {
+    app.close();
+  }
+});
+
+async function stalledChecks(board: DraftStamp) {
+  const search = await pcbCall("search_parts", { query: "TP4057" });
+  const placed = await pcbCall("place_components", {
+    ...stamp(board),
+    components: [{ partId: search.parts[0].partId, at: { x: 10, y: 15 } }],
+  });
+  let checked = await pcbCall("validate_board", stamp(placed));
+  const blockers = checked.blockers;
+  expect(checked.coverage.missingRequired).toHaveLength(4);
+  expect(checked.connectivity.unroutedCount).toBe(0);
+  expect(checked.drc.errors).toBe(0);
+  expect(blockers).toContainEqual(expect.objectContaining({ code: "missing_required" }));
+  for (const x of [12, 14]) {
+    const components = [{ componentId: placed.components[0].id, at: { x, y: 15 } }];
+    const moved = await pcbCall("move_components", { ...stamp(checked), components });
+    expect(moved.version).toBeGreaterThan(checked.version);
+    checked = await pcbCall("validate_board", stamp(moved));
+    expect(checked.blockers).toEqual(blockers);
+  }
+  expect(checked.correction).toMatchObject({ stop: true, reason: "no_progress" });
+  return checked;
+}
+
+test("a repeated blocker set across moves stops corrections but allows an incomplete review", async () => {
+  const { app, pending, board } = await desktopTurn();
+  try {
+    const stopped = await stalledChecks(board);
+    const review = await pcbCall("submit_proposal", stamp(stopped));
+    expect(review.completion).toBe("incomplete");
+    streamAnswer(provider(), "Incomplete. Moving U1 left four required pins unassigned.");
+    expect((await pending).review?.blockers).toEqual(stopped.blockers);
+  } finally {
+    app.close();
+  }
+});
+
+test("ignoring a correction stop interrupts the provider and drops the unfinished draft", async () => {
+  const { app, pending, board } = await desktopTurn(500);
+  try {
+    const stopped = await stalledChecks(board);
+    await Promise.allSettled([
+      post(startParams().appMcp, "tools/call", {
+        name: "validate_board",
+        arguments: stamp(stopped),
+      }),
+    ]);
+    const result = await pending;
+    expect(result.error).toMatch(/no progress/iu);
+    expect(result.review).toBeUndefined();
+    expect(app.getProject().document.components).toHaveLength(0);
+    await expectInterrupted();
+  } finally {
+    app.close();
+  }
+});
+
+test("inspection traffic cannot extend the correction deadline after a failed retry", async () => {
+  const { app, pending, board } = await desktopTurn(220);
+  try {
+    const placed = await header(board);
+    await pcbCall("validate_board", stamp(placed));
+    await pcbCall("validate_board", stamp(placed));
+    await Bun.sleep(125);
+    await pcbCall("inspect_board");
+    const result = await pending;
+    expect(result.error).toMatch(/correction.*time/iu);
+    await expectInterrupted();
+  } finally {
+    app.close();
+  }
+});
+
+test("repeating the same rejected batch gets a stop signal, but a corrected batch can still be submitted", async () => {
+  const { app, pending, board } = await desktopTurn();
+  try {
+    const args = { ...stamp(board), labels: [{ ...sixLabels[0], text: "" }] };
+    for (let i = 0; i < 2; i += 1) {
+      const error = await pcbCall("add_labels", args, true);
+      expect(error.correction?.stop).not.toBe(true);
+      await pcbCall("inspect_board");
+    }
+    const last = await pcbCall("add_labels", args, true);
+    expect(last.correction).toMatchObject({ stop: true, reason: "no_progress" });
+    expect(last.errors[0].path).toBe("text");
+    const fixed = await pcbCall("add_labels", { ...stamp(board), labels: sixLabels });
+    const checks = await pcbCall("validate_board", stamp(fixed));
+    expect(checks.blockers).toHaveLength(0);
+    await pcbCall("submit_proposal", stamp(checks));
+    streamAnswer(provider(), "Six labels submitted.");
+    expect((await pending).review?.proposal.previewDoc.art).toHaveLength(6);
+  } finally {
+    app.close();
+  }
+});
+
+test("validating a growing design does not count new components as stalled retries", async () => {
+  const { app, pending, board } = await desktopTurn();
+  try {
+    let current = board;
+    for (const x of [10, 20, 30, 40]) {
+      const components = [{ partId: "header", params: { pinsPerRow: 2 }, at: { x, y: 15 } }];
+      const placed = await pcbCall("place_components", { ...stamp(current), components });
+      current = await pcbCall("validate_board", stamp(placed));
+      expect(current.correction?.stop).not.toBe(true);
+    }
+    const result = await pcbCall("submit_proposal", stamp(current));
+    streamAnswer(provider(), "Incomplete. Four headers placed.");
+    expect((await pending).review?.blockers).toEqual(result.blockers);
+  } finally {
+    app.close();
+  }
+});
+
+test.each(["saved", "unsaved"])(
+  "%s provider writes stay in one disposable directory across sends",
+  async (kind) => {
+    const bridge = await mock("uncached");
+    const projectDir = kind === "saved" ? path.join(home, 'project "one"') : null;
+    if (projectDir) {
+      await Bun.write(path.join(projectDir, ".remember"), "user data");
+    }
+    const prompt = projectDir ? "Inspect " + projectDir + "/board.pancb.json" : "Inspect my board";
+    const history = [{ prompt: "What board?", response: projectDir ?? "New board" }];
+    const req = { ...request, projectDir, prompt, history };
+    expect((await bridge.sendPrompt(doc, req)).answer).toBe("Ready");
+    const { cwd, systemPrompt, text } = startParams();
+    expect(cwd).not.toBe(process.cwd());
+    expect(cwd).not.toBe(projectDir);
+    expect(path.dirname(cwd)).toBe(path.resolve(tmpdir()));
+    expect(statSync(cwd).mode & 0o777).toBe(0o700);
+    expect(readdirSync(cwd)).toEqual([]);
+    const remembered = path.join(cwd, ".remember");
+    await Bun.write(remembered, "provider data");
+    expect((await bridge.sendPrompt(doc, req)).answer).toBe("Ready");
+    expect(calls[1]?.method).toBe("send");
+    expect(readFileSync(remembered, "utf8")).toBe("provider data");
+    const follow = calls[1]?.params[0] as StartParams;
+    for (const body of [systemPrompt, text, follow.text]) {
+      expect(body).not.toContain(home);
+      expect(body).not.toContain(cwd);
+      expect(body).not.toContain(process.cwd());
+    }
+    bridge.reset();
+    expect(existsSync(cwd)).toBe(false);
+    await bridge.sendPrompt(doc, req);
+    const fresh = startParams().cwd;
+    expect(fresh).not.toBe(cwd);
+    expect(readdirSync(fresh)).toEqual([]);
+    bridge.close();
+    expect(existsSync(fresh)).toBe(false);
+    if (projectDir) {
+      expect(readFileSync(path.join(projectDir, ".remember"), "utf8")).toBe("user data");
+    }
+  },
+);

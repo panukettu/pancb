@@ -10,20 +10,20 @@ In a narrow window, opening Pan collapses the side panel. Opening a side panel c
 
 Dragging across the canvas or choosing Select All on the board leaves the workspace unhighlighted. Text fields, conversation text and export receipts support selection. The [desktop memory review](memory.md) covers editing, view changes and exports.
 
-| Control | How to use it |
-| --- | --- |
-| Templates | Open an example board or start a blank design. Use **File → Open** for an existing project. |
-| Save | Enter the project folder name on first save on macOS. Later saves use that folder. In a browser, download a JSON copy. An asterisk marks unsaved edits, even when the name is hidden. See [Saving](saving.md). |
-| Undo and Redo | Step through board edits. While reviewing a Pan proposal, accept or discard it first. |
-| Board and Schematic | Switch between the physical layout and logical circuit. Select a symbol, pad or net to follow it between views. |
-| Items | Filter the board by kind, reference or value. Select an item to locate it, or use its lock control to protect it during layout. |
-| Parts | Search for a footprint. Check pin count, pitch, size and pin 1 against the part drawing before placement. |
-| Finish | Pick the board colours and metal finish. Apply an artwork recipe to silkscreen marks or imported SVGs. |
-| Gerber | Preview outer layers, drill locations and available assembly placements for the current export target. |
-| Find | Click **Find** or press **⌘K** on Board to open the command palette. Search for tools, templates and fab profiles, move with the arrow keys and press **Enter**. |
-| DRC and Export | Choose the current board’s fabrication profile, check issues and write fabrication or mechanical files. |
-| Pan AI | Ask about the board or review a proposed design. Choose a provider before sending. See [Pan and schematic review](pan.md). |
-| Sun or moon | Switch the studio between light and dark. This leaves the manufactured finish unchanged. |
+| Control             | How to use it                                                                                                                                                                                                  |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Templates           | Open an example board or start a blank design. Use **File → Open** for an existing project.                                                                                                                    |
+| Save                | Enter the project folder name on first save on macOS. Later saves use that folder. In a browser, download a JSON copy. An asterisk marks unsaved edits, even when the name is hidden. See [Saving](saving.md). |
+| Undo and Redo       | Step through board edits. While reviewing a Pan proposal, accept or discard it first.                                                                                                                          |
+| Board and Schematic | Switch between the physical layout and logical circuit. Select a symbol, pad or net to follow it between views.                                                                                                |
+| Items               | Filter the board by kind, reference or value. Select an item to locate it, or use its lock control to protect it during layout.                                                                                |
+| Parts               | Search for a footprint. Check pin count, pitch, size and pin 1 against the part drawing before placement.                                                                                                      |
+| Finish              | Pick the board colours and metal finish. Apply an artwork recipe to silkscreen marks or imported SVGs.                                                                                                         |
+| Gerber              | Preview outer layers, drill locations and available assembly placements for the current export target.                                                                                                         |
+| Find                | Click **Find** or press **⌘K** on Board to open the command palette. Search for tools, templates and fab profiles, move with the arrow keys and press **Enter**.                                               |
+| DRC and Export      | Choose the current board’s fabrication profile, check issues and write fabrication or mechanical files.                                                                                                        |
+| Pan AI              | Ask about the board or review a proposed design. Choose a provider before sending. See [Pan and schematic review](pan.md).                                                                                     |
+| Sun or moon         | Switch the studio between light and dark. This leaves the manufactured finish unchanged.                                                                                                                       |
 
 ## Shape and place
 
@@ -37,14 +37,14 @@ With nothing selected, the floating bar starts placement previews for parts, mou
 
 A finish preset changes the board’s appearance. The artwork recipe determines which fabrication layers form a motif or imported graphic. Check the actual supplier order settings for the intended metal finish, mask and silkscreen.
 
-| Recipe | Fabrication effect |
-| --- | --- |
-| ENIG Gold | Copper with an opening in the mask. Choose ENIG on the order for the gold finish. |
-| Raised Mask | Copper covered by solder mask. |
-| Matte | Copper clearance on the selected side. DRC reports an error where it cuts a track, pad or via. |
-| Silk | Printed silkscreen. Check clearance from pads. |
+| Recipe       | Fabrication effect                                                                                                                                   |
+| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ENIG Gold    | Copper with an opening in the mask. Choose ENIG on the order for the gold finish.                                                                    |
+| Raised Mask  | Copper covered by solder mask.                                                                                                                       |
+| Matte        | Copper clearance on the selected side. DRC reports an error where it cuts a track, pad or via.                                                       |
+| Silk         | Printed silkscreen. Check clearance from pads.                                                                                                       |
 | Light Window | Copper clearance and mask openings on both outer faces. DRC reports an error where it cuts a track, pad or via. Inspect any inner layers separately. |
-| Cutout | An internal routed profile. DRC applies the board edge clearance to it. Check the minimum router size. |
+| Cutout       | An internal routed profile. DRC applies the board edge clearance to it. Check the minimum router size.                                               |
 
 ## Connect and inspect
 

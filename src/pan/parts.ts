@@ -56,27 +56,6 @@ const prefixes: Record<FamilyGroup, string> = {
   hmi: "SW",
 };
 
-function variant(spec: ParamSpec) {
-  if (spec.kind === "enum") {
-    const other = spec.options.filter((option) => option !== spec.default);
-    return `${spec.key}=${JSON.stringify([spec.default, ...other])}`;
-  }
-  if (spec.kind === "number") {
-    const step = spec.multipleOf ? ` step ${spec.multipleOf}` : "";
-    return `${spec.key}=${spec.default}(${spec.min}..${spec.max}${step})`;
-  }
-  return `${spec.key}=${JSON.stringify(spec.default)}`;
-}
-
-export const catalog = families
-  .map(({ id: familyId, label, params }) => {
-    const variants = params.filter(
-      (p) => p.key !== "density" && (p.kind !== "number" || p.multipleOf || p.key === "pitch"),
-    );
-    return [familyId, label, ...variants.map(variant)].join(" ");
-  })
-  .join("\n");
-
 function numericOption(options: string[], value: number) {
   const [match, other] = options.filter(
     (option) => /^-?\d+(?:\.\d+)?$/u.test(option) && Number(option) === value,
