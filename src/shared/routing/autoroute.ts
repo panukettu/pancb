@@ -6,11 +6,18 @@ import type {
   ConnectivityReport,
   DrcReport,
   Net,
-  TrackSegment,
-  Via,
 } from "../../types.ts";
 import { runDrc } from "../drc/drc.ts";
-import { computeConnectivity, distance, getBoardCopper, type Copper } from "./connectivity.ts";
+import { computeConnectivity, distance, getBoardCopper, nm, type Copper } from "./connectivity.ts";
+import {
+  defaultPitch,
+  defaultViaCost,
+  pathCost,
+  GridSearch,
+  type Pair,
+  type Path,
+  type Budget,
+} from "./grid-search.ts";
 import { fillAllZones } from "./pours.ts";
 import { walkaroundRoute } from "./router.ts";
 
@@ -22,6 +29,11 @@ export interface PadRef {
 export interface RouteOptions {
   widthMm?: number;
   clearanceMm?: number;
+  viaCost?: number;
+  viaDiameterMm?: number;
+  viaDrillMm?: number;
+  gridMm?: number;
+  maxNodes?: number;
 }
 
 export interface RouteBlocker {
@@ -56,14 +68,8 @@ interface State {
   blockers: RouteBlocker[];
 }
 
-interface Pair {
-  from: Copper;
-  to: Copper;
-}
-
-interface Path {
-  tracks: TrackSegment[];
-  vias: Via[];
+function budget(options: RouteOptions): Budget {
+  return { remaining: Math.min(options.maxNodes ?? 50_000, 200_000) };
 }
 
 function initial(doc: BoardDocument): State {
@@ -131,32 +137,20 @@ function endpoints({ from, to }: Pair) {
   return { netId: from.netId, from: padRef(from), to: padRef(to) };
 }
 
-function walk(
-  doc: BoardDocument,
-  pair: Pair,
-  options: RouteOptions,
-  blockers: RouteBlocker[],
-): Path | undefined {
-  const { from, to } = pair;
+function walk(doc: BoardDocument, { from, to }: Pair, options: RouteOptions): Path | undefined {
   for (const layer of from.layers.filter((l) => to.layers.includes(l))) {
-    const itemIds: string[] = [];
-    const tracks = walkaroundRoute(
-      doc,
-      {
-        ...options,
-        netId: from.netId,
-        start: from.point,
-        end: to.point,
-        layer,
-        mode: "45deg",
-      },
-      itemIds,
-    );
+    const tracks = walkaroundRoute(doc, {
+      widthMm: options.widthMm,
+      clearanceMm: options.clearanceMm,
+      netId: from.netId,
+      start: from.point,
+      end: to.point,
+      layer,
+      mode: "45deg",
+    });
     if (tracks.length) {
       return { tracks, vias: [] };
     }
-    const code = itemIds.length ? "clearance" : "copper-to-edge";
-    blockers.push({ ...endpoints(pair), layer, code, itemIds });
   }
   return undefined;
 }
@@ -174,14 +168,45 @@ function newErrors(before: DrcReport, after: DrcReport) {
   );
 }
 
-function connect(state: State, pair: Pair, options: RouteOptions) {
-  const blockers: RouteBlocker[] = [];
-  const path = walk(state.doc, pair, options, blockers);
-  if (!path) {
-    state.blockers.push(...blockers);
-    return false;
+function exhausted(state: State, pair: Pair, simple?: Path) {
+  if (simple) {
+    return verify(state, pair, simple);
   }
-  return verify(state, pair, path);
+  state.blockers.push({
+    ...endpoints(pair),
+    code: "search-limit",
+    itemIds: [pair.from.id, pair.to.id],
+  });
+  return false;
+}
+
+function connect(state: State, pair: Pair, options: RouteOptions, limit: Budget) {
+  const simple = walk(state.doc, pair, options);
+  if (simple && simple.tracks.length <= 2) {
+    return verify(state, pair, simple);
+  }
+  if (!limit.remaining) {
+    return exhausted(state, pair, simple);
+  }
+  const search = new GridSearch(state.doc, pair, options);
+  const path = search.run(limit);
+  if (simple && (!path || pathCost(simple, options) <= pathCost(path, options))) {
+    return verify(state, pair, simple);
+  }
+  if (path) {
+    return verify(state, pair, path);
+  }
+  return failed(state, pair, search, limit);
+}
+
+function failed(state: State, pair: Pair, search: GridSearch, limit: Budget) {
+  const blockers = search.blockers();
+  state.blockers.push(...blockers.map((b) => ({ ...endpoints(pair), ...b })));
+  if (!limit.remaining || !blockers.length) {
+    const code = limit.remaining ? "no-path" : "search-limit";
+    state.blockers.push({ ...endpoints(pair), code, itemIds: [pair.from.id, pair.to.id] });
+  }
+  return false;
 }
 
 function verify(state: State, pair: Pair, path: Path) {
@@ -207,6 +232,50 @@ function verify(state: State, pair: Pair, path: Path) {
   return true;
 }
 
+function invalidVia({ rules }: BoardDocument, net: Net, options: RouteOptions) {
+  const minDrill = Math.max(rules.minViaDrillMm, net.viaDrillMm ?? 0);
+  const drill = options.viaDrillMm ?? minDrill;
+  const minDiameter = Math.max(rules.minViaDiameterMm, net.viaDiameterMm ?? 0);
+  if (drill < minDrill) {
+    return "drill-size";
+  }
+  if (options.viaDiameterMm !== undefined) {
+    if (options.viaDiameterMm < minDiameter) {
+      return "via-diameter";
+    }
+    if (nm((options.viaDiameterMm - drill) / 2) < nm(rules.minAnnularRingMm)) {
+      return "annular-ring";
+    }
+  }
+  return undefined;
+}
+
+function finiteSizes(options: RouteOptions) {
+  return [
+    options.gridMm,
+    options.viaCost,
+    options.clearanceMm,
+    options.widthMm,
+    options.viaDrillMm,
+    options.viaDiameterMm,
+  ].every((v) => v === undefined || Number.isFinite(v));
+}
+
+function invalidLimit({ maxNodes = 50_000 }: RouteOptions) {
+  return !Number.isSafeInteger(maxNodes) || maxNodes < 1;
+}
+
+function invalidSearch(options: RouteOptions) {
+  const { gridMm = defaultPitch, viaCost = defaultViaCost, clearanceMm = 0 } = options;
+  return (
+    !finiteSizes(options) ||
+    nm(gridMm) < 1 ||
+    viaCost < 0 ||
+    invalidLimit(options) ||
+    clearanceMm < 0
+  );
+}
+
 function invalid(doc: BoardDocument, net: Net | undefined, options: RouteOptions) {
   if (!net) {
     return "unknown-net";
@@ -214,11 +283,14 @@ function invalid(doc: BoardDocument, net: Net | undefined, options: RouteOptions
   if (doc.stackup.layers !== 2) {
     return "unsupported-stackup";
   }
+  if (invalidSearch(options)) {
+    return "invalid-options";
+  }
   const min = Math.max(doc.rules.minTrackWidthMm, net.minWidthMm ?? 0);
   if ((options.widthMm ?? min) < min) {
     return "track-width";
   }
-  return undefined;
+  return invalidVia(doc, net, options);
 }
 
 function valid(state: State, netId: string, options: RouteOptions) {
@@ -260,7 +332,7 @@ export function routeConnection(
   const { netId } = pair.from;
   const { groups } = getBoardCopper(state.doc);
   if (valid(state, netId, options) && groups.root(pair.from) !== groups.root(pair.to)) {
-    connect(state, pair, options);
+    connect(state, pair, options, budget(options));
   }
   return result(doc, state, [netId]);
 }
@@ -283,7 +355,8 @@ function joinNet(state: State, netId: string, options: RouteOptions) {
     return;
   }
   const start = state.blockers.length;
-  while (pairs(state.doc, netId).some((pair) => connect(state, pair, options))) {
+  const limit = budget(options);
+  while (pairs(state.doc, netId).some((pair) => connect(state, pair, options, limit))) {
     state.blockers.length = start;
   }
 }

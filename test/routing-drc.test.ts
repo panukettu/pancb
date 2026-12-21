@@ -520,3 +520,115 @@ test("route blockers identify unknown, mismatched and inaccessible pads", () => 
     }),
   );
 });
+
+function crossing() {
+  const doc = board();
+  doc.keepouts.push({ id: "front", layer: "F.Cu", shape: rect(8, 0, 2, 20) });
+  return doc;
+}
+
+test("forced crossing uses two legal plated switches and breaks if either is removed", () => {
+  const doc = crossing();
+  doc.nets[0]!.viaDrillMm = 0.4;
+  doc.nets[0]!.viaDiameterMm = 0.8;
+  const result = routing.routeNet(doc, "a", {
+    widthMm: 0.35,
+    viaDiameterMm: 0.9,
+    viaDrillMm: 0.45,
+  });
+  expect(result.blockers).toEqual([]);
+  const done = routed(doc, result);
+  expect(done.routes.vias).toHaveLength(2);
+  expect(done.routes.tracks.map((t) => t.layer)).toEqual(["F.Cu", "B.Cu", "F.Cu"]);
+  expect(done.routes.tracks.every((t) => t.widthMm === 0.35)).toBeTrue();
+  expect(result.nets[0]!.groups).toEqual([[first, second]]);
+  expect(computeConnectivity(done).airwires).toEqual([]);
+  expect(runDrc(done).violations).toEqual([]);
+  for (const via of done.routes.vias) {
+    expect(via).toMatchObject({ diameterMm: 0.9, drillMm: 0.45, layers: ["F.Cu", "B.Cu"] });
+    const broken = structuredClone(done);
+    broken.routes.vias = broken.routes.vias.filter((v) => v.id !== via.id);
+    expect(computeConnectivity(broken).unroutedCount).toBe(1);
+    expect(codes(broken)).toContain("unconnected");
+  }
+});
+
+test("impossible wall reports both obstacles without emitting any failed copper", () => {
+  const doc = crossing();
+  doc.keepouts.push({ id: "back", layer: "B.Cu", shape: rect(8, 0, 2, 20) });
+  const result = routing.routeNet(doc, "a");
+  for (const [layer, id] of [
+    ["F.Cu", "front"],
+    ["B.Cu", "back"],
+  ]) {
+    expect(result.blockers).toContainEqual(
+      expect.objectContaining({ netId: "a", layer, itemIds: expect.arrayContaining([id]) }),
+    );
+  }
+  expect(result.ops).toEqual([]);
+  expect(result.nets[0]!.airwires).toHaveLength(1);
+  expect(result.drc.violations.map((v) => v.code)).toEqual(["unconnected"]);
+  const limited = routing.routeNet(doc, "a", { maxNodes: 10 });
+  expect(limited.blockers.map((b) => b.code)).toContain("search-limit");
+  expect(limited.ops).toEqual([]);
+});
+
+test("switches respect net minima and ring limits, reject illegal spans", () => {
+  const doc = crossing();
+  doc.nets[0]!.viaDrillMm = 0.45;
+  doc.nets[0]!.viaDiameterMm = 0.8;
+  for (const [options, code] of [
+    [{ viaDrillMm: 0.4 }, "drill-size"],
+    [{ viaDiameterMm: 0.75 }, "via-diameter"],
+    [{ viaDiameterMm: 0.8, viaDrillMm: 0.6 }, "annular-ring"],
+    [{ widthMm: 0.1 }, "track-width"],
+  ] as const) {
+    const result = routing.routeNet(doc, "a", options);
+    expect(result.ops).toEqual([]);
+    expect(result.blockers.map((b) => b.code)).toContain(code);
+  }
+  doc.stackup.layers = 4;
+  expect(routing.routeNet(doc, "a").blockers[0]?.code).toBe("unsupported-stackup");
+});
+
+test("multi-obstacle route threads off-grid pads around a cutout and alternating keepouts", () => {
+  const doc = board();
+  doc.components[0]!.x = 3.14;
+  doc.components[1]!.y = 5.08;
+  doc.keepouts.push(
+    { id: "bar1", layer: "all-copper", shape: rect(5, 0, 1, 7) },
+    { id: "bar2", layer: "all-copper", shape: rect(11, 4, 1, 16) },
+  );
+  doc.board.cutouts.push({
+    start: p(8, 3),
+    edges: [p(9, 3), p(9, 9), p(8, 9), p(8, 3)].map((to) => ({ kind: "line", to })),
+  });
+  const result = routing.routeConnection(doc, first, second);
+  expect(result.blockers).toEqual([]);
+  const done = routed(doc, result);
+  expect(done.routes.vias).toEqual([]);
+  expect(runDrc(done).violations).toEqual([]);
+});
+
+test("via cost trades a pair of switches for a long same-layer detour", () => {
+  const doc = board();
+  doc.keepouts.push({ id: "block", layer: "F.Cu", shape: rect(7, 0, 3, 12) });
+  const cheap = routed(doc, routing.routeNet(doc, "a", { viaCost: 0.2 }));
+  expect(cheap.routes.vias).toHaveLength(2);
+  const expensive = routed(doc, routing.routeNet(doc, "a", { viaCost: 20 }));
+  expect(expensive.routes.vias).toEqual([]);
+  expect(runDrc(cheap).violations).toEqual([]);
+  expect(runDrc(expensive).violations).toEqual([]);
+});
+
+test("routing lands on a bottom pad through one via, clear of foreign net overrides", () => {
+  const doc = board();
+  doc.components[1]!.side = "bottom";
+  doc.components.push({ ...part("J3", 12, 5, "b"), side: "bottom" });
+  doc.nets[1]!.clearanceMm = 1;
+  const result = routing.routeConnection(doc, first, second);
+  const done = routed(doc, result);
+  expect(done.routes.vias).toHaveLength(1);
+  expect(done.routes.tracks.at(-1)?.layer).toBe("B.Cu");
+  expect(runDrc(done).violations).toEqual([]);
+});
