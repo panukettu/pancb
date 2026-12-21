@@ -2,15 +2,13 @@ import { mkdtempDisposable, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 
-import type { PanPermissionPrompt, PanPromptRequest, PanTranscriptChunk } from "../shared/rpc.ts";
-import type {
-  BoardDocument,
-  PanDaemonStatus,
-  PanMode,
-  PanModel,
-  PanProposalDiff,
-} from "../types.ts";
-import { buildPanPrompt, extractProposalPatch, verifyDesignReply } from "./prompts.ts";
+import type { PanPromptRequest, PanTranscriptChunk } from "../shared/rpc.ts";
+import type { BoardDocument, PanDaemonStatus, PanModel } from "../types.ts";
+import { PcbMcpServer, type PanTools } from "./mcp.ts";
+import { buildPanPrompt, type PanPrompt, systemPrompt } from "./prompts.ts";
+import { redactCredentials } from "./redaction.ts";
+
+export type { PanTools } from "./mcp.ts";
 
 const defaultHome = path.join(homedir(), ".pan");
 const rpcTimeout = 10_000;
@@ -227,7 +225,7 @@ interface Pending {
   method: string;
   resolve: (result: unknown) => void;
   reject: (error: Error) => void;
-  timer: ReturnType<typeof setTimeout>;
+  timer?: ReturnType<typeof setTimeout>;
 }
 
 class PanSocket {
@@ -237,12 +235,8 @@ class PanSocket {
   private nextId = 0;
   private heartbeatMs = 0;
   private watchdog?: ReturnType<typeof setTimeout>;
-  private controller?: ReadableStreamDefaultController<Frame>;
-  readonly events = new ReadableStream<Frame>({
-    start: (controller) => {
-      this.controller = controller;
-    },
-  });
+  readonly closed = new AbortController();
+  onEvent?: (event: Frame) => void;
   readonly ready: Promise<unknown>;
 
   constructor(ws: WebSocket, timeoutMs: number) {
@@ -256,7 +250,10 @@ class PanSocket {
 
   private async wait(id: number, method: string) {
     return new Promise<unknown>((resolve, reject) => {
-      const timer = setTimeout(() => this.close("Pan RPC timed out"), this.timeoutMs);
+      const timer =
+        method === "hello"
+          ? setTimeout(() => this.close("Pan hello timed out"), this.timeoutMs)
+          : undefined;
       this.pending.set(id, { method, resolve, reject, timer });
     });
   }
@@ -269,9 +266,7 @@ class PanSocket {
     this.pending.delete(id);
     clearTimeout(waiter.timer);
     if ("error" in frame) {
-      waiter.reject(
-        waiter.method === "start" ? startError(frame["error"]) : new Error("Pan RPC failed"),
-      );
+      waiter.reject(rpcError(waiter.method, frame["error"]));
     } else {
       waiter.resolve(frame["result"]);
     }
@@ -282,6 +277,10 @@ class PanSocket {
     const period = record(hello) && hello["heartbeatMs"];
     if (typeof period !== "number" || !Number.isFinite(period) || period <= 0) {
       this.close("Invalid pan hello");
+      return;
+    }
+    if (!record(hello) || hello["appMcp"] !== true) {
+      this.close("Upgrade Pan to use app MCP sessions.");
       return;
     }
     this.heartbeatMs = period;
@@ -306,32 +305,46 @@ class PanSocket {
     } else if (typeof frame["id"] === "number") {
       this.settle(frame["id"], frame);
     } else if (record(frame["event"])) {
-      this.controller?.enqueue(frame["event"]);
+      this.onEvent?.(frame["event"]);
     }
     clearTimeout(this.watchdog);
-    if (this.controller) {
+    if (!this.closed.signal.aborted) {
       this.watchdog = setTimeout(() => this.close("Pan heartbeat timed out"), this.heartbeatMs * 3);
     }
   }
 
-  async call(method: string, ...params: unknown[]) {
+  private send(method: string, ...params: unknown[]) {
     if (this.ws.readyState !== WebSocket.OPEN) {
       throw new Error("Pan connection closed");
     }
     this.nextId += 1;
     const id = this.nextId;
     this.ws.send(JSON.stringify({ id, method, params }));
-    return this.wait(id, method);
+    return id;
+  }
+
+  async call(method: string, params: unknown) {
+    return this.wait(this.send(method, params), method);
+  }
+
+  release(sessionId: string, interrupt: boolean) {
+    if (sessionId && this.ws.readyState === WebSocket.OPEN) {
+      if (interrupt) {
+        this.send("interrupt", sessionId);
+      }
+      this.send("release", sessionId);
+    }
+    this.close();
   }
 
   close(reason = "Pan connection closed") {
-    if (!this.controller) {
+    if (this.closed.signal.aborted) {
       return;
     }
     clearTimeout(this.watchdog);
     const error = new Error(reason);
-    this.controller.error(error);
-    this.controller = undefined;
+    this.closed.abort(error);
+    this.onEvent = undefined;
     for (const waiter of this.pending.values()) {
       clearTimeout(waiter.timer);
       waiter.reject(error);
@@ -348,8 +361,13 @@ export async function connectPanWs(
 ) {
   signal?.throwIfAborted();
   const socket = new PanSocket(openSocket(target), timeoutMs);
-  signal?.addEventListener("abort", () => socket.close(), { once: true });
-  await socket.ready;
+  const close = () => socket.close();
+  signal?.addEventListener("abort", close, { once: true });
+  try {
+    await socket.ready;
+  } finally {
+    signal?.removeEventListener("abort", close);
+  }
   return socket;
 }
 
@@ -362,19 +380,19 @@ export interface PanRequest extends Partial<PanPromptRequest> {
   profile: string;
   prompt: string;
   projectDir?: string | null;
+  conversationId: string;
+  reviewOutcome?: PanPrompt["reviewOutcome"];
+  tools: PanTools;
 }
 
 export interface PanCallbacks {
   onStart?: (sessionId: string) => void;
   onChunk?: (chunk: PanTranscriptChunk) => void;
-  onPermission?: (prompt: PanPermissionPrompt) => void;
-  onPermissionResolved?: (sessionId: string, promptId: string) => void;
 }
 
 export interface PanResult {
   sessionId: string;
   answer?: string;
-  proposal?: PanProposalDiff;
   error?: string;
 }
 
@@ -388,24 +406,17 @@ async function writeViewport(directory: string, base64: string) {
   return file;
 }
 
-function startParams(doc: BoardDocument, request: PanRequest, mode: PanMode, images?: string[]) {
-  const { profile, model, effort, projectDir } = request;
-  if (!profile?.trim() || profile === "all") {
-    throw new Error("Select one pan profile");
+function rpcError(method: string, reason: unknown) {
+  if (typeof reason === "string" && /mcp/iu.test(reason)) {
+    return new Error("Pan could not attach the PCB tools or reach their MCP endpoint.");
   }
-  return {
-    agents: [{ profile, model, effort }],
-    text: buildPanPrompt(doc, { ...request, mode }),
-    images,
-    cwd: projectDir ?? process.cwd(),
-    readOnly: true,
-    worktree: "none",
-    permissions: "ask",
-  };
+  if (method === "send") {
+    return new Error("Pan session unavailable. Send again to start a new session.");
+  }
+  return startError(typeof reason === "string" ? reason : "");
 }
 
-function startError(reason: unknown) {
-  const message = typeof reason === "string" ? reason : "";
+function startError(message: string) {
   if (/unknown profile/iu.test(message)) {
     return new Error("Pan does not recognize this profile. Refresh and select a profile.");
   }
@@ -421,52 +432,69 @@ function startError(reason: unknown) {
   return new Error("Pan could not start a session. Check the profile and its agent installation.");
 }
 
-function startedId(result: unknown): string {
+function checkResult(method: string, result: unknown) {
+  const errors = record(result) && result["errors"];
+  if (Array.isArray(errors) && errors.length) {
+    throw rpcError(method, errors[0]);
+  }
+}
+
+function startedId(result: unknown, secrets: string[]): string {
+  checkResult("start", result);
   const sessions = record(result) && result["sessions"];
   const first: unknown = Array.isArray(sessions) && sessions[0];
   if (!record(first) || typeof first["id"] !== "string" || !first["id"]) {
-    const errors = record(result) && result["errors"];
-    throw startError(Array.isArray(errors) ? errors[0] : undefined);
+    throw rpcError("start", null);
   }
-  return first["id"];
+  const { id } = first;
+  if (secrets.some((secret) => id.includes(secret))) {
+    throw new Error("Invalid Pan session ID");
+  }
+  return id;
 }
 
-function permission(value: unknown, sessionId: string): PanPermissionPrompt | undefined {
-  if (!record(value) || value["sessionId"] !== sessionId) {
-    return undefined;
+function partialSuffix(text: string, secret: string) {
+  for (let size = Math.min(text.length, secret.length - 1); size > 0; size -= 1) {
+    if (text.endsWith(secret.slice(0, size))) {
+      return size;
+    }
   }
-  const { id, title, detail, options } = value;
-  if (
-    typeof id !== "string" ||
-    typeof title !== "string" ||
-    typeof detail !== "string" ||
-    !Array.isArray(options)
-  ) {
-    return undefined;
-  }
-  const choices = options.filter(record).map((option) => option["id"]);
-  return {
-    sessionId,
-    promptId: id,
-    title,
-    detail,
-    options: choices.filter((choice): choice is string => typeof choice === "string"),
-  };
-}
-
-function turnResult(doc: BoardDocument, sessionId: string, mode: PanMode, text: string): PanResult {
-  if (mode === "proposal") {
-    return { sessionId, ...verifyDesignReply(doc, extractProposalPatch(text)) };
-  }
-  const answer = text.trim();
-  return answer ? { sessionId, answer } : { sessionId, error: "Pan returned no answer." };
+  return 0;
 }
 
 class Transcript {
   private readonly items = new Map<string, string | null>();
   private latest = "";
+  private pending = "";
+  private readonly secrets: string[];
 
-  get text() {
+  constructor(secrets: string[]) {
+    this.secrets = secrets;
+  }
+
+  private clean(text: string) {
+    let output = text;
+    for (const secret of this.secrets) {
+      output = output.replaceAll(secret, "[redacted]");
+    }
+    return output;
+  }
+
+  chunk(text: string, final = false) {
+    const combined = this.clean(this.pending + text);
+    const held = final
+      ? 0
+      : Math.max(...this.secrets.map((secret) => partialSuffix(combined, secret)));
+    const split = combined.length - held;
+    this.pending = combined.slice(split);
+    return redactCredentials(combined.slice(0, split));
+  }
+
+  get answer() {
+    return redactCredentials(this.clean(this.text.trim()));
+  }
+
+  private get text() {
     return this.items.get(this.latest) ?? "";
   }
 
@@ -505,163 +533,213 @@ class Transcript {
 }
 
 class PanTurn {
-  private readonly mode: PanMode;
-  sessionId = "";
+  private readonly controller = new AbortController();
+  readonly signal = this.controller.signal;
   private readonly callbacks: PanCallbacks;
-  private readonly transcript = new Transcript();
-  private readonly permissions = new Set<string>();
-  private readonly shutdown = new AbortController();
-  private socket?: PanSocket;
+  private readonly timeoutMs: number;
   private timer?: ReturnType<typeof setTimeout>;
-  private cancelled?: string;
+  private stream?: ReadableStreamDefaultController<Frame>;
+  private readonly events = new ReadableStream<Frame>({
+    start: (stream) => {
+      this.stream = stream;
+    },
+  });
+  sessionId = "";
 
-  constructor(request: PanRequest, callbacks: PanCallbacks) {
+  constructor(callbacks: PanCallbacks, timeoutMs = 120_000) {
     this.callbacks = callbacks;
-    this.mode = request.mode ?? "proposal";
+    this.timeoutMs = timeoutMs;
   }
 
-  async run(doc: BoardDocument, req: PanRequest, options: PanBridgeOptions): Promise<PanResult> {
-    let result: PanResult;
-    try {
-      result = await this.execute(doc, req, options);
-    } catch (error) {
-      result = {
-        sessionId: this.sessionId,
-        error: this.cancelled ?? (error instanceof Error ? error.message : "Pan failed"),
-      };
-    } finally {
-      clearTimeout(this.timer);
-      this.shutdown.abort();
+  progress = () => {
+    clearTimeout(this.timer);
+    if (!this.signal.aborted) {
+      this.timer = setTimeout(() => this.stop("Pan turn timed out"), this.timeoutMs);
     }
-    const { sessionId, error } = result;
-    this.callbacks.onChunk?.({ sessionId, text: "", error, done: true });
-    return result;
+  };
+
+  receive(event: Frame) {
+    this.stream?.enqueue(event);
   }
 
-  private async execute(doc: BoardDocument, req: PanRequest, options: PanBridgeOptions) {
-    const png = req.viewportPngBase64;
-    await using directory =
-      png === undefined
-        ? undefined
-        : await mkdtempDisposable(path.resolve(tmpdir(), "pancb-viewport-"));
-    const images =
-      directory && png !== undefined ? [await writeViewport(directory.path, png)] : undefined;
-    const params = startParams(doc, req, this.mode, images);
-    this.socket = await this.connect(params, options);
-    this.sessionId = startedId(await this.socket.call("start", params));
-    return await this.follow(doc, this.socket, options.timeoutMs);
-  }
-
-  private async connect(params: ReturnType<typeof startParams>, options: PanBridgeOptions) {
-    const info = await liveDaemon(options.panHome ?? defaultHome);
-    if (!info || this.shutdown.signal.aborted || !(await verifiedVersion(info))) {
-      throw new Error("Pan daemon unavailable");
+  stop(reason: string) {
+    if (this.signal.aborted) {
+      return;
     }
-    if (JSON.stringify(params).includes(info.token)) {
-      throw new Error("Request contains a pan credential");
-    }
-    return connectPanWs(endpoint(info), this.shutdown.signal, options.timeoutMs);
+    clearTimeout(this.timer);
+    const error = new Error(reason);
+    this.stream?.error(error);
+    this.controller.abort(error);
   }
 
-  private async follow(
-    doc: BoardDocument,
-    socket: PanSocket,
-    timeoutMs = 120_000,
-  ): Promise<PanResult> {
-    const { sessionId } = this;
-    this.callbacks.onStart?.(sessionId);
-    this.watchIdle(timeoutMs);
-    for await (const event of socket.events) {
-      if (event["type"] === "prompt") {
-        this.prompt(event["prompt"]);
-      } else if (event["sessionId"] === sessionId && this.deliver(event)) {
-        return this.complete(doc, event);
+  private emit(text: string) {
+    if (text) {
+      this.callbacks.onChunk?.({ sessionId: this.sessionId, text, done: false });
+    }
+  }
+
+  private deliver(event: Frame, transcript: Transcript) {
+    const { type, item } = event;
+    if (type === "turn" && event["phase"] === "ended") {
+      if (event["error"]) {
+        throw new Error("Pan turn failed");
       }
-      this.watchIdle(timeoutMs);
+      this.emit(transcript.chunk("", true));
+      const { answer } = transcript;
+      return answer ? { sessionId: this.sessionId, answer } : { sessionId: this.sessionId };
+    }
+    const text = transcript.update(event);
+    if (text || (record(item) && item["kind"] === "tool")) {
+      this.progress();
+    }
+    this.emit(transcript.chunk(text));
+    return undefined;
+  }
+
+  async follow(sessionId: string, secrets: string[]) {
+    const transcript = new Transcript(secrets);
+    this.signal.throwIfAborted();
+    this.sessionId = sessionId;
+    this.callbacks.onStart?.(sessionId);
+    for await (const event of this.events) {
+      this.signal.throwIfAborted();
+      if (exited(event["session"], sessionId)) {
+        throw new Error("Pan provider session closed");
+      }
+      const result = event["sessionId"] === sessionId ? this.deliver(event, transcript) : undefined;
+      if (result) {
+        return result;
+      }
     }
     throw new Error("Pan stream ended unexpectedly");
   }
 
-  private watchIdle(timeoutMs: number) {
+  failure(error: unknown) {
+    const reason = this.signal.aborted ? this.signal.reason : error;
+    return {
+      sessionId: this.sessionId,
+      error: reason instanceof Error ? reason.message : "Pan failed",
+    };
+  }
+
+  finish() {
     clearTimeout(this.timer);
-    if (this.permissions.size === 0 && !this.cancelled) {
-      this.timer = setTimeout(() => {
-        void this.cancel("Pan turn timed out");
-      }, timeoutMs);
+    this.stream = undefined;
+    this.controller.abort();
+  }
+}
+
+function bindingKey(req: PanRequest, info: Daemon) {
+  const { conversationId, profile, model, effort } = req;
+  return JSON.stringify([conversationId, profile, model, effort, info.pid, info.port, info.token]);
+}
+
+function exited(session: unknown, id: string) {
+  return (
+    record(session) &&
+    session["id"] === id &&
+    (session["attached"] === false || session["state"] === "closed")
+  );
+}
+
+class PanBinding {
+  readonly key: string;
+  private readonly socket: PanSocket;
+  private readonly mcp = new PcbMcpServer();
+  private readonly secrets: string[];
+  private turn?: PanTurn;
+  private id = "";
+
+  constructor(socket: PanSocket, key: string, token: string) {
+    const { headers, url } = this.mcp.endpoint;
+    this.secrets = [token, headers.Authorization.slice(7), url, new URL(url).origin];
+    this.key = key;
+    this.socket = socket;
+    socket.onEvent = (event) => this.receive(event);
+    socket.closed.signal.addEventListener(
+      "abort",
+      () => {
+        this.mcp.close();
+        this.turn?.stop(socket.closed.signal.reason.message);
+      },
+      { once: true },
+    );
+  }
+
+  get closed() {
+    return this.socket.closed.signal.aborted;
+  }
+
+  private receive(event: Frame) {
+    const { session, type } = event;
+    if (type === "session" && exited(session, this.id)) {
+      this.socket.close("Pan provider session closed");
+      return;
+    }
+    if (type === "turn" || type === "delta" || type === "item" || type === "session") {
+      this.turn?.receive(event);
     }
   }
 
-  private complete(doc: BoardDocument, event: Frame): PanResult {
-    const { sessionId } = this;
-    if (this.cancelled || event["error"]) {
-      return { sessionId, error: this.cancelled ?? "Pan turn failed" };
+  private async send(req: PanRequest, text: string, images?: string[]) {
+    const { profile, model, effort } = req;
+    const cwd = req.projectDir ?? process.cwd();
+    const context = JSON.stringify([text, cwd, profile, model, effort]);
+    if (this.secrets.some((secret) => context.includes(secret))) {
+      throw new Error("Request contains a Pan credential");
     }
-    return turnResult(doc, sessionId, this.mode, this.transcript.text);
+    if (this.id) {
+      checkResult("send", await this.socket.call("send", { ids: [this.id], text, images }));
+      return;
+    }
+    this.id = startedId(
+      await this.socket.call("start", {
+        agents: [{ profile, model, effort }],
+        text,
+        images,
+        cwd,
+        readOnly: true,
+        worktree: "none",
+        permissions: "ask",
+        appMcp: this.mcp.endpoint,
+        systemPrompt,
+      }),
+      this.secrets,
+    );
   }
 
-  private prompt(value: unknown) {
-    const prompt = permission(value, this.sessionId);
-    if (prompt && !this.cancelled) {
-      this.permissions.add(prompt.promptId);
-      this.callbacks.onPermission?.(prompt);
-    }
+  private begin(turn: PanTurn, tools: PanTools) {
+    this.turn = turn;
+    turn.sessionId = this.id;
+    this.mcp.turn = { tools, signal: turn.signal, progress: turn.progress };
+    turn.signal.addEventListener("abort", this.close, { once: true });
+    turn.progress();
   }
 
-  private deliver(event: Frame) {
-    const { sessionId } = this;
-    if (this.cancelled || event["type"] === "turn") {
-      return event["phase"] === "ended";
-    }
-    if (event["type"] === "prompt_resolved" && typeof event["promptId"] === "string") {
-      this.permissions.delete(event["promptId"]);
-      this.callbacks.onPermissionResolved?.(sessionId, event["promptId"]);
-    }
-    const text = this.transcript.update(event);
-    if (text) {
-      this.callbacks.onChunk?.({ sessionId, text, done: false });
-    }
-    return false;
+  async run(turn: PanTurn, doc: BoardDocument, req: PanRequest, images?: string[]) {
+    const history = this.id ? undefined : req.history;
+    const text = buildPanPrompt(doc, { ...req, history, mode: req.mode ?? "proposal" });
+    this.begin(turn, req.tools);
+    await this.send(req, text, images);
+    const result = await turn.follow(this.id, this.secrets);
+    turn.signal.removeEventListener("abort", this.close);
+    this.turn = undefined;
+    this.mcp.turn = undefined;
+    return result;
   }
 
-  async answer(promptId: string, optionId: string) {
-    if (!this.socket || this.cancelled || !this.permissions.has(promptId)) {
-      return { ok: false };
+  close = () => {
+    if (!this.closed) {
+      this.socket.release(this.id, Boolean(this.turn));
     }
-    try {
-      await this.socket.call("answer", { sessionId: this.sessionId, promptId, optionId });
-      return { ok: true };
-    } catch {
-      return { ok: false };
-    }
-  }
-
-  async cancel(reason: string) {
-    if (!this.socket || this.cancelled) {
-      return { ok: false };
-    }
-    this.cancelled = reason;
-    clearTimeout(this.timer);
-    try {
-      await this.socket.call("interrupt", this.sessionId);
-      return { ok: true };
-    } catch {
-      return { ok: false };
-    } finally {
-      this.socket.close(reason);
-    }
-  }
-
-  close() {
-    if (this.sessionId) {
-      void this.cancel("Pan connection closed");
-    }
-    this.shutdown.abort();
-  }
+  };
 }
 
 class PanBridge {
   private readonly options: PanBridgeOptions;
-  private readonly turns = new Set<PanTurn>();
+  private binding?: PanBinding;
+  private active?: PanTurn;
+  private closed = false;
 
   constructor(options: PanBridgeOptions) {
     this.options = options;
@@ -676,32 +754,97 @@ class PanBridge {
     req: PanRequest,
     callbacks: PanCallbacks = {},
   ): Promise<PanResult> {
-    const turn = new PanTurn(req, callbacks);
-    this.turns.add(turn);
+    if (this.closed) {
+      return { sessionId: "", error: "Pan bridge closed" };
+    }
+    if (this.active) {
+      return { sessionId: "", error: "Pan is already running a turn" };
+    }
+    const turn = new PanTurn(callbacks, this.options.timeoutMs);
+    this.active = turn;
+    const result = await this.run(turn, doc, req);
+    callbacks.onChunk?.({ sessionId: result.sessionId, text: "", done: true, error: result.error });
+    return result;
+  }
+
+  private async run(turn: PanTurn, doc: BoardDocument, req: PanRequest): Promise<PanResult> {
     try {
-      return await turn.run(doc, req, this.options);
+      return await this.execute(turn, doc, req);
+    } catch (error) {
+      const result = turn.failure(error);
+      if (this.active === turn) {
+        this.reset();
+      }
+      return result;
     } finally {
-      this.turns.delete(turn);
+      if (this.active === turn) {
+        this.active = undefined;
+      }
+      turn.finish();
     }
   }
 
-  private session(id: string) {
-    return [...this.turns].find((turn) => turn.sessionId === id && id.length > 0);
+  private async execute(turn: PanTurn, doc: BoardDocument, req: PanRequest) {
+    if (!req.profile?.trim() || req.profile === "all") {
+      throw new Error("Select one pan profile");
+    }
+    const png = req.viewportPngBase64;
+    await using directory =
+      png === undefined
+        ? undefined
+        : await mkdtempDisposable(path.resolve(tmpdir(), "pancb-viewport-"));
+    const images =
+      directory && png !== undefined ? [await writeViewport(directory.path, png)] : undefined;
+    const binding = await this.connect(turn, req);
+    turn.signal.throwIfAborted();
+    return await binding.run(turn, doc, req, images);
   }
 
-  async replyPermission(sessionId: string, promptId: string, choice: string) {
-    return this.session(sessionId)?.answer(promptId, choice) ?? { ok: false };
+  private async connect(turn: PanTurn, req: PanRequest) {
+    const info = await liveDaemon(this.options.panHome ?? defaultHome);
+    if (!info || !(await verifiedVersion(info))) {
+      throw new Error("Pan daemon unavailable");
+    }
+    turn.signal.throwIfAborted();
+    const key = bindingKey(req, info);
+    if (!this.binding || this.binding.closed || this.binding.key !== key) {
+      this.binding?.close();
+      return this.openBinding(turn.signal, info, key);
+    }
+    return this.binding;
+  }
+
+  private async openBinding(signal: AbortSignal, info: Daemon, key: string) {
+    const socket = await connectPanWs(endpoint(info), signal, this.options.timeoutMs);
+    try {
+      signal.throwIfAborted();
+      socket.closed.signal.throwIfAborted();
+      this.binding = new PanBinding(socket, key, info.token);
+      return this.binding;
+    } catch (error) {
+      socket.close();
+      throw error;
+    }
   }
 
   async cancelSession(sessionId: string) {
-    return this.session(sessionId)?.cancel("Pan turn cancelled") ?? { ok: false };
+    if (!this.active || this.active.sessionId !== sessionId) {
+      return { ok: false };
+    }
+    this.active.stop("Pan turn cancelled");
+    return { ok: true };
+  }
+
+  reset() {
+    this.active?.stop("Pan connection closed");
+    this.active = undefined;
+    this.binding?.close();
+    this.binding = undefined;
   }
 
   close() {
-    for (const turn of this.turns) {
-      turn.close();
-    }
-    this.turns.clear();
+    this.closed = true;
+    this.reset();
   }
 }
 

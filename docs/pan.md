@@ -2,7 +2,9 @@
 
 Open a project, choose a starter in **Templates**, or open **Pan AI** and choose **New board** for a blank design. Use **⌘L** to expand the floating prompt. In Pan settings, choose a provider, then a model and effort if available. If the provider disappears, Pan keeps your draft. Select a provider and send again. If a model or effort expires during reconnection, review the updated settings and send again.
 
-**Ask** answers questions about the current board. **Design** proposes edits or asks for missing details. Both modes run read-only on saved and unsaved boards. Design changes stay in preview until you choose **Accept**.
+**Ask** focuses on inspecting the board and explaining the result. **Design** proactively edits the draft. Both modes can use the same PCB tools to change a draft and submit it for review. Only **Accept** changes the project.
+
+Follow-ups use the same Pan agent across mode changes and the first Save. Stopping a turn, changing provider settings or clearing the conversation starts a fresh session on the next message. If the connection drops, send again to start a new session. See [Pan MCP sessions](pan-mcp.md) for the connection and tool contract.
 
 ## Inspect a proposal
 
@@ -27,6 +29,6 @@ For example, adding two four-pin JST-SH connectors to the Pico template with GND
 
 ## Finish the review
 
-**Accept** applies a Design proposal as one undoable edit. **Discard** returns to the previous design and selection. **Undo Pan edit** reverses the accepted change in both views. The conversation records the preview as proposed. Check the current board for the accepted state.
+**Accept** applies a proposal as one undoable edit. **Discard** returns to the previous design and selection. **Undo Pan edit** reverses the accepted change in both views. The conversation records the preview as proposed. Check the current board for the accepted state.
 
 Pan saves conversation history separately for each saved project. If **Clear conversation** fails, messages stay visible. Restore access to storage and retry the same action.
