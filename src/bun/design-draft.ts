@@ -166,6 +166,7 @@ interface ActiveDraft {
   phase: DraftPhase;
   closeReason?: DraftCloseReason;
   previewVersion: number;
+  mutationVersion: number;
   drc: DraftDrcState;
   review?: FrozenDraftReview;
   queue: QueuedTask[];
@@ -479,6 +480,7 @@ function refillDraftZones(draft: ActiveDraft) {
   }
   draft.workingDocument = freezeClone(refilled);
   draft.previewVersion += 1;
+  draft.mutationVersion += 1;
   draft.drc = freezeTree({ status: "pending", previewVersion: draft.previewVersion });
 }
 
@@ -603,7 +605,7 @@ class DesignDraftManager {
       return false;
     }
     const draft = this.matchingDraft(draftId);
-    if (!draft || draft.phase === "closed" || draft.previewVersion !== previewVersion) {
+    if (!draft || draft.phase !== "working" || draft.previewVersion !== previewVersion) {
       return false;
     }
     const frozenReport = freezeClone(report);
@@ -732,6 +734,7 @@ class DesignDraftManager {
       workingDocument: baseDocument,
       phase: "working",
       previewVersion: 0,
+      mutationVersion: 0,
       drc: freezeTree({ status: "pending", previewVersion: 0 }),
       queue: [],
       running: false,
@@ -783,12 +786,12 @@ class DesignDraftManager {
     if (preGuard) {
       return preGuard;
     }
-    const version = draft.previewVersion;
+    const { mutationVersion } = draft;
     const prepared = await runPrepare(draft, request);
     if (!prepared.ok) {
       return prepared.failure;
     }
-    const postGuard = this.guardPostAwait(draft, version, prepared.aborted);
+    const postGuard = this.guardPostAwait(draft, mutationVersion, prepared.aborted);
     if (postGuard) {
       return postGuard;
     }
@@ -811,7 +814,7 @@ class DesignDraftManager {
 
   private guardPostAwait(
     draft: ActiveDraft,
-    expectedVersion: number,
+    expectedMutationVersion: number,
     aborted: boolean,
   ): DraftMutationResult | null {
     if (aborted || this.active !== draft) {
@@ -823,7 +826,15 @@ class DesignDraftManager {
         draft.previewVersion,
       );
     }
-    return this.guardActiveMutation(draft, expectedVersion);
+    if (draft.mutationVersion !== expectedMutationVersion) {
+      return mutationFailure(
+        draft.draftId,
+        "stale-version",
+        `Expected previewVersion ${expectedMutationVersion}, current is ${draft.previewVersion}`,
+        draft.previewVersion,
+      );
+    }
+    return this.guardActiveMutation(draft);
   }
 
   private commitOps(draft: ActiveDraft, ops: BoardOp[], label?: string): DraftMutationResult {
@@ -861,6 +872,7 @@ class DesignDraftManager {
   ): DraftMutationResult {
     draft.workingDocument = freezeClone(result.document);
     draft.previewVersion += 1;
+    draft.mutationVersion += 1;
     draft.drc = freezeTree({ status: "pending", previewVersion: draft.previewVersion });
     this.emit({ kind: "preview", preview: toSnapshot(draft) });
     return {

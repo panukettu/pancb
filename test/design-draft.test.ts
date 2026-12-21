@@ -49,7 +49,7 @@ async function createDesktop(templateId: StarterChoice) {
   controller.newProject({ name: "DraftTest", templateId });
   await Bun.sleep(1);
   store = createStudioStore(wire(controller.getProject()), async ({ patch }) =>
-    wire(controller.applyPatch(wire(patch))),
+    wire(controller.applyPatch(wire({ ...patch, source: "script" }))),
   );
   const settle = async () => {
     await store?.flush();
@@ -629,7 +629,7 @@ test("project changes invalidate working and review drafts; first-save rename re
     expect(drafts.getReview()?.proposal.previewDoc.meta.name).toBe(savedName);
 
     const accepted = await drafts.accept(d2.draftId, controller.getProject(), (patch) =>
-      controller.applyPatch(patch),
+      controller.applyPatch({ ...patch, source: "script" }),
     );
     expect(accepted.ok).toBe(true);
     expect(controller.getProject().document.meta.name).toBe(savedName);
@@ -684,6 +684,69 @@ test("project changes invalidate working and review drafts; first-save rename re
       project: { ...controller.getProject(), readOnly: true, readOnlyReason: "Future schema" },
     });
     expect(ro).toMatchObject({ ok: false, code: "read-only" });
+  } finally {
+    controller.close();
+  }
+});
+
+test("first-save rename during awaiting runMutation.prepare retains both changes and saved name; frozen review rejects stale DRC", async () => {
+  const controller = createAppController({ configDir: join(root, `cfg-${crypto.randomUUID()}`) });
+  try {
+    controller.newProject({ name: "Unsaved", templateId: "empty" });
+    const drafts = createDesignDraftManager();
+    const started = drafts.beginDraft({
+      sessionId: "s1",
+      turnId: "t1",
+      project: controller.getProject(),
+    });
+    if (!started.ok) {
+      throw new Error(started.error);
+    }
+
+    let release: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const pending = drafts.runMutation({
+      draftId: started.draftId,
+      expectedVersion: 0,
+      prepare: async () => {
+        await gate;
+        return [{ op: "upsert-net", net: { id: "NET_KEEP", name: "KEEP", netClass: "signal" } }];
+      },
+    });
+    await Bun.sleep(1);
+
+    const savedDir = join(root, `MidPrepare-${crypto.randomUUID()}`);
+    expect(controller.saveProject(savedDir).ok).toBe(true);
+    const savedName = controller.getProject().document.meta.name;
+    expect(drafts.syncProject(controller.getProject())).toMatchObject({
+      status: "rebound",
+      draftId: started.draftId,
+    });
+
+    release?.();
+    const mutated = await pending;
+    expect(mutated.ok).toBe(true);
+    if (!mutated.ok) {
+      throw new Error(mutated.error);
+    }
+    expect(mutated.document.meta.name).toBe(savedName);
+    expect(mutated.document.nets.some((n) => n.id === "NET_KEEP")).toBe(true);
+
+    // Freeze review -> stale recordDrcResult at same previewVersion must be rejected
+    const submitted = await drafts.submit({ draftId: started.draftId });
+    expect(submitted.ok).toBe(true);
+    if (!submitted.ok) {
+      throw new Error(submitted.error);
+    }
+    expect(
+      drafts.recordDrcResult(
+        started.draftId,
+        submitted.review.previewVersion,
+        submitted.review.drcAfter,
+      ),
+    ).toBe(false);
   } finally {
     controller.close();
   }

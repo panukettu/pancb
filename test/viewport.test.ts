@@ -522,20 +522,38 @@ test.each(["top", "iso"] as const)(
     }
   },
 );
-test("discard refits the board without replaying an old focus request", async () => {
+test("freeze and discard preserve the camera without replaying an old focus request", async () => {
   using view = new Bun.WebView({ width: 960, height: 720 });
   await loadViewport(view);
+  const wireX = "document.querySelector('[stroke=\"#41cde4\"]').getPointAtLength(0).x";
   const pin = 'parseFloat(document.querySelector(".drc-pin button").style.left)';
-  await view.evaluate("mount(null, {panOpen: true})");
-  const fitted = await view.evaluate<number>(pin);
+  await view.evaluate("mount(null, {panOpen: true, showAirwires: true})");
+  const fitted = await view.evaluate<number>(wireX);
   await view.evaluate(`(() => {
     window.requestAnimationFrame = cb => cb(performance.now() + 400);
-    const focus = {x: 5, y: 35};
-    mount(focus, {panOpen: true});
-    mount(null, {panOpen: true, proposal});
-    mount(focus, {panOpen: true});
+    window.__focus = {x: 5, y: 35};
+    window.__holeProposal = { ...proposal, previewDoc: { ...doc, board: { ...doc.board, mountingHoles: [...doc.board.mountingHoles, { id: "H3", x: 32, y: 35, drillMm: 3, plated: false }] } } };
+    mount(window.__focus, {panOpen: true, showAirwires: true});
   })()`);
-  expect(await view.evaluate(pin)).toBeCloseTo(fitted);
+  const focused = await view.evaluate<number>(wireX);
+  const focusedPin = await view.evaluate<number>(pin);
+  expect(focused).not.toBeCloseTo(fitted);
+  // Freezing a proposal keeps the current camera framing
+  await view.evaluate(
+    "mount(null, {panOpen: true, showAirwires: true, proposal: window.__holeProposal})",
+  );
+  const onFreeze = await view.evaluate<number>(wireX);
+  expect(onFreeze).toBeCloseTo(focused);
+  // Panning during review and discarding preserves the panned camera without replaying __focus
+  await view.evaluate(`flushSync(() => document.querySelector("canvas").dispatchEvent(
+    new WheelEvent("wheel", {shiftKey: true, deltaX: 80})))`);
+  const afterPan = await view.evaluate<number>(wireX);
+  expect(afterPan).not.toBeCloseTo(focused);
+  await view.evaluate("mount(window.__focus, {panOpen: true, showAirwires: true})");
+  const onDiscard = await view.evaluate<number>(wireX);
+  const onDiscardPin = await view.evaluate<number>(pin);
+  expect(onDiscard).toBeCloseTo(afterPan);
+  expect(onDiscardPin).not.toBeCloseTo(focusedPin);
 });
 
 test("a fresh DRC focus request recenters the same violation after panning", async () => {

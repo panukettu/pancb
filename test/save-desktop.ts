@@ -79,7 +79,7 @@ mock.module("../src/mainview/rpc.ts", () => ({
 const { activeDocument, commands, prepareClose, save, studio } =
   await import("../src/mainview/store.ts");
 await import("../src/bun/index.ts");
-studio.attach(async ({ patch }) => request.applyPatch({ patch }));
+studio.attach(async ({ patch, draftId }) => request.applyPatch({ patch, draftId }));
 
 async function command(action: string) {
   commands[action]?.();
@@ -132,7 +132,7 @@ async function failedEdit() {
   assert.equal(studio.getState().error, "Edit refused");
   assert.deepEqual(panels, []);
   assert(studio.getState().project.dirty);
-  studio.attach(async ({ patch }) => request.applyPatch({ patch }));
+  studio.attach(async ({ patch, draftId }) => request.applyPatch({ patch, draftId }));
 }
 
 async function saved() {

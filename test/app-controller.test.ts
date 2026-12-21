@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -16,7 +17,7 @@ import { join } from "node:path";
 import { unzipSync } from "fflate";
 
 import { createAppController } from "../src/bun/app-controller.ts";
-import { createProject, loadProject } from "../src/bun/project.ts";
+import { createProject, loadProject, saveBoardAtomic } from "../src/bun/project.ts";
 import { buildCircuit } from "../src/mainview/schematic/circuit.ts";
 import { activeDocument, createStudioStore } from "../src/mainview/store.ts";
 import { createPanBridge, type PanTools } from "../src/pan/index.ts";
@@ -329,7 +330,7 @@ test("real MCP tools flow through controller and store: live Board/Schematic pre
     runDraftDrc: async (doc) => {
       drcCalls += 1;
       const call = drcCalls;
-      if (call === 1) {
+      if (doc.components.length === 1 && !releaseStaleDrc) {
         await new Promise<void>((resolve) => {
           releaseStaleDrc = resolve;
         });
@@ -360,8 +361,8 @@ test("real MCP tools flow through controller and store: live Board/Schematic pre
     const projectDir = join(dir, "ToolsE2E");
     localApp.newProject({ name: "Start", dir: projectDir });
     await Bun.sleep(1);
-    store = createStudioStore(wire(localApp.getProject()), async ({ patch }) =>
-      wire(localApp.applyPatch(wire(patch))),
+    store = createStudioStore(wire(localApp.getProject()), async ({ patch, draftId }) =>
+      wire(localApp.applyPatch(wire(patch), draftId)),
     );
     const settle = async () => {
       await store?.flush();
@@ -782,4 +783,140 @@ test("a reply for a different session cannot enter project history", async () =>
   const result = await sendPrompt({ ...request, mode: "ask" });
   expect(result.answer).toBeUndefined();
   expect(app.panHistory(conversation())).toEqual([]);
+});
+
+test("stale Pan applyPatch with closed draft or mismatched draftId is rejected while undo/redo still work", async () => {
+  app.newProject({ name: "Guard", dir });
+  pan.sendPrompt = async (_doc, req) => {
+    await setDraftOutline(req.tools, 70, 44, "Resize");
+    return { sessionId: "s1" };
+  };
+  const res = await sendPrompt(request);
+  if (!res.review || !res.proposal) {
+    throw new Error("Expected frozen review");
+  }
+  // Mismatched draftId is rejected
+  expect(app.applyPatch(res.proposal.patch, "wrong-draft-id")).toMatchObject({
+    ok: false,
+    code: "stale-revision",
+  });
+  // Discard closes draft -> retrying Pan patch must NOT fall through to writePatch
+  expect(app.panDiscardDraft({ draftId: res.review.draftId }).ok).toBe(true);
+  expect(app.applyPatch(res.proposal.patch)).toMatchObject({
+    ok: false,
+    code: "stale-revision",
+  });
+  expect(app.applyPatch(res.proposal.patch, res.review.draftId)).toMatchObject({
+    ok: false,
+    code: "stale-revision",
+  });
+  expect(app.getProject().document.revision).toBe(0);
+
+  // Fresh review -> accept -> undo/redo (without source: "pan") still succeed
+  const res2 = await sendPrompt(request);
+  if (!res2.review || !res2.proposal) {
+    throw new Error("Expected second frozen review");
+  }
+  const accepted = app.applyPatch(res2.proposal.patch, res2.review.draftId);
+  expect(accepted.ok).toBe(true);
+  if (!accepted.ok) {
+    throw new Error(accepted.error);
+  }
+  const undone = app.applyPatch({
+    baseRevision: accepted.document.revision,
+    ops: accepted.inverseOps,
+  });
+  expect(undone.ok).toBe(true);
+  if (!undone.ok) {
+    throw new Error(undone.error);
+  }
+  const redone = app.applyPatch({ baseRevision: undone.document.revision, ops: undone.inverseOps });
+  expect(redone.ok).toBe(true);
+
+  // Transient disk write error keeps Bun review open for retry
+  const transientDir = join(dir, "TransientAccept");
+  app.newProject({ name: "Transient", dir: transientDir });
+  const res3 = await sendPrompt(request);
+  if (!res3.review || !res3.proposal) {
+    throw new Error("Expected third frozen review");
+  }
+  chmodSync(transientDir, 0o555);
+  try {
+    expect(() => app.applyPatch(res3.proposal!.patch, res3.review!.draftId)).toThrow();
+  } finally {
+    chmodSync(transientDir, 0o755);
+  }
+  const retried = app.applyPatch(res3.proposal.patch, res3.review.draftId);
+  expect(retried.ok).toBe(true);
+
+  // External disk change closes Bun review on failed Accept and blocks subsequent retry
+  const conflictDir = join(dir, "ConflictAccept");
+  app.newProject({ name: "Conflict", dir: conflictDir });
+  const res4 = await sendPrompt(request);
+  if (!res4.review || !res4.proposal) {
+    throw new Error("Expected fourth frozen review");
+  }
+  const loaded = loadProject(conflictDir);
+  if ("unsupportedLayout" in loaded) {
+    throw new Error("Expected supported project");
+  }
+  const diskDoc = loaded.document;
+  saveBoardAtomic(
+    conflictDir,
+    { ...diskDoc, revision: 1, meta: { ...diskDoc.meta, author: "External" } },
+    0,
+  );
+  expect(app.applyPatch(res4.proposal.patch, res4.review.draftId)).toMatchObject({
+    ok: false,
+    code: "stale-revision",
+  });
+  expect(
+    app.applyPatch({ ...res4.proposal.patch, baseRevision: 1 }, res4.review.draftId),
+  ).toMatchObject({
+    ok: false,
+    code: "stale-revision",
+  });
+});
+
+test("draft DRC settles on started and working rebound, and matching pending preview flushes before DRC", async () => {
+  const events: DraftEvent[] = [];
+  const localApp = createAppController({
+    configDir,
+    pan,
+    draftCoalesceMs: 50,
+    send: { panDraftEvent: (e) => events.push(e) },
+  });
+  try {
+    localApp.newProject({ name: "DrcSettle" });
+    const conv = localApp.getProject().conversationId ?? "";
+    const saveDir = join(dir, "ReboundDrc");
+    pan.sendPrompt = async (_doc, req) => {
+      // Wait for started DRC (v0) to settle
+      await Bun.sleep(20);
+      expect(events.some((e) => e.kind === "drc" && e.previewVersion === 0)).toBe(true);
+
+      // First save while working -> working rebound (v1) settles DRC
+      expect(localApp.saveProject(saveDir).ok).toBe(true);
+      await Bun.sleep(20);
+      expect(events.some((e) => e.kind === "rebound" && e.preview.previewVersion === 1)).toBe(true);
+      expect(events.some((e) => e.kind === "drc" && e.previewVersion === 1)).toBe(true);
+
+      // validate_board calls preview(v2) + recordDrcResult(v2) within coalesce window -> preview must precede drc
+      const s0 = await callTool(req.tools, "inspect_board");
+      const s1 = await callTool(req.tools, "set_outline", {
+        draftId: s0.draftId,
+        version: s0.version,
+        outline: rectContour(0, 0, 50, 35),
+      });
+      await callTool(req.tools, "validate_board", { draftId: s1.draftId, version: s1.version });
+      return { sessionId: "s-drc", answer: "Checked" };
+    };
+    await localApp.panSendPrompt({ ...request, mode: "ask", conversationId: conv });
+    const pIdx = events.findIndex((e) => e.kind === "preview" && e.preview.previewVersion === 2);
+    const dIdx = events.findIndex((e) => e.kind === "drc" && e.previewVersion === 2);
+    expect(pIdx).toBeGreaterThan(-1);
+    expect(dIdx).toBeGreaterThan(pIdx);
+  } finally {
+    localApp.close();
+  }
 });

@@ -592,24 +592,8 @@ class Studio {
     this.syncCamera(props, old);
   }
   private syncFrame(props: Props, old: Props) {
-    const discarded = old.proposal?.patch.baseRevision === props.doc.revision;
-    const reviewChanged =
-      props.panOpen !== undefined &&
-      props.proposal !== old.proposal &&
-      (Boolean(props.proposal) || discarded);
-    const { camera } = this.state;
-    const { widthPx, heightPx, pitchDeg, yawDeg } = camera;
-    if (reviewChanged) {
-      globalThis.cancelAnimationFrame?.(this.animation);
-      const fit = fitStudioCamera(
-        props.doc,
-        widthPx,
-        heightPx,
-        currentPreset(camera),
-        props.panOpen,
-      );
-      this.update({ camera: { ...fit, pitchDeg, yawDeg } });
-    } else if (props.panOpen !== old.panOpen) {
+    if (props.panOpen !== old.panOpen) {
+      const { widthPx, heightPx } = this.state.camera;
       this.resizeCamera(widthPx, heightPx);
     }
   }

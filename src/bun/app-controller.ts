@@ -205,14 +205,28 @@ class DraftRelay {
 
   private pushDrc(event: Extract<DraftEvent, { kind: "drc" }>) {
     const queued = this.pending?.preview;
-    if (
-      queued &&
-      queued.draftId === event.draftId &&
-      queued.previewVersion > event.previewVersion
-    ) {
+    if (queued && queued.draftId === event.draftId) {
+      if (queued.previewVersion > event.previewVersion) {
+        return;
+      }
+      if (queued.previewVersion === event.previewVersion) {
+        this.flushMatchingPreview();
+      }
+    } else if (event.draftId === this.lastDraftId && event.previewVersion < this.lastVersion) {
       return;
     }
     this.emit(event);
+  }
+
+  private flushMatchingPreview() {
+    this.clearTimer();
+    const next = this.pending;
+    this.pending = undefined;
+    if (!next) {
+      return;
+    }
+    this.recordSent(next.preview);
+    this.emit(next);
   }
 
   private pushBoundary(event: Exclude<DraftEvent, { kind: "preview" } | { kind: "drc" }>) {
@@ -227,9 +241,18 @@ class DraftRelay {
       this.emit(event);
       return;
     }
+    this.emitBoundaryPreview(event);
+  }
+
+  private emitBoundaryPreview(
+    event: Extract<DraftEvent, { kind: "started" } | { kind: "rebound" }>,
+  ) {
     this.pending = undefined;
     this.recordSent(event.preview);
     this.emit(event);
+    if (event.preview.phase === "working" && event.preview.drc.status === "pending") {
+      this.onPreviewFlushed(event.preview);
+    }
   }
 
   private deliverFinalPreview(preview: DraftPreviewSnapshot) {
@@ -575,9 +598,9 @@ class AppController {
     }
   }
 
-  applyPatch(patch: BoardPatch): PatchResult {
+  applyPatch(patch: BoardPatch, draftId?: string): PatchResult {
     try {
-      return this.syncFromDisk() ? staleBoard : this.applyCheckedPatch(patch);
+      return this.syncFromDisk() ? staleBoard : this.applyCheckedPatch(patch, draftId);
     } catch (error) {
       if (error instanceof BoardConflictError) {
         this.syncFromDisk();
@@ -587,8 +610,11 @@ class AppController {
     }
   }
 
-  private applyCheckedPatch(patch: BoardPatch): PatchResult {
+  private applyCheckedPatch(patch: BoardPatch, draftId?: string): PatchResult {
     const snapshot = this.drafts.getSnapshot();
+    if (patch.source === "pan" || draftId !== undefined) {
+      return this.acceptPanPatch(patch, draftId, snapshot);
+    }
     if (!snapshot) {
       return this.writePatch(patch);
     }
@@ -597,6 +623,32 @@ class AppController {
         ok: false,
         code: "validation",
         error: "Wait for or cancel the Pan draft before editing",
+      };
+    }
+    return {
+      ok: false,
+      code: "validation",
+      error: "Accept or discard the Pan preview before editing",
+    };
+  }
+
+  private acceptPanPatch(
+    patch: BoardPatch,
+    draftId: string | undefined,
+    snapshot: DraftPreviewSnapshot | null,
+  ): PatchResult {
+    if (!snapshot || snapshot.phase !== "review") {
+      return {
+        ok: false,
+        code: "stale-revision",
+        error: "Pan review is no longer active",
+      };
+    }
+    if (draftId !== undefined && draftId !== snapshot.draftId) {
+      return {
+        ok: false,
+        code: "stale-revision",
+        error: "Pan review identity changed",
       };
     }
     return this.acceptFrozenPatch(patch, snapshot.draftId);

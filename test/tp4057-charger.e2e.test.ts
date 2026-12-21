@@ -44,8 +44,8 @@ async function createDesktop() {
   });
   controller.newProject({ name: TP4057_CHARGER_SPEC.name, templateId: "empty" });
   await Bun.sleep(1);
-  store = createStudioStore(wire(controller.getProject()), async ({ patch }) =>
-    wire(controller.applyPatch(wire(patch))),
+  store = createStudioStore(wire(controller.getProject()), async ({ patch, draftId }) =>
+    wire(controller.applyPatch(wire(patch), draftId)),
   );
   return { store, controller };
 }
