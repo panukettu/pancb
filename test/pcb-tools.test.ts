@@ -705,3 +705,34 @@ test("preexisting assignments to nonexistent pins stay visible as blockers", asy
   });
   expect(drafts.getReview()).toBeNull();
 });
+
+test("a routed connector fixture with only optional shell pins open passes review checks", async () => {
+  const { tools, drafts } = setup();
+  const current = token(await call(tools, "inspect_board", {}));
+  const parts = await call(tools, "place_components", {
+    ...current,
+    components: [
+      { partId: usb, at: { x: 20, y: 10 } },
+      { partId: usb, at: { x: 20, y: 30 }, rotDeg: 180 },
+    ],
+  });
+  const [a, b] = parts.components;
+  const numbers = ["B12", "B9", "A5", "B5", "A9", "A12"];
+  const nets = numbers.map((number, i) => ({
+    name: "Contact " + number,
+    pins: [pin(a.id, number), pin(b.id, numbers.at(-1 - i)!)],
+  }));
+  const wired = await call(tools, "connect_pins", { ...token(parts), nets });
+  const checks = await call(tools, "validate_board", token(wired));
+  expect(checks.connectivity.unroutedCount).toBe(6);
+  expect(checks.coverage.missingRequired).toEqual([]);
+  const routed = await call(tools, "route_all", token(checks));
+  const review = await call(tools, "submit_proposal", token(routed));
+  expect(review.coverage.unassignedOptional).toHaveLength(2);
+  expect(review.coverage.assigned).toHaveLength(12);
+  expect(review.drcAfter.errors).toBe(0);
+  expect(review.connectivity.airwires).toEqual([]);
+  expect(review.blockers).toEqual([]);
+  expect(review.completion).toBe("ready");
+  expect(drafts.getReview()?.completion).toBe("ready");
+});
