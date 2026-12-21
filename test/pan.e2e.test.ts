@@ -14,6 +14,8 @@ import {
 } from "../src/pan/index.ts";
 import { createDialReferenceBoard } from "../src/shared/model/index.ts";
 import type { PanTranscriptChunk } from "../src/shared/rpc.ts";
+import { assertTp4057ChargerBoard } from "./fixtures/tp4057-charger.ts";
+import { driveTp4057Charger } from "./fixtures/tp4057-tools.ts";
 
 const token = "test-pan-secret";
 const sessionId = "codex:board";
@@ -1094,8 +1096,12 @@ function stamp({ draftId, version }: DraftStamp) {
   return { draftId, version };
 }
 
+async function rawPcbCall(name: string, args: unknown) {
+  return mcp(startParams().appMcp, "tools/call", { name, arguments: args });
+}
+
 async function pcbCall(name: string, args: object = {}, isError = false) {
-  const result = await mcp(startParams().appMcp, "tools/call", { name, arguments: args });
+  const result = await rawPcbCall(name, args);
   const data = JSON.parse(result.content[0].text);
   expect(Boolean(result.isError), JSON.stringify(data.errors)).toBe(isError);
   return data;
@@ -1187,6 +1193,35 @@ test("controller recovers malformed input over HTTP, routes copper and submits v
     streamAnswer(provider(), "None.");
     expect(await next).toEqual({ sessionId, answer: "None." });
     expect(calls.map((c) => c.method)).toEqual(["start", "send"]);
+  } finally {
+    app.close();
+  }
+});
+
+async function chargerCall(name: string, args: unknown) {
+  const result = await rawPcbCall(name, args);
+  expect(JSON.parse(result.content[0].text).correction?.stop, name).not.toBe(true);
+  return result;
+}
+
+test("controller reviews a complete TP4057 charger after PROG and label corrections over HTTP", async () => {
+  const { app, pending, board } = await desktopTurn();
+  try {
+    const submitted = await driveTp4057Charger({ call: chargerCall });
+    expect(submitted.draftId).toBe(board.draftId);
+    streamAnswer(provider(), "37 assigned pins, zero airwires and zero DRC errors.");
+    const result = await pending;
+    expect(result.error).toBeUndefined();
+    expect(result.review).toMatchObject({
+      sessionId,
+      draftId: submitted.draftId,
+      reviewId: submitted.reviewId,
+      previewVersion: submitted.version,
+      completion: "ready",
+      blockers: [],
+      drcAfter: submitted.drcAfter,
+    });
+    assertTp4057ChargerBoard(result.review!.proposal.previewDoc);
   } finally {
     app.close();
   }

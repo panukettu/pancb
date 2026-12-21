@@ -86,6 +86,8 @@ Call `await driveTp4057Charger(request.tools)` from [the test helper](../test/fi
 
 The helper places 15 components from the [charger specification](../test/fixtures/tp4057-charger.ts). It repairs an omitted R4 contact using validation feedback, routes the ten non-pour nets in one `route_all` call, adds and fills GND on F.Cu and B.Cu, then calls `route_net` for GND. If the pours already join all ground contacts, this last call needs no new tracks. The helper checks indexed errors on a malformed batch of six labels before adding the corrected batch and submitting.
 
+The [Pan transport test](../test/pan.e2e.test.ts) runs the helper over the controller's loopback HTTP endpoint with a simulated Pan daemon. It checks that the PROG and label repairs proceed without a correction stop and that the frozen review matches the submitted draft, version, review ID and DRC report.
+
 The [lifecycle test](../test/tp4057-charger.e2e.test.ts) uses the controller's real draft and registry with an in-process provider substitute. It checks all 37 logical pins, one physical copper group per net, both pours, six labels, zero airwires and zero DRC violations. Acceptance, one undo, redo and reopen exercise the desktop store and project persistence.
 
 The fixture connects LED cathodes to CHRG and STDBY and feeds the anodes through separate resistors from VIN. The polarity follows the [TP4057 application circuit on page 9](https://toppwr.com/uploadfile/file/20240913/66e3cef054ad8.pdf#page=9). The board assigns J2 contact 1 to BAT+ and contact 2 to GND. This fixture verifies software behavior only.
