@@ -1,6 +1,7 @@
 import { useMemo, useSyncExternalStore } from "react";
 
 import { getFabProfile, runDrc } from "../shared/drc/index.ts";
+import { padMatchesPin, resolveLogicalPinNetId } from "../shared/footprints/index.ts";
 import {
   DEFAULT_STARTER_TEMPLATE_ID,
   applyBoardPatch,
@@ -225,6 +226,15 @@ export function useCircuitSelection(enabled = true) {
   return { selected, removedFrom: original };
 }
 
+function selectedPinNet(doc: BoardDocument, componentId: string, padNumber: string) {
+  const part = doc.components.find((c) => c.id === componentId);
+  if (!part) {
+    return undefined;
+  }
+  const fp = doc.footprints[part.footprintId];
+  return (fp && resolveLogicalPinNetId(fp, part.pinNets, padNumber)) ?? part.pinNets[padNumber];
+}
+
 export function circuitSelection(
   doc: BoardDocument,
   { selection, target }: Pick<BoardSelection, "selection" | "target">,
@@ -237,23 +247,24 @@ export function circuitSelection(
     return { componentIds: [], netId: id };
   }
   const componentIds = selection.filter((key) => doc.components.some((part) => part.id === key));
-  if (target?.kind === "pad" && target.padNumber && selection.length === 1) {
-    const part = doc.components.find((c) => c.id === id);
-    if (part) {
-      const { padNumber } = target;
-      return { componentIds, padNumber, netId: part.pinNets[padNumber] };
-    }
+  if (target?.kind === "pad" && target.padNumber && selection.length === 1 && componentIds[0]) {
+    return {
+      componentIds,
+      padNumber: target.padNumber,
+      netId: selectedPinNet(doc, id, target.padNumber),
+    };
   }
   return { componentIds };
 }
 
 function validTarget(doc: BoardDocument, target: ActiveSelectionTarget | null) {
-  if (target?.kind !== "pad") {
+  if (target?.kind !== "pad" || !target.padNumber) {
     return target;
   }
   const part = doc.components.find((c) => c.id === target.id);
   const pads = part && doc.footprints[part.footprintId]?.pads;
-  return pads?.some((p) => p.number === target.padNumber && p.mount !== "npth") ? target : null;
+  const pin = target.padNumber;
+  return pads?.some((p) => p.mount !== "npth" && padMatchesPin(p, pin)) ? target : null;
 }
 
 function validSelection(doc: BoardDocument, current: BoardSelection): BoardSelection {

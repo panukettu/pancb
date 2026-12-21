@@ -550,7 +550,10 @@ function selectionPath(kind: string, d: string, stroke: string) {
 }
 
 function selectedPad(v: Drawing, item: PickItem) {
-  return v.padNumber && item.componentId === v.selection[0] && item.number === v.padNumber;
+  if (!v.padNumber || item.componentId !== v.selection[0]) {
+    return false;
+  }
+  return item.number === v.padNumber || Boolean(item.pinNumbers?.includes(v.padNumber));
 }
 
 function selectedComponent(v: Drawing, item: PickItem) {

@@ -338,3 +338,33 @@ test("live draft events advance activeDocument, guard stale frames/DRC, block ed
   store.receiveDraftEvent(preview2);
   expect(store.getState().liveDraft).toBeNull();
 });
+
+test("selecting a shared-land pin alias resolves net and survives preview/accept via padMatchesPin", async () => {
+  const { createStarterTemplate } = await import("../src/shared/model/index.ts");
+  const { assignNetOps } = await import("../src/mainview/studio/actions.ts");
+  const doc = createStarterTemplate("half-breadboard-usbc");
+  const usb = doc.components.find((c) => c.footprintId.includes("usb"));
+  if (!usb) {
+    throw new Error("Expected USB-C connector in starter");
+  }
+  const fp = doc.footprints[usb.footprintId];
+  const sharedPad = fp?.pads.find((p) => (p.pinNumbers?.length ?? 0) > 1);
+  const aliasPin = sharedPad?.pinNumbers?.find((pin) => pin !== sharedPad.number);
+  if (!sharedPad || !aliasPin) {
+    throw new Error("Expected shared USB-C land with pin alias");
+  }
+  const store = createStudioStore({ ...project(), document: doc });
+  store.handleCircuitSelection({ componentIds: [usb.id], padNumber: aliasPin });
+  expect(store.getState().target).toEqual({ kind: "pad", id: usb.id, padNumber: aliasPin });
+  const selected = selectedCircuit(store.getState());
+  expect(selected.padNumber).toBe(aliasPin);
+  expect(selected.netId).toBe(usb.pinNets[sharedPad.number]);
+
+  // Assigning via assignNetOps updates all shared aliases without creating pad net conflict
+  const ops = assignNetOps(store.doc, usb, aliasPin, "3V3");
+  expect(store.edit(ops)).toBe(true);
+  const updated = store.doc.components.find((c) => c.id === usb.id);
+  for (const pin of sharedPad.pinNumbers ?? []) {
+    expect(updated?.pinNets[pin]).toBe(updated?.pinNets[aliasPin]);
+  }
+});

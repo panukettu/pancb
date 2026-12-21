@@ -27,18 +27,6 @@ export interface PanTranscriptChunk {
   error?: string;
 }
 
-// Parked until parallel transport cleanup retires permission callbacks in src/pan/daemon.ts.
-export interface PanPermissionResolved {
-  sessionId: string;
-  promptId: string;
-}
-
-export interface PanPermissionPrompt extends PanPermissionResolved {
-  title: string;
-  detail: string;
-  options: string[];
-}
-
 export type DraftPhase = "working" | "review" | "closed";
 
 export type DraftCloseReason =

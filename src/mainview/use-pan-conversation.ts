@@ -194,7 +194,11 @@ class Conversation {
       return;
     }
     this.update({ ...this.state, turn: { ...turn, cancelled: true, progress: "Cancelling" } });
-    await rpc?.request.panCancel({ sessionId: turn.sessionId, conversationId: this.projectKey });
+    if (turn.sessionId) {
+      await rpc?.request.panCancel({ sessionId: turn.sessionId, conversationId: this.projectKey });
+    } else if (studio.getState().liveDraft) {
+      await rpc?.request.panCancel({ conversationId: this.projectKey });
+    }
   };
 
   clear = () => {

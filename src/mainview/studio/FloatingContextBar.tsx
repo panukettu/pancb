@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type MouseEvent, type ToggleEvent } from "react";
 
+import { resolveLogicalPinNetId } from "../../shared/footprints/index.ts";
 import type {
   ArtGeometry,
   ArtItem,
@@ -319,15 +320,13 @@ interface PadProps extends DocProps, PartProps {
 }
 function NetPicker({ doc, part, pin }: PadProps) {
   const assign = (name: string) => void attempt(() => commit(assignNetOps(doc, part, pin, name)));
+  const fp = doc.footprints[part.footprintId];
+  const current = (fp && resolveLogicalPinNetId(fp, part.pinNets, pin)) ?? part.pinNets[pin] ?? "";
   return (
     <>
-      <label className="inline net" data-connected={Boolean(part.pinNets[pin])}>
+      <label className="inline net" data-connected={Boolean(current)}>
         Net
-        <select
-          aria-label="Net"
-          value={part.pinNets[pin] ?? ""}
-          onChange={(e) => assign(e.target.value)}
-        >
+        <select aria-label="Net" value={current} onChange={(e) => assign(e.target.value)}>
           <option value="">—</option>
           {doc.nets.map((n) => (
             <option key={n.id} value={n.id}>

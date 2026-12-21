@@ -7,6 +7,8 @@ import {
   type ParamSpec,
   generateFootprint,
   listFootprintFamilies,
+  padMatchesPin,
+  padPinNumbers,
 } from "../../shared/footprints/index.ts";
 import { contourBBox, rectContour, roundedRectContour } from "../../shared/model/index.ts";
 import { createComponent, nextRef } from "../../shared/model/placement.ts";
@@ -660,6 +662,20 @@ export function contextActions(doc: BoardDocument, target: SelectionTarget): Con
   return itemActions(doc, target.id);
 }
 
+function updatePinTargets(
+  pinNets: Record<string, string>,
+  targets: string[],
+  netId: string | undefined,
+) {
+  for (const target of targets) {
+    if (netId) {
+      pinNets[target] = netId;
+    } else {
+      Reflect.deleteProperty(pinNets, target);
+    }
+  }
+}
+
 export function assignNetOps(
   doc: BoardDocument,
   part: ComponentInstance,
@@ -672,10 +688,9 @@ export function assignNetOps(
     doc.nets.find((n) => n.id === trimmed) ?? doc.nets.find((n) => n.name === trimmed);
   const net = existing ?? { id: crypto.randomUUID(), name: trimmed, netClass: "signal" };
   const create: BoardOp[] = existing || !trimmed ? [] : [{ op: "upsert-net", net }];
-  if (trimmed) {
-    pinNets[pin] = net.id;
-  } else {
-    Reflect.deleteProperty(pinNets, pin);
-  }
+  const pad = doc.footprints[part.footprintId]?.pads.find((candidate) =>
+    padMatchesPin(candidate, pin),
+  );
+  updatePinTargets(pinNets, pad ? padPinNumbers(pad) : [pin], trimmed ? net.id : undefined);
   return [...create, { op: "update-component", id: part.id, patch: { pinNets } }];
 }
