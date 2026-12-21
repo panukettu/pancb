@@ -32,11 +32,36 @@ import { pinRouting } from "../src/shared/pin-routing.ts";
 import { computeConnectivity } from "../src/shared/routing/index.ts";
 
 describe("verified devices and pin coverage", () => {
-  test("catalog exposes only mechanically verified devices with accurate sources and rejects incompatible variants", () => {
+  test("catalog separates manufacturer evidence from explicit board pin maps and rejects incompatible variants", () => {
     const devices = listDevices();
-    expect(devices.map((d) => d.id)).toEqual(["toppwr-tp4057-42-sot236", "gct-usb4125-gf-a"]);
+    const sourced = devices.filter((d) => d.source.kind === "datasheet");
+    expect(sourced.map((d) => d.id)).toEqual(["toppwr-tp4057-42-sot236", "gct-usb4125-gf-a"]);
     expect(getDevice("gct-usb4110-gf-a")).toBeUndefined();
 
+    const maps = devices.filter((d) => d.source.kind === "board-convention");
+    expect(maps).toHaveLength(6);
+    for (const device of maps) {
+      expect(device.sourcing).toBeUndefined();
+      expect(device.source.mpn).toBeUndefined();
+      const lands = generateDeviceFootprint(device.id).pads.map((p) => p.number);
+      expect(lands).toEqual(device.pins.map((p) => p.landNumber));
+    }
+    expect(() => generateDeviceFootprint("led-0603-k1", { size: "0805-reverse" })).toThrow(/fixed/);
+    expect(() => generateDeviceFootprint("jst-ph-2-vertical", { pins: "3" })).toThrow(/fixed/);
+    expect(() =>
+      generateDeviceFootprint("toppwr-tp4057-42-sot236", { package: "SOT-23-5" }),
+    ).toThrow(/package|fixed|incompatible/i);
+    expect(generateDeviceFootprint("toppwr-tp4057-42-sot236", { density: "M" }).density).toBe("M");
+    expect(() => generateDeviceFootprint("gct-usb4125-gf-a", { mount: "mid-mount" })).toThrow(
+      /unknown|mount|incompatible/i,
+    );
+
+    expect(searchDevices("TP4057")[0]?.device.id).toBe("toppwr-tp4057-42-sot236");
+    expect(searchDevices("usb-c 6-pin")[0]?.device.id).toBe("gct-usb4125-gf-a");
+    expect(searchDevices("")).toHaveLength(devices.length);
+  });
+
+  test("manufacturer pin tables retain their device identity and source revisions", () => {
     const tp4057 = getDevice("toppwr-tp4057-42-sot236");
     expect(tp4057).toBeDefined();
     expect(tp4057?.packageName).toBe("SOT-23-6");
@@ -74,18 +99,6 @@ describe("verified devices and pin coverage", () => {
       ["A12", "GND", "A12", "required"],
       ["S1", "SHELL", "S1", "optional"],
     ]);
-
-    expect(() =>
-      generateDeviceFootprint("toppwr-tp4057-42-sot236", { package: "SOT-23-5" }),
-    ).toThrow(/package|fixed|incompatible/i);
-    expect(generateDeviceFootprint("toppwr-tp4057-42-sot236", { density: "M" }).density).toBe("M");
-    expect(() => generateDeviceFootprint("gct-usb4125-gf-a", { mount: "mid-mount" })).toThrow(
-      /unknown|mount|incompatible/i,
-    );
-
-    expect(searchDevices("TP4057")[0]?.device.id).toBe("toppwr-tp4057-42-sot236");
-    expect(searchDevices("usb-c 6-pin")[0]?.device.id).toBe("gct-usb4125-gf-a");
-    expect(searchDevices("")).toHaveLength(devices.length);
   });
 
   test("GCT USB4125-GF-A footprint matches Rev A6 drawing land pattern, orientation, and single-contact pins", () => {

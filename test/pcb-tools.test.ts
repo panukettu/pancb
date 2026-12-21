@@ -69,9 +69,9 @@ function token({ draftId, version }: Version) {
 }
 
 const components = [
-  { partId: "header", params: { pinsPerRow: 2 }, at: { x: 10, y: 15 }, value: "Supply" },
-  { partId: "chip", at: { x: 20, y: 16.27 }, value: "330 ohm" },
-  { partId: "smd-led", at: { x: 28, y: 16.27 }, rotDeg: 180, value: "Red" },
+  { partId: "header-1x2-2.54", at: { x: 10, y: 15 }, value: "Supply" },
+  { partId: "chip-resistor", at: { x: 20, y: 16.27 }, value: "330 ohm" },
+  { partId: "led-0603-k1", at: { x: 28, y: 16.27 }, rotDeg: 180, value: "Red" },
 ];
 
 function pin(componentId: string, number: string) {
@@ -91,7 +91,14 @@ async function placed(tools: Tools) {
   expect(board.version).toBe(0);
   expect(board.components).toEqual([]);
   const search = await call(tools, "search_parts", { query: "LED 0603" });
-  expect(search.parts).toContainEqual(expect.objectContaining({ partId: "smd-led" }));
+  expect(search.parts[0]).toMatchObject({
+    partId: "led-0603-k1",
+    source: { kind: "board-convention" },
+    pins: [
+      { number: "1", name: "K" },
+      { number: "2", name: "A" },
+    ],
+  });
   const result = await call(tools, "place_components", { ...token(board), components });
   expect(result.version).toBe(1);
   expect(result.components[2].pads).toContainEqual(
@@ -132,7 +139,7 @@ async function ledReview(tools: Tools) {
   expect(checks.unassigned).toEqual([]);
   expect(checks.connectivity.unroutedCount).toBe(0);
   expect(checks.drc.errors).toBe(0);
-  expect(checks.unknownFunctions.length).toBeGreaterThan(0);
+  expect(checks.unknownFunctions).toEqual([]);
   return call(tools, "submit_proposal", token(checks));
 }
 
@@ -144,13 +151,11 @@ test("single PCB registry builds and freezes an LED series circuit, accepts once
     expect(entry.inputSchema).toMatchObject({ type: "object" });
   }
   const review = await ledReview(tools);
-  expect(review.completion).toBe("incomplete");
-  expect(review.unknownFunctions).toHaveLength(6);
+  expect(review.completion).toBe("ready");
+  expect(review.coverage.assigned).toHaveLength(6);
   expect(review.connectivity.airwires).toEqual([]);
   expect(review.reviewId).toBe(drafts.getReview()?.reviewId);
-  expect(drafts.getReview()?.blockers).toContainEqual(
-    expect.objectContaining({ code: "unknown_function" }),
-  );
+  expect(drafts.getReview()?.blockers).toEqual([]);
   expect(project.document.components).toEqual([]);
   await call(tools, "place_components", { ...token(review), components }, true);
   const accepted = await drafts.accept(review.draftId, project, (patch) =>
@@ -592,6 +597,14 @@ test("a package with a matching value stays unknown beside a verified part", asy
   expect(checks.coverage.missingRequired).toHaveLength(6);
   expect(checks.coverage.unassignedOptional).toMatchObject([{ pinNumber: "S1", deviceId: usb }]);
   expect(parts.components[1].pads.filter((p: Pad) => p.number === "A12")).toHaveLength(1);
+  const review = await call(tools, "submit_proposal", token(checks));
+  expect(review.completion).toBe("incomplete");
+  expect(review.blockers).toContainEqual(
+    expect.objectContaining({
+      code: "unknown_function",
+      itemIds: [parts.components[0].id],
+    }),
+  );
 });
 
 test("generic shared lands reject conflicting aliases atomically and route using the secondary alias", async () => {
@@ -735,4 +748,38 @@ test("a routed connector fixture with only optional shell pins open passes revie
   expect(review.blockers).toEqual([]);
   expect(review.completion).toBe("ready");
   expect(drafts.getReview()?.completion).toBe("ready");
+});
+
+test("net width constraints survive assignment and reject incompatible reuse", async () => {
+  const { tools } = setup();
+  const current = token(await call(tools, "inspect_board", {}));
+  const parts = await call(tools, "place_components", {
+    ...current,
+    components: [
+      { partId: "chip", value: "1k", at: { x: 15, y: 10 } },
+      { partId: "chip", value: "10uF", at: { x: 15, y: 20 } },
+    ],
+  });
+  const pins = [pin(parts.components[0].id, "1"), pin(parts.components[1].id, "1")];
+  const power = { name: "VCC", minWidthMm: 0.4, pins };
+  const ground = { name: "GND", pins: pins.map((p) => pin(p.componentId, "2")) };
+  const assigned = await call(tools, "connect_pins", { ...token(parts), nets: [power, ground] });
+  expect(assigned.nets[0].minWidthMm).toBe(0.4);
+  const conflict = await call(
+    tools,
+    "connect_pins",
+    {
+      ...token(assigned),
+      nets: [{ ...power, minWidthMm: 0.25 }],
+    },
+    true,
+  );
+  expect(conflict.errors[0]).toMatchObject({ path: "minWidthMm", value: 0.25 });
+  const routed = await call(tools, "route_all", token(assigned));
+  const review = await call(tools, "submit_proposal", token(routed));
+  expect(review.drcAfter.errors).toBe(0);
+  expect(review.connectivity.airwires).toEqual([]);
+  expect(review.unassigned).toEqual([]);
+  expect(review.unknownFunctions).toHaveLength(4);
+  expect(review.completion).toBe("incomplete");
 });

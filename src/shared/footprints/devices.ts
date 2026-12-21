@@ -10,6 +10,7 @@ import type {
   PinCoverageReport,
   PinNetValidationIssue,
 } from "../../types.ts";
+import { BOARD_PIN_MAPS } from "./board-pin-maps.ts";
 import { generateFootprint } from "./catalog.ts";
 import type { FootprintParams } from "./ipc7351.ts";
 import {
@@ -94,6 +95,7 @@ const TP4057_42_SOT236: DeviceDefinition = {
     },
   ],
   source: {
+    kind: "datasheet",
     manufacturer: "NanJing Top Power ASIC Corp.",
     mpn: "TP4057-42-SOT236",
     document: "TP4057 (500mA Linear Li-Ion Battery Charger) Datasheet",
@@ -195,6 +197,7 @@ const GCT_USB4125_GF_A: DeviceDefinition = {
     },
   ],
   source: {
+    kind: "datasheet",
     manufacturer: "Global Connector Technology, Ltd (GCT)",
     mpn: "USB4125-GF-A",
     document: "USB4125 Type C Receptacle, Horizontal, SMT, For Power Charging Only",
@@ -214,7 +217,11 @@ const GCT_USB4125_GF_A: DeviceDefinition = {
   },
 };
 
-const DEVICES: readonly DeviceDefinition[] = [TP4057_42_SOT236, GCT_USB4125_GF_A];
+const DEVICES: readonly DeviceDefinition[] = [
+  TP4057_42_SOT236,
+  GCT_USB4125_GF_A,
+  ...BOARD_PIN_MAPS,
+];
 
 const DEVICES_BY_ID = new Map(DEVICES.map((device) => [device.id, device]));
 
@@ -253,7 +260,7 @@ function scoreDevice(device: DeviceDefinition, tokens: string[], phrase: string)
   }
   if (
     device.id.toLowerCase() === phrase ||
-    device.source.mpn.toLowerCase() === phrase ||
+    device.source.mpn?.toLowerCase() === phrase ||
     device.defaultValue.toLowerCase() === phrase
   ) {
     return 3;
@@ -261,7 +268,7 @@ function scoreDevice(device: DeviceDefinition, tokens: string[], phrase: string)
   const exactToken = tokens.some(
     (token) =>
       device.keywords.includes(token) ||
-      device.source.mpn.toLowerCase().includes(token) ||
+      device.source.mpn?.toLowerCase().includes(token) ||
       device.packageName.toLowerCase() === token,
   );
   return exactToken ? 2 : 1;
