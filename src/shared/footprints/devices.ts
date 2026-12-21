@@ -102,7 +102,7 @@ const TP4057_42_SOT236: DeviceDefinition = {
     verifiedAt: "2026-12-21",
     limitations: [
       "Verified specifically for NanJing Top Power ASIC Corp. TP4057-42-SOT236 (4.2V float, marking 57bM, SOT-23-6L, REV_2.2); other TP4057 vendors, voltage options, or packages are not verified by this entry.",
-      "Mapped onto the generic IPC-7351B SOT-23-6 land pattern (height 1.45 mm vs datasheet A max 1.250 mm; span 2.6-3.0 mm vs datasheet E1 2.65-2.95 mm); confirm mechanical land geometry before production.",
+      "IPC-7351B SOT-23-6 land pattern matches datasheet pitch (0.95 mm), lead span (E1 2.65-2.95 mm), lead dimensions (L 0.30-0.60 mm, b 0.30-0.50 mm), and counterclockwise pin 1-6 order; 3D body height uses conservative 1.45 mm vs datasheet A max 1.250 mm.",
       "Datasheet page 4 contains an erratum in the STDBY text; pages 2, 3, 5, 7, and 9 confirm STDBY pulls low on charge termination/standby.",
     ],
   },
@@ -120,9 +120,9 @@ const GCT_USB4125_GF_A: DeviceDefinition = {
   category: "connector-usb",
   refPrefix: "J",
   defaultValue: "USB4125-GF-A",
-  packageName: "USB-C-6P",
-  footprintFamily: "usb-c",
-  footprintParams: { pins: "6", mount: "hybrid", profile: "standard" },
+  packageName: "USB4125",
+  footprintFamily: "gct-usb4125",
+  footprintParams: {},
   keywords: [
     "usb-c",
     "type-c",
@@ -138,38 +138,20 @@ const GCT_USB4125_GF_A: DeviceDefinition = {
   ],
   pins: [
     {
-      number: "A12",
+      number: "B12",
       name: "GND",
       function: "Ground return",
       direction: "ground",
       requirement: "required",
-      landNumber: "A12",
+      landNumber: "B12",
     },
     {
-      number: "B1",
-      name: "GND",
-      function: "Ground return (shared land with A12)",
-      direction: "ground",
-      requirement: "required",
-      landNumber: "A12",
-      notes: "Shared physical land on generic usb-c 6P footprint; USB4125 populates A12.",
-    },
-    {
-      number: "A9",
+      number: "B9",
       name: "VBUS",
-      function: "USB bus power (3.00A max collectively with B9)",
+      function: "USB bus power (3.00A max collectively with A9)",
       direction: "power-out",
       requirement: "required",
-      landNumber: "A9",
-    },
-    {
-      number: "B4",
-      name: "VBUS",
-      function: "USB bus power (shared land with A9)",
-      direction: "power-out",
-      requirement: "required",
-      landNumber: "A9",
-      notes: "Shared physical land on generic usb-c 6P footprint; USB4125 populates A9.",
+      landNumber: "B9",
     },
     {
       number: "A5",
@@ -188,38 +170,20 @@ const GCT_USB4125_GF_A: DeviceDefinition = {
       landNumber: "B5",
     },
     {
-      number: "B9",
+      number: "A9",
       name: "VBUS",
-      function: "USB bus power (3.00A max collectively with A9)",
+      function: "USB bus power (3.00A max collectively with B9)",
       direction: "power-out",
       requirement: "required",
-      landNumber: "B9",
+      landNumber: "A9",
     },
     {
-      number: "A4",
-      name: "VBUS",
-      function: "USB bus power (shared land with B9)",
-      direction: "power-out",
-      requirement: "required",
-      landNumber: "B9",
-      notes: "Shared physical land on generic usb-c 6P footprint; USB4125 populates B9.",
-    },
-    {
-      number: "B12",
+      number: "A12",
       name: "GND",
       function: "Ground return",
       direction: "ground",
       requirement: "required",
-      landNumber: "B12",
-    },
-    {
-      number: "A1",
-      name: "GND",
-      function: "Ground return (shared land with B12)",
-      direction: "ground",
-      requirement: "required",
-      landNumber: "B12",
-      notes: "Shared physical land on generic usb-c 6P footprint; USB4125 populates B12.",
+      landNumber: "A12",
     },
     {
       number: "S1",
@@ -238,9 +202,9 @@ const GCT_USB4125_GF_A: DeviceDefinition = {
     url: "https://gct.co/files/drawings/usb4125.pdf",
     verifiedAt: "2026-12-21",
     limitations: [
-      "Electrical pin functions (A5=CC1, B5=CC2, A9/B9=VBUS, A12/B12=GND, SHELL=GND) verified from GCT USB4125 Rev A6 drawing (product page https://gct.co/product/usb4125).",
-      "Mapped onto the generic parametric usb-c 6P hybrid footprint; mechanical dimensions differ from the GCT USB4125 recommended PCB layout (GCT uses single-sided B12/B9/A5/B5/A9/A12 pads at x=+/-2.75/+/-1.52/+/-0.50 mm, 3.80 mm stake row spacing, and no NPTH pegs, whereas generic usb-c 6P uses 1.0 mm contact pitch, shared outer aliases, 4.18 mm stake spacing, and two 0.65 mm NPTH pegs). Verify mechanical footprint against manufacturer drawing before fabrication.",
-      "Power-only 6-contact receptacle without USB 2.0 (D+/D-) or SuperSpeed data lines; standalone power-sink use requires independent 5.1k Rd resistors on CC1 (A5) and CC2 (B5).",
+      "Pinout, orientation, and recommended PCB land pattern verified directly from GCT USB4125 Rev A6 drawing (product page https://gct.co/product/usb4125).",
+      "USB4125-GF-A uses 1.00 mm shell stake length (suitable for thin PCBs; use USB4125-GF-A-0190 for 1.90 mm stakes on 1.6 mm PCBs; PCB land pattern is identical).",
+      "Power-only 6-contact receptacle with one contact per land (B12, B9, A5, B5, A9, A12) and no USB 2.0/SuperSpeed data lines; standalone power-sink use requires independent 5.1k Rd resistors on A5 and B5.",
     ],
   },
   sourcing: {
@@ -250,185 +214,7 @@ const GCT_USB4125_GF_A: DeviceDefinition = {
   },
 };
 
-const GCT_USB4110_GF_A: DeviceDefinition = {
-  id: "gct-usb4110-gf-a",
-  name: "GCT USB4110-GF-A 16-Contact USB-C USB 2.0 Receptacle",
-  description: "Top-mount SMT 16-contact USB Type-C receptacle for USB 2.0 and power",
-  category: "connector-usb",
-  refPrefix: "J",
-  defaultValue: "USB4110-GF-A",
-  packageName: "USB-C-16P",
-  footprintFamily: "usb-c",
-  footprintParams: { pins: "16", mount: "smd", profile: "standard" },
-  keywords: [
-    "usb-c",
-    "type-c",
-    "usb4110",
-    "usb4110-gf-a",
-    "gct",
-    "16p",
-    "16-pin",
-    "usb2",
-    "receptacle",
-  ],
-  pins: [
-    {
-      number: "A1",
-      name: "GND",
-      function: "Ground return",
-      direction: "ground",
-      requirement: "required",
-      landNumber: "A1",
-    },
-    {
-      number: "B12",
-      name: "GND",
-      function: "Ground return (shared land with A1)",
-      direction: "ground",
-      requirement: "required",
-      landNumber: "A1",
-    },
-    {
-      number: "A4",
-      name: "VBUS",
-      function: "USB bus power (5.00A max collectively)",
-      direction: "power-out",
-      requirement: "required",
-      landNumber: "A4",
-    },
-    {
-      number: "B9",
-      name: "VBUS",
-      function: "USB bus power (shared land with A4)",
-      direction: "power-out",
-      requirement: "required",
-      landNumber: "A4",
-    },
-    {
-      number: "B8",
-      name: "SBU2",
-      function: "Sideband Use 2",
-      direction: "bidirectional",
-      requirement: "optional",
-      landNumber: "B8",
-    },
-    {
-      number: "A5",
-      name: "CC1",
-      function: "Configuration Channel 1",
-      direction: "bidirectional",
-      requirement: "required",
-      landNumber: "A5",
-    },
-    {
-      number: "B7",
-      name: "Dn2",
-      function: "USB 2.0 Data Negative (side B)",
-      direction: "bidirectional",
-      requirement: "optional",
-      landNumber: "B7",
-    },
-    {
-      number: "A6",
-      name: "Dp1",
-      function: "USB 2.0 Data Positive (side A)",
-      direction: "bidirectional",
-      requirement: "optional",
-      landNumber: "A6",
-    },
-    {
-      number: "A7",
-      name: "Dn1",
-      function: "USB 2.0 Data Negative (side A)",
-      direction: "bidirectional",
-      requirement: "optional",
-      landNumber: "A7",
-    },
-    {
-      number: "B6",
-      name: "Dp2",
-      function: "USB 2.0 Data Positive (side B)",
-      direction: "bidirectional",
-      requirement: "optional",
-      landNumber: "B6",
-    },
-    {
-      number: "A8",
-      name: "SBU1",
-      function: "Sideband Use 1",
-      direction: "bidirectional",
-      requirement: "optional",
-      landNumber: "A8",
-    },
-    {
-      number: "B5",
-      name: "CC2",
-      function: "Configuration Channel 2",
-      direction: "bidirectional",
-      requirement: "required",
-      landNumber: "B5",
-    },
-    {
-      number: "B4",
-      name: "VBUS",
-      function: "USB bus power (5.00A max collectively)",
-      direction: "power-out",
-      requirement: "required",
-      landNumber: "B4",
-    },
-    {
-      number: "A9",
-      name: "VBUS",
-      function: "USB bus power (shared land with B4)",
-      direction: "power-out",
-      requirement: "required",
-      landNumber: "B4",
-    },
-    {
-      number: "B1",
-      name: "GND",
-      function: "Ground return",
-      direction: "ground",
-      requirement: "required",
-      landNumber: "B1",
-    },
-    {
-      number: "A12",
-      name: "GND",
-      function: "Ground return (shared land with B1)",
-      direction: "ground",
-      requirement: "required",
-      landNumber: "B1",
-    },
-    {
-      number: "S1",
-      name: "SHELL",
-      function: "Metallic shield pads (datasheet pin table lists GND)",
-      direction: "shield",
-      requirement: "optional",
-      landNumber: "S1",
-    },
-  ],
-  source: {
-    manufacturer: "Global Connector Technology, Ltd (GCT)",
-    mpn: "USB4110-GF-A",
-    document: "USB4110 USB Type C Receptacle for USB 2.0, SMT Type, PCB Top Mount",
-    revision: "B4",
-    url: "https://gct.co/files/drawings/usb4110.pdf",
-    verifiedAt: "2026-12-21",
-    limitations: [
-      "Electrical pin functions and shared land pairs (A1/B12, A4/B9, B4/A9, B1/A12) verified from GCT USB4110 Rev B4 drawing (product page https://gct.co/product/usb4110).",
-      "Mapped onto the generic parametric usb-c 16P smd footprint; pad lengths (1.45 mm vs GCT 1.15 mm), outer contact centers (+/-3.25/+/-2.45 mm vs GCT +/-3.20/+/-2.40 mm), and shield pad geometry differ from the GCT USB4110 recommended PCB layout. Verify mechanical footprint against manufacturer drawing before fabrication.",
-    ],
-  },
-  sourcing: {
-    manufacturer: "Global Connector Technology, Ltd (GCT)",
-    mpn: "USB4110-GF-A",
-    description: "16-contact top-mount SMT USB Type-C USB 2.0 receptacle",
-  },
-};
-
-const DEVICES: readonly DeviceDefinition[] = [TP4057_42_SOT236, GCT_USB4125_GF_A, GCT_USB4110_GF_A];
+const DEVICES: readonly DeviceDefinition[] = [TP4057_42_SOT236, GCT_USB4125_GF_A];
 
 const DEVICES_BY_ID = new Map(DEVICES.map((device) => [device.id, device]));
 
@@ -489,6 +275,23 @@ export function searchDevices(query: string): DeviceSearchHit[] {
     .toSorted((a, b) => b.score - a.score);
 }
 
+function assertCompatibleOverrides(
+  device: DeviceDefinition,
+  overrides: Partial<FootprintParams>,
+): void {
+  for (const [key, value] of Object.entries(overrides)) {
+    if (
+      value !== undefined &&
+      Object.hasOwn(device.footprintParams, key) &&
+      device.footprintParams[key] !== value
+    ) {
+      throw new Error(
+        `Cannot override fixed footprint parameter ${key} on verified device ${device.id}`,
+      );
+    }
+  }
+}
+
 export function generateDeviceFootprint(
   deviceId: string,
   paramOverrides: Partial<FootprintParams> = {},
@@ -497,6 +300,7 @@ export function generateDeviceFootprint(
   if (!device) {
     throw new Error(`Unknown device ${deviceId}`);
   }
+  assertCompatibleOverrides(device, paramOverrides);
   return generateFootprint(device.footprintFamily, {
     ...device.footprintParams,
     ...paramOverrides,

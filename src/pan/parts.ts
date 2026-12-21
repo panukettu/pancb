@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { generateFootprint, listFootprintFamilies } from "../shared/footprints/catalog.ts";
+import { validateComponentPinNets } from "../shared/footprints/devices.ts";
 import type { FamilyGroup, ParamSpec } from "../shared/footprints/ipc7351.ts";
 import {
   applyBoardPatch,
@@ -108,13 +109,9 @@ export function validatePinNets(
   fp: EmbeddedFootprint,
   pinNets: ComponentInstance["pinNets"],
 ) {
-  for (const [pin, netId] of Object.entries(pinNets)) {
-    if (!fp.pads.some((pad) => pad.number === pin && pad.mount !== "npth")) {
-      throw new Error(`Unknown pin ${pin} on ${fp.name}`);
-    }
-    if (!doc.nets.some((net) => net.id === netId)) {
-      throw new Error(`Unknown net ${netId} for pin ${pin} on ${fp.name}.`);
-    }
+  const [issue] = validateComponentPinNets(doc, fp, pinNets);
+  if (issue) {
+    throw new Error(issue.message);
   }
 }
 

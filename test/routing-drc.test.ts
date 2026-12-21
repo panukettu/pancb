@@ -885,3 +885,56 @@ test("a plated endpoint can land directly on bottom without an extra via", () =>
   expect(done.routes.vias).toEqual([]);
   expect(runDrc(done).violations).toEqual([]);
 });
+
+test("autoroute resolves shared USB-C logical aliases without false blockers or duplicate tracks", () => {
+  const doc = createEmptyBoard();
+  doc.nets.push({ id: "gnd", name: "GND", netClass: "power" });
+  const usbc = generateFootprint("usb-c", { pins: "6" });
+  const tp = footprint();
+  doc.footprints[usbc.id] = usbc;
+  doc.footprints[tp.id] = tp;
+  doc.components.push(
+    {
+      id: "J1",
+      ref: "J1",
+      value: "USB-C-6P",
+      footprintId: usbc.id,
+      x: 20,
+      y: 20,
+      side: "top",
+      rotDeg: 0,
+      mount: usbc.mount,
+      locked: false,
+      dnp: false,
+      pinNets: { B1: "gnd" },
+    },
+    part("TP1", 10, 24.045, "gnd"),
+  );
+
+  // Two aliases of the exact same physical land are already joined
+  const sameLand = routing.routeConnection(
+    doc,
+    { componentId: "J1", number: "A12" },
+    { componentId: "J1", number: "B1" },
+  );
+  expect(sameLand.blockers).toEqual([]);
+  expect(sameLand.ops).toEqual([]);
+
+  // Routing by secondary alias B1 connects J1's A12/B1 land to TP1 cleanly
+  const viaAlias = routing.routeConnection(
+    doc,
+    { componentId: "J1", number: "B1" },
+    { componentId: "TP1", number: "1" },
+  );
+  expect(viaAlias.blockers).toEqual([]);
+  const done = routed(doc, viaAlias);
+  expect(done.routes.tracks.length).toBeGreaterThan(0);
+  expect(pinRouting(done).get("J1")?.get("A12")).toBe("Connected");
+  expect(pinRouting(done).get("J1")?.get("B1")).toBe("Connected");
+  expect(runDrc(done).violations).toEqual([]);
+
+  // routeNet also connects when only the secondary alias is present in pinNets
+  const byNet = routing.routeNet(doc, "gnd");
+  expect(byNet.blockers).toEqual([]);
+  expect(routed(doc, byNet).routes.tracks.length).toBeGreaterThan(0);
+});

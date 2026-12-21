@@ -445,6 +445,109 @@ function usbCUprightModel(base: number, height: number): BodyPrimitive3D[] {
 
 const USB_C_PEGS = [-2.89, 2.89].map((x) => npthPad({ at: { x, y: 2.6 }, drill: 0.65 }));
 
+const GCT_USB4125_SHELL: Size = { w: 8.94, h: 3.16 };
+const GCT_USB4125_DEPTH = 6.8;
+const GCT_USB4125_FRONT = -GCT_USB4125_DEPTH / 2;
+const GCT_USB4125_CONTACTS: [string, number, number][] = [
+  ["B12", -2.75, 0.8],
+  ["B9", -1.52, 0.76],
+  ["A5", -0.5, 0.7],
+  ["B5", 0.5, 0.7],
+  ["A9", 1.52, 0.76],
+  ["A12", 2.75, 0.8],
+];
+const GCT_USB4125_STAKES: ShieldLeg[] = [
+  { at: { x: 4.32, y: GCT_USB4125_FRONT + 2.6 }, size: { w: 1.1, h: 1.7 }, drill: 0.6, slot: 1.2 },
+  {
+    at: { x: 4.32, y: GCT_USB4125_FRONT + 2.6 + 3.8 },
+    size: { w: 1.1, h: 1.7 },
+    drill: 0.6,
+    slot: 1.2,
+  },
+];
+
+function gctUsb4125Model(): BodyPrimitive3D[] {
+  return [
+    ...stadiumY({
+      name: "shell",
+      yStart: GCT_USB4125_FRONT,
+      depth: GCT_USB4125_DEPTH,
+      width: GCT_USB4125_SHELL.w,
+      height: GCT_USB4125_SHELL.h,
+      zBottom: 0,
+      color: COLORS.metal,
+    }),
+    ...stadiumY({
+      name: "mouth",
+      yStart: GCT_USB4125_FRONT - 0.04,
+      depth: 0.08,
+      width: 8.34,
+      height: 2.56,
+      zBottom: 0.3,
+      color: MOUTH_COLOR,
+    }),
+    ...stadiumY({
+      name: "tongue",
+      yStart: GCT_USB4125_FRONT - 0.07,
+      depth: 0.06,
+      width: 6.7,
+      height: 0.56,
+      zBottom: 1.3,
+      color: TONGUE_COLOR,
+    }),
+  ];
+}
+
+function gctUsb4125Pads(): Pad[] {
+  const contactY = GCT_USB4125_FRONT + 2.6 + 3.8 + 0.68 - 1.2 / 2;
+  return [
+    ...GCT_USB4125_CONTACTS.map(([number, x, w]) =>
+      smdPad({ number, at: { x, y: contactY }, size: { w, h: 1.2 }, shape: "rect" }),
+    ),
+    ...GCT_USB4125_STAKES.flatMap((leg) => [-1, 1].map((sign) => legPad(leg, sign, false))),
+  ];
+}
+
+const GCT_USB4125_BODY: BodySpec = {
+  size: { w: GCT_USB4125_SHELL.w, h: GCT_USB4125_DEPTH },
+  at: { x: 0, y: 0 },
+  height: GCT_USB4125_SHELL.h,
+  standoff: 0,
+  color: COLORS.metal,
+};
+
+const GCT_USB4125_PLUG = cutoutBox({
+  at: { x: 0, y: GCT_USB4125_FRONT - 10 },
+  z: GCT_USB4125_SHELL.h / 2 - USB_C.plug.h / 2,
+  size: { w: USB_C.plug.w, h: 20 },
+  dz: USB_C.plug.h,
+  name: "usb-c-plug",
+});
+
+function generateGctUsb4125(): EmbeddedFootprint {
+  const pads = gctUsb4125Pads();
+  const solids = gctUsb4125Model();
+  const fp = assembleFootprint({
+    name: "USB_C_Receptacle_GCT_USB4125",
+    family: "gct-usb4125",
+    packageKey: "gct-usb4125",
+    mount: deriveMount(pads),
+    pads,
+    body: GCT_USB4125_BODY,
+    courtyardExcess: 0.25,
+    cutoutTools: [GCT_USB4125_PLUG],
+  });
+  return {
+    ...fp,
+    model3d: {
+      ...fp.model3d,
+      bodyHeightMm: mm(unionBounds3D(solids).maxZ),
+      envelopes: solids,
+      detailed: solids,
+    },
+  };
+}
+
 function generateUsbC(params: FootprintParams): EmbeddedFootprint {
   const pins = text(params, "pins");
   const plan = portPlan(params, USB_C);
@@ -558,6 +661,15 @@ export const USB_FAMILIES: FootprintFamily[] = [
       { key: "profile", kind: "enum", default: "standard", options: Object.keys(USB_C.profiles) },
     ],
     generate: generateUsbC,
+  },
+  {
+    id: "gct-usb4125",
+    label: "GCT USB4125 6-contact USB-C receptacle",
+    group: "connectors",
+    mount: "hybrid",
+    keywords: ["usb", "type-c", "usb-c", "usb4125", "gct", "6p", "6-pin", "power", "receptacle"],
+    params: [],
+    generate: generateGctUsb4125,
   },
   {
     id: "micro-usb",

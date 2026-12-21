@@ -8,6 +8,7 @@ import type {
   Net,
 } from "../../types.ts";
 import { runDrc } from "../drc/drc.ts";
+import { padMatchesPin } from "../footprints/pads.ts";
 import { computeConnectivity, distance, getBoardCopper, nm, type Copper } from "./connectivity.ts";
 import {
   defaultPitch,
@@ -109,7 +110,11 @@ function padRef(pad: Copper): PadRef {
 
 function padAt(doc: BoardDocument, ref: PadRef) {
   return getBoardCopper(doc).route.find(
-    (p) => p.kind === "pad" && p.id === ref.componentId && p.pad?.number === ref.number,
+    (p) =>
+      p.kind === "pad" &&
+      p.id === ref.componentId &&
+      p.pad !== undefined &&
+      padMatchesPin(p.pad, ref.number),
   );
 }
 
