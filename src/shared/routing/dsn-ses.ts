@@ -1,6 +1,7 @@
 import type {
   BoardDocument,
   BoardOp,
+  ComponentInstance,
   CopperLayer,
   EmbeddedFootprint,
   Net,
@@ -9,6 +10,7 @@ import type {
   Via,
 } from "../../types.ts";
 import { edgeCuts } from "../art/edge-cuts.ts";
+import { resolvePadNetId } from "../footprints/pads.ts";
 import {
   clearance,
   contourPoints,
@@ -88,12 +90,21 @@ function placement(doc: BoardDocument) {
 function pinName(name: string) {
   return /^[a-z0-9_.]+$/iu.test(name) ? name : quote(name);
 }
+function componentNetPins(doc: BoardDocument, c: ComponentInstance, netId: string): string[] {
+  const fp = doc.footprints[c.footprintId];
+  if (!fp) {
+    return [];
+  }
+  const refs = fp.pads
+    .filter(
+      (pad) => pad.number && pad.mount !== "npth" && resolvePadNetId(pad, c.pinNets) === netId,
+    )
+    .map((pad) => `${pinName(c.ref)}-${pinName(pad.number)}`);
+  return [...new Set(refs)];
+}
+
 function networkNet(doc: BoardDocument, n: Net) {
-  const pins = doc.components.flatMap((c) =>
-    Object.entries(c.pinNets)
-      .filter(([, id]) => id === n.id)
-      .map(([pin]) => `${pinName(c.ref)}-${pinName(pin)}`),
-  );
+  const pins = doc.components.flatMap((c) => componentNetPins(doc, c, n.id));
   const width = Math.max(n.minWidthMm ?? 0, doc.rules.minTrackWidthMm);
   const via = insertLayerSwitchVia(doc, n.id, { x: 0, y: 0 }, "F.Cu", "B.Cu");
   return `(net ${quote(n.name)} (pins ${pins.join(" ")}))
