@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { runDrc } from "../../shared/drc/drc.ts";
 import { circuitComponents, type LogicalPin } from "../../shared/electrical.ts";
+import { deviceSourcingIssue } from "../../shared/footprints/devices.ts";
 import {
   checkBoardPinCoverage,
   getDevice,
@@ -92,6 +93,15 @@ function assignmentBlockers(doc: BoardDocument): DraftBlocker[] {
   });
 }
 
+function sourcingBlockers(doc: BoardDocument): DraftBlocker[] {
+  return doc.components.flatMap((c) => {
+    const issue = deviceSourcingIssue(c);
+    return issue
+      ? [{ code: issue.code, message: `${c.ref} ${issue.message}`, itemIds: [c.id] }]
+      : [];
+  });
+}
+
 function islands(doc: BoardDocument) {
   const { copper, groups } = getBoardCopper(doc);
   const pads = copper.filter((item) => item.kind === "pad");
@@ -113,6 +123,7 @@ function check(doc: BoardDocument, assignments: DraftBlocker[]) {
   const blockers: DraftBlocker[] = [
     ...coverageBlockers(coverage, pins),
     ...assignments,
+    ...sourcingBlockers(doc),
     ...errors.map(({ code, message, itemIds }) => ({ code, message, itemIds })),
   ];
   return {
@@ -201,7 +212,7 @@ export const checkTools = {
     refill(workingDocument),
   ),
   validate_board: tool(
-    "Refill zones and check pin coverage, mapping evidence, connectivity and DRC.",
+    "Refill zones and check pin coverage, mapping evidence, fixed MPNs, connectivity and DRC.",
     stamp,
     validate,
   ),

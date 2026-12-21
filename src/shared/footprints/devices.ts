@@ -115,13 +115,9 @@ const TP4057_42_SOT236: DeviceDefinition = {
   },
 };
 
-const GCT_USB4125_GF_A: DeviceDefinition = {
-  id: "gct-usb4125-gf-a",
-  name: "GCT USB4125-GF-A 6-Contact USB-C Power Receptacle",
-  description: "Horizontal hybrid SMT 6-contact USB Type-C receptacle for power charging only",
+const GCT_USB4125 = {
   category: "connector-usb",
   refPrefix: "J",
-  defaultValue: "USB4125-GF-A",
   packageName: "USB4125",
   footprintFamily: "gct-usb4125",
   footprintParams: {},
@@ -129,7 +125,6 @@ const GCT_USB4125_GF_A: DeviceDefinition = {
     "usb-c",
     "type-c",
     "usb4125",
-    "usb4125-gf-a",
     "gct",
     "6p",
     "6-pin",
@@ -137,6 +132,9 @@ const GCT_USB4125_GF_A: DeviceDefinition = {
     "power",
     "charging",
     "receptacle",
+    "horizontal",
+    "hybrid",
+    "smt",
   ],
   pins: [
     {
@@ -195,35 +193,49 @@ const GCT_USB4125_GF_A: DeviceDefinition = {
       requirement: "optional",
       landNumber: "S1",
     },
-  ],
-  source: {
-    kind: "datasheet",
-    manufacturer: "Global Connector Technology, Ltd (GCT)",
-    mpn: "USB4125-GF-A",
-    document: "USB4125 Type C Receptacle, Horizontal, SMT, For Power Charging Only",
-    revision: "A6",
-    url: "https://gct.co/files/drawings/usb4125.pdf",
-    verifiedAt: "2026-12-21",
-    limitations: [
-      "Pinout, orientation, and recommended PCB land pattern verified directly from GCT USB4125 Rev A6 drawing (product page https://gct.co/product/usb4125).",
-      "USB4125-GF-A uses 1.00 mm shell stake length (suitable for thin PCBs; use USB4125-GF-A-0190 for 1.90 mm stakes on 1.6 mm PCBs; PCB land pattern is identical).",
-      "Power-only 6-contact receptacle with one contact per land (B12, B9, A5, B5, A9, A12) and no USB 2.0/SuperSpeed data lines; standalone power-sink use requires independent 5.1k Rd resistors on A5 and B5.",
-    ],
-  },
-  sourcing: {
-    manufacturer: "Global Connector Technology, Ltd (GCT)",
-    mpn: "USB4125-GF-A",
-    description: "6-contact horizontal hybrid SMT USB Type-C power-only receptacle",
-  },
+  ] satisfies DevicePin[],
 };
+
+function usb4125(mpn: string, stakeMm: number): DeviceDefinition {
+  const manufacturer = "Global Connector Technology, Ltd (GCT)";
+  const description = `6-contact USB-C power receptacle with ${stakeMm.toFixed(2)} mm shell stakes`;
+  return {
+    ...GCT_USB4125,
+    id: `gct-${mpn.toLowerCase()}`,
+    name: `GCT ${mpn} 6-Contact USB-C Power Receptacle`,
+    description,
+    defaultValue: mpn,
+    source: {
+      kind: "datasheet",
+      manufacturer,
+      mpn,
+      document: "USB4125 Type C Receptacle, Horizontal, SMT, For Power Charging Only",
+      revision: "A6",
+      url: "https://gct.co/files/drawings/usb4125.pdf",
+      verifiedAt: "2026-12-22",
+      limitations: [
+        "GCT sheet 1 gives one recommended PCB layout. Its ordering grid specifies 1.00 mm shell stakes for a blank suffix and 1.90 mm for 0190. Check mechanical fit separately.",
+        "Power-only 6-contact receptacle with one contact per land (B12, B9, A5, B5, A9, A12) and no USB 2.0/SuperSpeed data lines. Standalone power-sink use requires independent 5.1k Rd resistors on A5 and B5.",
+      ],
+    },
+    sourcing: { manufacturer, mpn, description },
+  };
+}
 
 const DEVICES: readonly DeviceDefinition[] = [
   TP4057_42_SOT236,
-  GCT_USB4125_GF_A,
+  usb4125("USB4125-GF-A", 1),
+  usb4125("USB4125-GF-A-0190", 1.9),
   ...BOARD_PIN_MAPS,
 ];
 
 const DEVICES_BY_ID = new Map(DEVICES.map((device) => [device.id, device]));
+
+const DEVICES_BY_MPN = new Map(
+  DEVICES.flatMap(({ source, id }) =>
+    source.kind === "datasheet" ? [[source.mpn.toUpperCase(), id] as const] : [],
+  ),
+);
 
 export function listDevices(): readonly DeviceDefinition[] {
   return DEVICES;
@@ -231,6 +243,39 @@ export function listDevices(): readonly DeviceDefinition[] {
 
 export function getDevice(deviceId: string): DeviceDefinition | undefined {
   return DEVICES_BY_ID.get(deviceId);
+}
+
+function conflictingMpn({ sourcing, value }: ComponentInstance, expected: string) {
+  const supplied = sourcing?.mpn?.trim();
+  if (supplied && supplied.toUpperCase() !== expected) {
+    return { field: "sourcing.mpn", value: supplied, actual: supplied.toUpperCase() };
+  }
+  const tokens = value.toUpperCase().match(/[A-Z0-9]+(?:-[A-Z0-9]+)*/gu) ?? [];
+  const actual = tokens.find((code) => code !== expected && DEVICES_BY_MPN.has(code));
+  return actual ? { field: "value", value, actual } : undefined;
+}
+
+export function deviceSourcingIssue(component: ComponentInstance) {
+  const device = component.deviceId ? getDevice(component.deviceId) : undefined;
+  if (device?.source.kind !== "datasheet") {
+    return undefined;
+  }
+  const { mpn } = device.source;
+  const conflict = conflictingMpn(component, mpn.toUpperCase());
+  if (!conflict) {
+    return undefined;
+  }
+  const { field, value, actual } = conflict;
+  const alternative = DEVICES_BY_MPN.get(actual);
+  const correction = alternative
+    ? `Select partId ${alternative} for ${actual} or use ${mpn} for ${device.id}.`
+    : `Use ${mpn} for ${device.id} or select a device with matching sourcing.`;
+  return {
+    code: "sourcing_mismatch",
+    field,
+    value,
+    message: `${field} specifies ${actual}. ${correction}`,
+  };
 }
 
 function deviceSearchText(device: DeviceDefinition): string {

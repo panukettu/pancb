@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { deviceSourcingIssue } from "../../shared/footprints/devices.ts";
 import {
   generateDeviceFootprint,
   generateFootprint,
@@ -120,6 +121,7 @@ function search(query: string, limit: number) {
   const verified = devices.slice(0, limit).map((device) => ({
     ...device,
     partId: device.id,
+    fixedMpn: device.source.mpn,
     mapping: "verified",
     params: parameters(device.footprintFamily, device.footprintParams),
   }));
@@ -176,6 +178,10 @@ function build(doc: BoardDocument, p: Placement, op: number) {
 function instance(doc: BoardDocument, p: Placement, op: number) {
   try {
     const { component: c, footprint } = build(doc, p, op);
+    const issue = deviceSourcingIssue(c);
+    if (issue) {
+      fail(issue.code, issue.message, issue.field, issue.value, op);
+    }
     return { component: { ...c, ref: p.ref ?? c.ref }, footprint };
   } catch (error) {
     if (error instanceof RequestError) {
@@ -235,7 +241,7 @@ function move(doc: BoardDocument, moves: z.infer<typeof movement>[]) {
 
 export const partTools = {
   search_parts: tool(
-    "Find verified devices and generic footprints. Use the returned partId for placement.",
+    "Find devices and footprints. Use the partId matching the exact fixedMpn when specified.",
     z.strictObject({ query: z.string(), limit: z.int().min(1).max(50).default(10) }),
     (_, args) => ({ data: { parts: search(args.query, args.limit) } }),
   ),
@@ -254,6 +260,7 @@ export const partTools = {
           courtyard,
           mount,
           device,
+          fixedMpn: device?.source.mpn,
           mapping: device ? "verified" : "unknown",
           parameters: parameters(device?.footprintFamily ?? args.partId, device?.footprintParams),
         },
@@ -261,7 +268,7 @@ export const partTools = {
     },
   ),
   place_components: edit(
-    "Place catalog parts in mm. Omit at for automatic placement, or use relativeTo with a component ID.",
+    "Place catalog parts in mm. Omit at for automatic placement, or use relativeTo with a component ID. A custom value cannot change a fixed MPN.",
     stamp.extend({ components: z.array(placement).min(1) }),
     ({ workingDocument }, args) => place(workingDocument, args.components),
   ),
