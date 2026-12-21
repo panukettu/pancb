@@ -19,6 +19,14 @@ import {
   type Budget,
 } from "./grid-search.ts";
 import { fillAllZones } from "./pours.ts";
+import {
+  editable,
+  operations,
+  protectedIds,
+  conflicts,
+  without,
+  type Conflict,
+} from "./recovery.ts";
 import { walkaroundRoute } from "./router.ts";
 
 export interface PadRef {
@@ -34,6 +42,24 @@ export interface RouteOptions {
   viaDrillMm?: number;
   gridMm?: number;
   maxNodes?: number;
+}
+
+export interface RouteProgress {
+  attempt: number;
+  netId: string;
+  netAirwires: number;
+  remainingAirwires: number;
+}
+
+export interface RouteOwnership {
+  draftRouteIds?: string[];
+  lockedRouteIds?: string[];
+}
+
+export interface RouteAllOptions extends RouteOptions, RouteOwnership {
+  netIds?: string[];
+  maxRetries?: number;
+  onProgress?: (event: RouteProgress) => void;
 }
 
 export interface RouteBlocker {
@@ -91,24 +117,6 @@ function islands(doc: BoardDocument, netId: string) {
   const { copper, groups } = getBoardCopper(doc);
   const pads = copper.filter((p) => p.kind === "pad" && p.netId === netId);
   return [...Map.groupBy(pads, (p) => groups.root(p)).values()];
-}
-
-function operations(before: BoardDocument, after: BoardDocument) {
-  const ops: BoardOp[] = [];
-  for (const track of after.routes.tracks.slice(before.routes.tracks.length)) {
-    ops.push({ op: "add-track", track });
-  }
-  for (const via of after.routes.vias.slice(before.routes.vias.length)) {
-    ops.push({ op: "add-via", via });
-  }
-  for (const [i, zone] of after.routes.zones.entries()) {
-    if (
-      JSON.stringify(zone.filledPolygons) !== JSON.stringify(before.routes.zones[i]?.filledPolygons)
-    ) {
-      ops.push({ op: "upsert-zone", zone });
-    }
-  }
-  return ops;
 }
 
 function netReport(state: State, netId: string, ops: BoardOp[], wires: Airwire[]): NetRoute {
@@ -368,5 +376,84 @@ export function routeNet(
 ): RouteResult {
   const state = initial(doc);
   joinNet(state, netId, options);
+  return result(doc, state, [netId]);
+}
+
+function priority(doc: BoardDocument, net: Net) {
+  const width = Math.max(doc.rules.minTrackWidthMm, net.minWidthMm ?? 0);
+  const gap = Math.max(doc.rules.minClearanceMm, net.clearanceMm ?? 0);
+  return width + 2 * gap;
+}
+
+function order(doc: BoardDocument, options: RouteAllOptions) {
+  const ranks = new Map(doc.nets.map((n) => [n.id, priority(doc, n)]));
+  const ids = new Set(options.netIds ?? ranks.keys());
+  return [...ids].toSorted((a, b) => (ranks.get(b) ?? 0) - (ranks.get(a) ?? 0));
+}
+
+function runPass(state: State, ids: string[], options: RouteAllOptions, attempt: number) {
+  for (const netId of ids) {
+    joinNet(state, netId, options);
+    const { airwires, unroutedCount } = getBoardCopper(state.doc).connectivity;
+    options.onProgress?.({
+      attempt,
+      netId,
+      netAirwires: airwires.filter((w) => w.netId === netId).length,
+      remainingAirwires: unroutedCount,
+    });
+  }
+}
+
+function retry(best: State, conflict: Conflict, options: RouteAllOptions, attempt: number) {
+  const candidate = initial(without(best.doc, conflict.remove));
+  const pending = new Set([...conflict.order, ...best.blockers.map((b) => b.netId)]);
+  runPass(candidate, [...pending], options, attempt);
+  if (
+    candidate.drc.unroutedCount >= best.drc.unroutedCount ||
+    newErrors(best.drc, candidate.drc).length
+  ) {
+    return best;
+  }
+  const { brokenNets } = getBoardCopper(candidate.doc).connectivity;
+  const previous = getBoardCopper(best.doc).connectivity.brokenNets;
+  return brokenNets.some((id) => !previous.includes(id)) ? best : candidate;
+}
+
+function recover(doc: BoardDocument, first: State, ids: string[], options: RouteAllOptions) {
+  const locked = protectedIds(doc, options);
+  let best = first;
+  let queue = conflicts(best.doc, best.blockers, ids, locked);
+  for (let attempt = 1; attempt <= Math.min(options.maxRetries ?? 3, 8); attempt += 1) {
+    const conflict = queue.shift();
+    if (!conflict) {
+      break;
+    }
+    const candidate = retry(best, conflict, options, attempt);
+    if (candidate !== best) {
+      best = candidate;
+      queue = conflicts(best.doc, best.blockers, ids, locked);
+    }
+  }
+  return best;
+}
+
+export function routeAll(doc: BoardDocument, options: RouteAllOptions = {}): RouteResult {
+  const ids = order(doc, options);
+  const first = initial(doc);
+  runPass(first, ids, options, 0);
+  return result(doc, recover(doc, first, ids, options), ids);
+}
+
+export function ripUp(doc: BoardDocument, netId: string, options: RouteOwnership): RouteResult {
+  const locked = protectedIds(doc, options);
+  const routes = editable(doc, locked).filter(([root]) => root.netId === netId);
+  const remove = new Set(routes.flatMap(([, items]) => items.map((i) => i.id)));
+  const state = initial(without(doc, remove));
+  const remaining = getBoardCopper(state.doc).route.filter(
+    (i) => i.netId === netId && (i.track || i.via),
+  );
+  if (remaining.length) {
+    state.blockers.push({ netId, code: "locked", itemIds: remaining.map((i) => i.id) });
+  }
   return result(doc, state, [netId]);
 }
