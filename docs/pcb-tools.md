@@ -1,6 +1,6 @@
 # PCB tools for a DesignDraft
 
-Use [createPcbTools](../src/bun/pcb-tools.ts) with the active [Bun draft manager](../src/bun/design-draft.ts). Ask and Design share one registry. The transport binds the session and turn, starts the draft, synchronizes external project changes and cancels the turn on disconnect. The tools operate only on the current draft. Acceptance and saving belong to the application.
+Use [createPcbTools](../src/bun/pcb-tools.ts) with the active [Bun draft manager](../src/bun/design-draft.ts). Ask and Design share one registry. The controller starts the draft and synchronizes external project changes. The transport binds the session and cancels outstanding calls on disconnect. The tools operate only on the current draft. Acceptance and saving belong to the application.
 
 ```ts
 const tools = createPcbTools(drafts);
@@ -60,6 +60,6 @@ Validation and submission expose logical `pins`, `unassigned`, `unknownFunctions
 
 - `coverage` separates assigned pins, missing required pins, unassigned optional pins, documented no-connects, unassigned unknowns, unknown functions and shared-land conflicts. Generic parts retain unknown functions even when wired. A value string cannot establish a device mapping.
 - Missing or isolated required pins, unknown functions, assigned no-connects and DRC errors including airwires yield an `incomplete` review. Unassigned optional pins and DRC warnings remain visible. Invalid references such as an assignment to a nonexistent pin must be repaired before submission.
-- Review completion is computed by the tools. A `ready` review means these checks found no blockers. Circuit intent, component ratings and fabrication suitability require separate verification. The calling agent owns the correction loop and its attempt and time limits.
+- Review completion is computed by the tools. A `ready` review means these checks found no blockers. Circuit intent, component ratings and fabrication suitability require separate verification. The agent corrects issues before submission. The [Pan transport](pan-mcp.md#correcting-a-draft) signals repeated failures and interrupts stalled retries.
 
 The [tool fixtures](../test/pcb-tools.test.ts) exercise a routed LED circuit, six corrected labels, acceptance and undo, discard, device coverage, shared lands and a correction after validation. The generic LED circuit has zero airwires and zero DRC errors while its six pin functions remain unverified.

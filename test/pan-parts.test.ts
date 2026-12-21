@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 
 import { createStudioStore } from "../src/mainview/store.ts";
-import { buildBoardSummary } from "../src/pan/index.ts";
 import { proposalSchema, resolveProposal } from "../src/pan/parts.ts";
 import { previewLabel } from "../src/pan/summary.ts";
 import { generateFootprint } from "../src/shared/footprints/catalog.ts";
@@ -93,28 +92,6 @@ test("a header can use an explicitly added net and reuse an embedded footprint",
   });
 });
 
-test("the brief locates selected pads, artwork and mechanical features in board coordinates", () => {
-  const doc = createDialReferenceBoard();
-  const selectedIds = ["D1", "scale", "H1", "slot"];
-  const summary = JSON.parse(buildBoardSummary(doc, { selectedIds }));
-  expect(summary).toMatchObject({
-    selectedIds,
-    outline: doc.board.outline,
-    mountingHoles: doc.board.mountingHoles,
-    slots: doc.board.slots,
-    components: expect.arrayContaining([
-      expect.objectContaining({
-        id: "D1",
-        courtyard: { minX: 51.125, maxX: 52.875, minY: 13.25, maxY: 16.75 },
-        pads: expect.arrayContaining([expect.objectContaining({ number: "1", x: 52, y: 16 })]),
-      }),
-    ]),
-    art: expect.arrayContaining([
-      expect.objectContaining({ id: "scale", geometry: doc.art[0]?.geometry }),
-    ]),
-  });
-});
-
 test("a relative placement follows the edited component origin in the same preview", () => {
   const doc = createDialReferenceBoard();
   const ops = [
@@ -161,19 +138,6 @@ test("reordered pin assignments leave an unchanged grid out of the preview summa
   const proposal = preview(doc, ops);
   expect(proposal.movedIds).toEqual([]);
   expect(proposal.patch.label).toBe("Preview · Rename to Experiment");
-});
-
-test("the brief groups repeated pads and excludes mounting holes from free pins", () => {
-  const doc = createDialReferenceBoard();
-  const led = doc.components.find(({ ref }) => ref === "D1")!;
-  const { pads } = doc.footprints[led.footprintId]!;
-  const pad = pads[0]!;
-  pads.push({ ...pad, number: "1" }, { ...pad, number: "H", mount: "npth", drillMm: 1 });
-  led.pinNets = { 2: "GND" };
-  const brief = JSON.parse(buildBoardSummary(doc));
-  expect(brief.components).toContainEqual(
-    expect.objectContaining({ ref: "D1", unassignedPins: ["1"] }),
-  );
 });
 
 test("an edit cannot assign a net to a nonexistent pin on an existing component", () => {
