@@ -151,10 +151,14 @@ test("USB-C CC pull-downs, regulator, indicator and linked breadboard strips", (
   expect(parts["J1"]?.pinNets).toMatchObject({
     A5: "CC1",
     B5: "CC2",
-    "A4/B9": "5V",
-    "B4/A9": "5V",
-    "A1/B12": "GND",
-    "B1/A12": "GND",
+    A4: "5V",
+    B9: "5V",
+    B4: "5V",
+    A9: "5V",
+    A1: "GND",
+    B12: "GND",
+    B1: "GND",
+    A12: "GND",
     S1: "GND",
   });
   expect(parts["U1"]?.footprintId).toContain("sot-23-5");

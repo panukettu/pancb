@@ -1,4 +1,5 @@
 import type { BoardDocument, Pad, Via } from "../../types.ts";
+import { resolvePadNetId } from "../footprints/pads.ts";
 import { padsOf } from "./excellon.ts";
 
 function units(mm: number, width = 4) {
@@ -57,7 +58,7 @@ export function emitIpc356(doc: BoardDocument) {
   const bottom = doc.stackup.layers;
   for (const c of doc.components) {
     for (const p of padsOf(doc, c).filter((pad) => pad.mount !== "npth")) {
-      const net = nets.get(c.pinNets[p.number] ?? "") ?? "N/C";
+      const net = nets.get(resolvePadNetId(p, c.pinNets)) ?? "N/C";
       lines.push(testRecord(p, net, c.ref, bottom));
     }
   }

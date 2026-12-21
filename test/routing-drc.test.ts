@@ -1,6 +1,14 @@
 import { expect, test } from "bun:test";
 
 import { FAB_PROFILES, getFabProfile, runDrc, createDrcRunner } from "../src/shared/drc/index.ts";
+import { generateFootprint } from "../src/shared/footprints/index.ts";
+import {
+  applyBoardPatch,
+  createEmptyBoard,
+  parseBoardDocument,
+  serializeBoardDocument,
+} from "../src/shared/model/index.ts";
+import { pinRouting } from "../src/shared/pin-routing.ts";
 import {
   buildRouteSegments,
   computeConnectivity,
@@ -457,4 +465,93 @@ test("clearance follows the arc and cubic away from the straight chord", () => {
     cp2: p(11, 9),
   });
   expect(codes(doc)).toEqual(["clearance"]);
+});
+
+test("USB-C shared lands pass mask/clearance DRC, keep real mask-sliver active, avoid false connected status, and preserve legacy saved boards", () => {
+  const doc = board();
+  doc.components = [];
+  doc.nets = [
+    { id: "gnd", name: "GND", netClass: "power" },
+    { id: "vbus", name: "VBUS", netClass: "power" },
+  ];
+  const usbc = generateFootprint("usb-c", { pins: "6" });
+  doc.footprints[usbc.id] = usbc;
+  doc.components.push({
+    id: "J1",
+    ref: "J1",
+    value: "USB-C",
+    footprintId: usbc.id,
+    x: 10,
+    y: 10,
+    side: "top",
+    rotDeg: 0,
+    mount: usbc.mount,
+    locked: false,
+    dnp: false,
+    pinNets: { A12: "gnd", B1: "gnd", A9: "vbus", B4: "vbus", B9: "vbus", B12: "gnd" },
+  });
+
+  expect(codes(doc)).not.toContain("mask-sliver");
+  expect(codes(doc)).not.toContain("clearance");
+
+  const status = pinRouting(doc).get("J1");
+  expect(status?.get("A12")).toBe("Unrouted");
+  expect(status?.get("B1")).toBe("Unrouted");
+  expect([...(status?.values() ?? [])]).not.toContain("Connected");
+
+  const conflict = applyBoardPatch(doc, {
+    baseRevision: doc.revision,
+    ops: [
+      {
+        op: "update-component",
+        id: "J1",
+        patch: { pinNets: { ...doc.components[0]!.pinNets, B1: "vbus" } },
+      },
+    ],
+  });
+  expect(conflict).toMatchObject({ ok: false, code: "validation" });
+
+  // Control: two distinct pads with a narrow mask dam (< minMaskSliverMm) still trigger mask-sliver.
+  doc.components.push(part("TP1", 3, 5, "gnd"), part("TP2", 3, 6.02, "gnd"));
+  expect(codes(doc)).toContain("mask-sliver");
+
+  // Check 8P and 16P shared-land layouts also produce zero mask-sliver or clearance violations.
+  for (const pins of ["8", "16"] as const) {
+    const checkDoc = createEmptyBoard();
+    const fp = generateFootprint("usb-c", { pins });
+    checkDoc.footprints[fp.id] = fp;
+    checkDoc.nets.push(
+      { id: "gnd", name: "GND", netClass: "power" },
+      { id: "vbus", name: "VBUS", netClass: "power" },
+    );
+    checkDoc.components.push({
+      id: "J1",
+      ref: "J1",
+      value: `USB-C ${pins}P`,
+      footprintId: fp.id,
+      x: 20,
+      y: 20,
+      side: "top",
+      rotDeg: 0,
+      mount: fp.mount,
+      locked: false,
+      dnp: false,
+      pinNets: { A12: "gnd", B1: "gnd", A9: "vbus", B4: "vbus" },
+    });
+    expect(codes(checkDoc), `usb-c ${pins}P`).not.toContain("mask-sliver");
+    expect(codes(checkDoc), `usb-c ${pins}P`).not.toContain("clearance");
+  }
+
+  // Legacy saved board integrity: older combined pin label without pinNumbers still parses & checks.
+  const legacy = createEmptyBoard();
+  legacy.nets.push({ id: "a", name: "Net A", netClass: "Default" });
+  const legacyFp = footprint();
+  legacyFp.pads[0]!.number = "A1/B12";
+  legacy.footprints[legacyFp.id] = legacyFp;
+  legacy.components = [{ ...part("J_OLD", 10, 10, "a"), pinNets: { "A1/B12": "a" } }];
+  const parsed = parseBoardDocument(JSON.parse(serializeBoardDocument(legacy)));
+  expect(parsed).toMatchObject({ ok: true, readOnly: false });
+  if (parsed.ok && !("unsupportedLayout" in parsed)) {
+    expect(runDrc(parsed.document).errors).toBe(0);
+  }
 });

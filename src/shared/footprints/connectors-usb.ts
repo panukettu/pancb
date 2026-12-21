@@ -211,20 +211,26 @@ function portPlan(params: FootprintParams, port: PortSpec): PortPlan {
   return { mount, profile, vertical, depth: pick(port.profiles, profile), base };
 }
 
-function contactPad(c: Contact, number: string, index: number, plan: PortPlan, row: PortRow): Pad {
-  const y = c.y + (plan.vertical ? row.shift : 0);
-  if (plan.mount !== "tht") {
-    const size = { w: c.w, h: row.padHeight };
-    return smdPad({ number, at: { x: c.x, y }, size, shape: "rect" });
+function contactPad(c: Contact, index: number, plan: PortPlan, row: PortRow): Pad {
+  const [number] = c.numbers;
+  if (!number) {
+    throw new Error("USB contact requires at least one logical pin number");
   }
-  const at = { x: c.x, y: y + (index % 2) * STAGGER * c.out };
-  return thtPad({ number, at, size: THT_CONTACT, drill: THT_CONTACT_DRILL });
+  const y = c.y + (plan.vertical ? row.shift : 0);
+  const pad =
+    plan.mount !== "tht"
+      ? smdPad({ number, at: { x: c.x, y }, size: { w: c.w, h: row.padHeight }, shape: "rect" })
+      : thtPad({
+          number,
+          at: { x: c.x, y: y + (index % 2) * STAGGER * c.out },
+          size: THT_CONTACT,
+          drill: THT_CONTACT_DRILL,
+        });
+  return c.numbers.length > 1 ? { ...pad, pinNumbers: [...c.numbers] } : pad;
 }
 
 function contactPads(row: PortRow, plan: PortPlan): Pad[] {
-  return row.contacts.flatMap((c, i) =>
-    c.numbers.map((number) => contactPad(c, number, i, plan, row)),
-  );
+  return row.contacts.map((c, i) => contactPad(c, i, plan, row));
 }
 
 function legPad(leg: ShieldLeg, sign: number, smd: boolean): Pad {

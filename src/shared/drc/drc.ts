@@ -14,6 +14,7 @@ import type {
 import { edgeCuts } from "../art/edge-cuts.ts";
 import { resolveAnchoredArt } from "../art/motifs.ts";
 import { artShapePaths, compileAllArt } from "../art/recipes.ts";
+import { findPadNetConflicts } from "../footprints/pads.ts";
 import { boardAreaIndex, isInsideBoardArea, type BoardAreaIndex } from "../routing/board-area.ts";
 import {
   ANALYTICAL_SAFETY_MM,
@@ -688,6 +689,33 @@ function localChecks(doc: BoardDocument, items: Copper[], previous?: Cache, curr
   return items.flatMap((item, i) => checkLocal(scan, item, i));
 }
 
+function componentPadConflicts(doc: BoardDocument, component: ComponentInstance): DrcViolation[] {
+  const fp = doc.footprints[component.footprintId];
+  if (!fp) {
+    return [];
+  }
+  return findPadNetConflicts(fp, component.pinNets).map((conflict) => {
+    const pad = fp.pads.find((p) => p.number === conflict.padNumber);
+    const point = pad ? resolvePadPosition(component, pad) : { x: component.x, y: component.y };
+    const detail = Object.entries(conflict.assigned)
+      .map(([pin, netId]) => `${pin}=${netId}`)
+      .join(", ");
+    return issue(
+      "shared-pad-net-conflict",
+      `Shared land ${conflict.padNumber} (${conflict.pinNumbers.join("/")}) has conflicting nets: ${detail}`,
+      {
+        id: component.id,
+        point,
+        layers: [component.side === "top" ? "F.Cu" : "B.Cu"],
+      },
+    );
+  });
+}
+
+function sharedPadConflictChecks(doc: BoardDocument): DrcViolation[] {
+  return doc.components.flatMap((component) => componentPadConflicts(doc, component));
+}
+
 function check(
   doc: BoardDocument,
   options: DrcOptions,
@@ -699,6 +727,7 @@ function check(
   const items = [...board.route, ...board.zone, ...artCopper(doc)];
   const { violations, unroutedCount } = electrical(board);
   violations.push(
+    ...sharedPadConflictChecks(doc),
     ...localChecks(doc, items, previous, current),
     ...clearingChecks(doc, board.route),
     ...courtyardChecks(doc),

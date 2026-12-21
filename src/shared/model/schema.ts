@@ -9,6 +9,7 @@ import type {
   ClosedContour,
   Point2D,
 } from "../../types.ts";
+import { findPadNetConflicts } from "../footprints/pads.ts";
 import { APP_ICON_IDS, THEME_IDS } from "../settings.ts";
 import { polygonArea, sampleContourNm } from "./geometry.ts";
 import { MM_TO_NM } from "./units.ts";
@@ -181,6 +182,7 @@ const feature = z.strictObject({
 const pad = z
   .strictObject({
     number: text,
+    pinNumbers: z.array(id).min(2).optional(),
     ...xy,
     ...size,
     rotDeg: number,
@@ -196,7 +198,15 @@ const pad = z
     pasteSegmented: z.strictObject({ rows: count, cols: count, gapMm: nonnegative }).optional(),
     layers: z.array(layer),
   })
-  .refine((p) => p.shape !== "polygon" || p.polygon !== undefined, "Missing polygon");
+  .refine((p) => p.shape !== "polygon" || p.polygon !== undefined, "Missing polygon")
+  .refine(
+    (p) =>
+      p.pinNumbers === undefined ||
+      (p.mount !== "npth" &&
+        new Set(p.pinNumbers).size === p.pinNumbers.length &&
+        p.pinNumbers.includes(p.number)),
+    "Invalid shared pad pinNumbers",
+  );
 const graphic = z.strictObject({
   layer,
   kind: z.enum(["line", "rect", "circle", "arc", "polygon", "text"]),
@@ -262,6 +272,7 @@ const component = z.strictObject({
   ref: id,
   value: text,
   footprintId: id,
+  deviceId: id.optional(),
   ...xy,
   rotDeg: number,
   side,
@@ -464,6 +475,13 @@ function validReferences(doc: BoardDocument) {
   );
 }
 
+function hasNoSharedPadNetConflicts(doc: BoardDocument) {
+  return doc.components.every((c) => {
+    const fp = doc.footprints[c.footprintId];
+    return !fp || findPadNetConflicts(fp, c.pinNets).length === 0;
+  });
+}
+
 export const boardDocumentSchema = documentShape
   .refine((doc) => {
     const ids = boardItems(doc).map((item) => item.id);
@@ -472,7 +490,11 @@ export const boardDocumentSchema = documentShape
   .refine(validReferences, {
     message: "Missing board reference",
     params: { missingReference: true },
-  }) satisfies z.ZodType<BoardDocument>;
+  })
+  .refine(
+    hasNoSharedPadNetConflicts,
+    "Conflicting nets assigned to shared physical pad",
+  ) satisfies z.ZodType<BoardDocument>;
 
 export const boardOpSchema = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("set-meta"), meta: meta.partial() }),

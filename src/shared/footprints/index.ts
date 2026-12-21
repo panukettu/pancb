@@ -6,6 +6,25 @@ export {
   searchFootprints,
 } from "./catalog.ts";
 export {
+  type BoardPinCoverageOptions,
+  type ComponentPinCheckOptions,
+  checkBoardPinCoverage,
+  checkComponentPins,
+  generateDeviceFootprint,
+  getDevice,
+  listDevices,
+  searchDevices,
+  validateComponentPinNets,
+} from "./devices.ts";
+export {
+  findPadNetConflicts,
+  footprintPinNumbers,
+  padMatchesPin,
+  padPinNumbers,
+  resolveLogicalPinNetId,
+  resolvePadNetId,
+} from "./pads.ts";
+export {
   type CustomFootprintInit,
   type EditorPadInput,
   type FootprintIssue,

@@ -1,4 +1,4 @@
-import type { BoardDocument, EmbeddedFootprint } from "../../types.ts";
+import type { BoardDocument } from "../../types.ts";
 import { generateFootprint } from "../footprints/catalog.ts";
 import { pin1Dot, type FootprintParams } from "../footprints/ipc7351.ts";
 import { label, line, place, trace } from "./templates-grid.ts";
@@ -9,30 +9,23 @@ function component(family: string, params: Partial<FootprintParams>) {
   return fp;
 }
 
-function usbConnector(): EmbeddedFootprint {
-  const fp = component("usb-c", { pins: "16" });
-  // Each VBUS or ground pair shares one physical solder land on the TYPE-C-31-M-12.
-  const pairs: Record<string, string> = { A1: "A1/B12", A4: "A4/B9", B4: "B4/A9", B1: "B1/A12" };
-  fp.pads = fp.pads.filter((p) => !["B12", "B9", "A9", "A12"].includes(p.number));
-  for (const pad of fp.pads) {
-    pad.number = pairs[pad.number] ?? pad.number;
-  }
-  return fp;
-}
-
 function inputParts(doc: BoardDocument) {
-  place(doc, usbConnector(), {
+  place(doc, component("usb-c", { pins: "16" }), {
     ref: "J1",
     value: "USB-C 16P TYPE-C-31-M-12",
     x: 3,
     y: 28,
     rotDeg: -90,
     pinNets: {
-      "A1/B12": "GND",
-      "B1/A12": "GND",
+      A1: "GND",
+      B12: "GND",
+      B1: "GND",
+      A12: "GND",
       S1: "GND",
-      "A4/B9": "5V",
-      "B4/A9": "5V",
+      A4: "5V",
+      B9: "5V",
+      B4: "5V",
+      A9: "5V",
       A5: "CC1",
       B5: "CC2",
     },

@@ -28,6 +28,7 @@ import type {
   TrackSegment,
   Via,
 } from "../../types.ts";
+import { resolvePadNetId } from "../footprints/pads.ts";
 
 export const MM_TO_NM = 1_000_000;
 export const rule = FillRule.NonZero;
@@ -452,7 +453,7 @@ function padCopper(doc: BoardDocument, c: ComponentInstance, pad: Pad): Copper {
   return {
     id: c.id,
     ref: `${c.ref}.${pad.number}`,
-    netId: npth ? "" : (c.pinNets[pad.number] ?? ""),
+    netId: npth ? "" : resolvePadNetId(pad, c.pinNets),
     kind: npth ? "hole" : "pad",
     point,
     pad,
@@ -911,6 +912,7 @@ function hashPadExtras(h: Hasher, pad: Pad) {
 
 export function hashPad(h: Hasher, pad: Pad) {
   mixStr(h, pad.number);
+  hashLayers(h, pad.pinNumbers ?? []);
   mixNum(h, pad.x);
   mixNum(h, pad.y);
   mixNum(h, pad.widthMm);

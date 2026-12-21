@@ -164,6 +164,25 @@ const PAD_RULES: PadRule[] = [
     message: "NPTH pad carries copper layers",
     broken: (pad) => pad.mount === "npth" && pad.layers.some(isCopper),
   },
+  {
+    code: "shared-pins",
+    severity: "error",
+    message:
+      "shared pad pinNumbers must list at least two distinct non-empty pins including pad.number on a plated/SMD pad",
+    broken: (pad) => {
+      if (pad.pinNumbers === undefined) {
+        return false;
+      }
+      const unique = new Set(pad.pinNumbers);
+      return (
+        pad.mount === "npth" ||
+        pad.pinNumbers.length < 2 ||
+        unique.size !== pad.pinNumbers.length ||
+        pad.pinNumbers.some((pin) => pin.length === 0) ||
+        !unique.has(pad.number)
+      );
+    },
+  },
 ];
 
 function padIssues(pad: Pad, padIndex: number): FootprintIssue[] {

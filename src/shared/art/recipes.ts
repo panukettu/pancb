@@ -16,6 +16,7 @@ import type {
   Point2D,
   TrackSegment,
 } from "../../types.ts";
+import { resolvePadNetId } from "../footprints/pads.ts";
 import {
   createHasher,
   hashFootprintOnce,
@@ -340,7 +341,7 @@ function padKeepouts(
   const pads = doc.footprints[comp.footprintId]?.pads ?? [];
   const outPaths: Paths64 = [];
   for (const pad of pads) {
-    const padNet = comp.pinNets[pad.number];
+    const padNet = resolvePadNetId(pad, comp.pinNets) || undefined;
     if ((padNet ?? "") !== netId) {
       const gap = clearanceFromMap(doc, netMap, padNet);
       outPaths.push(...singlePadKeepout(comp, pad, layer, gap, clipBox));
