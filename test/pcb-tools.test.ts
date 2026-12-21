@@ -1,15 +1,18 @@
 import { expect, test } from "bun:test";
 
-import { createDesignDraftManager } from "../src/bun/design-draft.ts";
+import { createDesignDraftManager, type DraftBlocker } from "../src/bun/design-draft.ts";
 import { createPcbTools } from "../src/bun/pcb-tools.ts";
+import type { FieldError } from "../src/bun/pcb-tools/contract.ts";
 import { runDrc } from "../src/shared/drc/index.ts";
 import {
   applyBoardPatch,
   createEmptyBoard,
   rectContour,
   sameBoardContent,
+  serializeBoardDocument,
 } from "../src/shared/model/index.ts";
 import { computeConnectivity } from "../src/shared/routing/index.ts";
+import type { ComponentInstance, Pad, PinCoverageEntry } from "../src/types.ts";
 
 const initial = [
   "inspect_board",
@@ -192,7 +195,7 @@ async function correctedLabels(tools: Tools, version: Version) {
   bad[1]!.fontSizeMm = -1;
   bad[4]!.text = " ";
   const rejected = await call(tools, "add_labels", { ...version, labels: bad }, true);
-  expect(rejected.errors.map((e: { op: number; path: string }) => [e.op, e.path])).toEqual([
+  expect(rejected.errors.map((e: FieldError) => [e.op, e.path])).toEqual([
     [1, "fontSizeMm"],
     [4, "text"],
   ]);
@@ -295,7 +298,7 @@ test("inspect and render both sides, a selected component and a region after a r
   expect(moved.components[0].pads[0].layers).toEqual(["B.Cu"]);
   const region = { minX: 12, minY: 17, maxX: 18, maxY: 23 };
   const board = await call(focused, "inspect_board", { region });
-  expect(board.components.map((c: { id: string }) => c.id)).toEqual([resistor.id]);
+  expect(board.components.map((c: ComponentInstance) => c.id)).toEqual([resistor.id]);
   expect((await call(focused, "inspect_selection", {})).items[0]).toMatchObject({ x: 15, y: 20 });
   const pins = await call(focused, "inspect_pins", { componentId: resistor.id });
   expect(pins.pins[0].positions[0]).toEqual({ x: 15.8, y: 20 });
@@ -310,15 +313,9 @@ test("inspect and render both sides, a selected component and a region after a r
   expect(pngs[0]).not.toBe(pngs[1]);
 });
 
-test("outline and zone geometry round trip through refill, validation and frozen review", async () => {
-  const { tools, drafts } = setup();
-  const assigned = await wired(tools);
-  const outline = rectContour(0, 0, 45, 32);
-  const invalid = { ...outline, edges: outline.edges.slice(0, -1) };
-  await call(tools, "set_outline", { ...token(assigned), outline: invalid }, true);
-  const resize = await call(tools, "set_outline", { ...token(assigned), outline });
-  const zone = {
-    netId: assigned.nets[0].id,
+function backZone(netId: string) {
+  return {
+    netId,
     layer: "B.Cu",
     outline: [
       { x: 2, y: 2 },
@@ -334,6 +331,16 @@ test("outline and zone geometry round trip through refill, validation and frozen
     removeIslands: true,
     fillStyle: "solid",
   };
+}
+
+test("outline and zone geometry round trip through refill, validation and frozen review", async () => {
+  const { tools, drafts } = setup();
+  const assigned = await wired(tools);
+  const outline = rectContour(0, 0, 45, 32);
+  const invalid = { ...outline, edges: outline.edges.slice(0, -1) };
+  await call(tools, "set_outline", { ...token(assigned), outline: invalid }, true);
+  const resize = await call(tools, "set_outline", { ...token(assigned), outline });
+  const zone = backZone(assigned.nets[0].id);
   const created = await call(tools, "upsert_zone", { ...token(resize), zone });
   const filled = await call(tools, "refill_zones", token(created));
   expect(filled.zones[0].polygons).toBeGreaterThan(0);
@@ -407,18 +414,26 @@ test("pin edits retain other assignments, reject conflicts and respect locked pa
   expect(drafts.getSnapshot()?.document.components[1]?.rotDeg).toBe(0);
 });
 
+interface InspectedTrack {
+  draft: boolean;
+}
+
+interface NetIslands {
+  groups: unknown[];
+}
+
 test("inspection reports physical obstacles and draft ownership, with no board-wide clutter in a region", async () => {
   const { tools } = setup();
   const result = await call(tools, "route_all", token(await wired(tools)));
   const board = await call(tools, "inspect_board", {});
   expect(board.tracks).toHaveLength(result.tracks.length);
-  expect(board.tracks.every((t: { draft: boolean }) => t.draft)).toBeTrue();
+  expect(board.tracks.every((t: InspectedTrack) => t.draft)).toBeTrue();
   const empty = await call(tools, "inspect_board", {
     region: { minX: 56, minY: 31, maxX: 58, maxY: 37 },
   });
   expect(empty.tracks).toEqual([]);
   const checks = await call(tools, "validate_board", token(result));
-  expect(checks.groups.map((n: { groups: unknown[] }) => n.groups.length)).toEqual([1, 1, 1]);
+  expect(checks.groups.map((n: NetIslands) => n.groups.length)).toEqual([1, 1, 1]);
 });
 
 test("submission checks fresh pin coverage and DRC without trusting caller status", async () => {
@@ -434,6 +449,7 @@ test("submission checks fresh pin coverage and DRC without trusting caller statu
     { ...token(result), completion: "ready", blockers: [] },
     true,
   );
+  drafts.recordDrcResult(result.draftId, result.version, runDrc(createEmptyBoard()));
   const review = await call(tools, "submit_proposal", token(result));
   expect(review.unassigned).toHaveLength(4);
   expect(review.connectivity.unroutedCount).toBe(0);
@@ -465,4 +481,227 @@ test("repeated moves cannot return a position that disagrees with the committed 
   const result = await call(tools, "move_components", { ...token(parts), components: moves });
   expect(result.components).toMatchObject([{ id: componentId, x: 12, y: 12, rotDeg: 90 }]);
   expect(drafts.getSnapshot()?.document.components[1]).toMatchObject({ x: 12, y: 12, rotDeg: 90 });
+});
+
+const tp = "toppwr-tp4057-42-sot236";
+const usb = "gct-usb4125-gf-a";
+
+async function placeCharger(tools: Tools) {
+  const board = await call(tools, "inspect_board", {});
+  return call(tools, "place_components", {
+    ...token(board),
+    components: [{ partId: tp, at: { x: 20, y: 20 } }],
+  });
+}
+
+test("device search, inspection and placement retain the source, selected package and verified pin functions", async () => {
+  const { tools } = setup();
+  const search = await call(tools, "search_parts", { query: "TP4057" });
+  expect(search.parts[0]).toMatchObject({
+    partId: tp,
+    mapping: "verified",
+    source: { mpn: "TP4057-42-SOT236" },
+  });
+  const receptacle = await call(tools, "inspect_part", { partId: usb });
+  expect(receptacle.device).toMatchObject({
+    id: usb,
+    packageName: "USB4125",
+    source: { revision: "A6" },
+  });
+  expect(receptacle.device.pins).toContainEqual(
+    expect.objectContaining({ number: "A5", name: "CC1", requirement: "required" }),
+  );
+  const bad = await call(
+    tools,
+    "place_components",
+    { ...token(search), components: [{ partId: tp, params: { package: "SOT-23-5" } }] },
+    true,
+  );
+  expect(bad.errors[0].path).toBe("params");
+  const parts = await placeCharger(tools);
+  expect(parts.components[0]).toMatchObject({
+    partId: tp,
+    deviceId: tp,
+    ref: "U1",
+    value: "TP4057",
+  });
+  const pins = await call(tools, "inspect_pins", { componentId: parts.components[0].id });
+  expect(pins.pins[3]).toMatchObject({
+    name: "VCC",
+    requirement: "required",
+    number: "4",
+    landNumber: "4",
+  });
+  expect(pins.pins[3].function).toContain("supply");
+});
+
+test("submission preserves required and optional coverage on a physically clean draft", async () => {
+  const { tools, drafts } = setup();
+  const parts = await placeCharger(tools);
+  const checks = await call(tools, "validate_board", token(parts));
+  expect(checks.coverage.missingRequired.map((p: PinCoverageEntry) => p.pinNumber)).toEqual([
+    "2",
+    "3",
+    "4",
+    "6",
+  ]);
+  expect(checks.coverage.unassignedOptional.map((p: PinCoverageEntry) => p.pinNumber)).toEqual([
+    "1",
+    "5",
+  ]);
+  expect(checks.unknownFunctions).toEqual([]);
+  expect(checks.drc.errors).toBe(0);
+  expect(checks.connectivity.unroutedCount).toBe(0);
+  const review = await call(tools, "submit_proposal", token(checks));
+  expect(review.coverage).toEqual(checks.coverage);
+  expect(review.completion).toBe("incomplete");
+  expect(review.blockers).toHaveLength(4);
+  expect(review.blockers.every((b: DraftBlocker) => b.code === "missing_required")).toBeTrue();
+  expect(drafts.getReview()?.blockers).toEqual(review.blockers);
+  expect(drafts.getReview()?.proposal.previewDoc.components[0]?.deviceId).toBe(tp);
+});
+
+test("singleton net names cannot turn isolated required pins into a ready circuit", async () => {
+  const { tools, drafts } = setup();
+  const placed = await placeCharger(tools);
+  const nets = ["2", "3", "4", "6"].map((n) => ({
+    name: "N" + n,
+    pins: [pin(placed.components[0].id, n)],
+  }));
+  const connected = await call(tools, "connect_pins", { ...token(placed), nets });
+  const review = await call(tools, "submit_proposal", token(connected));
+  expect(review.coverage.missingRequired).toEqual([]);
+  expect(review.coverage.unassignedOptional).toHaveLength(2);
+  expect(review.drcAfter.errors).toBe(0);
+  expect(review.completion).toBe("incomplete");
+  expect(review.blockers).toHaveLength(4);
+  expect(drafts.getReview()?.blockers.every((b) => b.code === "isolated_required")).toBeTrue();
+});
+
+test("a package with a matching value stays unknown beside a verified part", async () => {
+  const { tools } = setup();
+  const current = token(await call(tools, "inspect_board", {}));
+  const placements = [
+    { partId: "sot", params: { package: "SOT-23-6" }, value: "TP4057", at: { x: 20, y: 20 } },
+    { partId: usb, at: { x: 40, y: 20 } },
+  ];
+  const parts = await call(tools, "place_components", { ...current, components: placements });
+  const checks = await call(tools, "validate_board", token(parts));
+  expect(checks.coverage.unassignedUnknown).toHaveLength(6);
+  expect(checks.coverage.unknownFunctions).toHaveLength(6);
+  expect(checks.coverage.missingRequired).toHaveLength(6);
+  expect(checks.coverage.unassignedOptional).toMatchObject([{ pinNumber: "S1", deviceId: usb }]);
+  expect(parts.components[1].pads.filter((p: Pad) => p.number === "A12")).toHaveLength(1);
+});
+
+test("generic shared lands reject conflicting aliases atomically and route using the secondary alias", async () => {
+  const { tools, drafts } = setup();
+  const current = token(await call(tools, "inspect_board", {}));
+  const placements = [
+    { partId: "usb-c", params: { pins: "6" }, at: { x: 20, y: 12 } },
+    { partId: "chip", at: { x: 18.3, y: 25 } },
+  ];
+  const parts = await call(tools, "place_components", { ...current, components: placements });
+  const [jack, resistor] = parts.components;
+  expect(jack.pads[0].pinNumbers).toEqual(["A12", "B1"]);
+  const from = pin(jack.id, "B1");
+  const to = pin(resistor.id, "1");
+  const gnd = { name: "GND", pins: [from, to] };
+  const bad = { name: "Other", pins: [pin(jack.id, "A12")] };
+  const err = await call(tools, "connect_pins", { ...token(parts), nets: [gnd, bad] }, true);
+  expect(err.errors[0]).toMatchObject({
+    code: "shared-pad-net-conflict",
+    op: 1,
+    path: "pins[0].number",
+    value: "A12",
+  });
+  expect(drafts.getSnapshot()?.document.nets).toEqual([]);
+  const assigned = await call(tools, "connect_pins", { ...token(parts), nets: [gnd] });
+  await call(tools, "connect_pins", { ...token(assigned), nets: [bad] }, true);
+  const routed = await call(tools, "route_connection", { ...token(assigned), from, to });
+  expect(routed.tracks.length).toBeGreaterThan(0);
+  expect(routed.drc.errors).toBe(0);
+  const pins = await call(tools, "inspect_pins", { componentId: jack.id });
+  for (const number of ["A12", "B1"]) {
+    expect(pins.pins).toContainEqual(
+      expect.objectContaining({
+        number,
+        landNumber: "A12",
+        netId: assigned.nets[0].id,
+        routing: "Connected",
+      }),
+    );
+  }
+});
+
+test("submission rechecks repaired wiring and drops the resolved airwire after validation", async () => {
+  const { tools, drafts } = setup();
+  const first = await placeCharger(tools);
+  const second = await call(tools, "place_components", {
+    ...token(first),
+    components: [{ partId: tp, at: { x: 20, y: 30 } }],
+  });
+  const initial = await call(tools, "validate_board", token(second));
+  expect(initial.coverage.missingRequired).toHaveLength(8);
+  const pins = initial.coverage.missingRequired
+    .filter((entry: PinCoverageEntry) => entry.pinNumber === "2")
+    .map((entry: PinCoverageEntry) => pin(entry.componentId, entry.pinNumber));
+  const assigned = await call(tools, "connect_pins", {
+    ...token(initial),
+    nets: [{ name: "GND", pins }],
+  });
+  const airwire = await call(tools, "validate_board", token(assigned));
+  expect(airwire.connectivity.unroutedCount).toBe(1);
+  const routed = await call(tools, "route_net", { ...token(airwire), netId: assigned.nets[0].id });
+  const review = await call(tools, "submit_proposal", token(routed));
+  expect(review.coverage.missingRequired).toHaveLength(6);
+  expect(review.blockers).toHaveLength(6);
+  expect(review.drcAfter.errors).toBe(0);
+  expect(review.connectivity.airwires).toEqual([]);
+  expect(drafts.getReview()?.blockers).toEqual(review.blockers);
+  expect(drafts.getReview()?.drcAfter).toEqual(review.drcAfter);
+});
+
+test("verified parts reuse the same embedded footprint after file serialization", async () => {
+  const { tools, drafts, project } = setup();
+  const first = await placeCharger(tools);
+  const document = JSON.parse(serializeBoardDocument(drafts.getSnapshot()!.document));
+  drafts.discard(first.draftId);
+  drafts.beginDraft({ project: { ...project, document }, sessionId: "session", turnId: "second" });
+  const board = await call(tools, "inspect_board", {});
+  const second = await call(tools, "place_components", {
+    ...token(board),
+    components: [{ partId: tp, at: { x: 30, y: 20 } }],
+  });
+  expect(second.components[0].footprintId).toBe(first.components[0].footprintId);
+  expect(second.components[0].ref).toBe("U2");
+});
+
+test("preexisting assignments to nonexistent pins stay visible as blockers", async () => {
+  const { tools, drafts } = setup();
+  const placed = await placeCharger(tools);
+  const component = placed.components[0];
+  const result = await drafts.applyBatch({
+    draftId: placed.draftId,
+    ops: [
+      { op: "upsert-net", net: { id: "net", name: "GND", netClass: "Default" } },
+      { op: "update-component", id: component.id, patch: { pinNets: { "7": "net" } } },
+    ],
+  });
+  expect(result.ok).toBeTrue();
+  const current = await call(tools, "inspect_board", {});
+  const checks = await call(tools, "validate_board", token(current));
+  expect(checks.blockers).toContainEqual(
+    expect.objectContaining({
+      code: "unknown-pin",
+      itemIds: [component.id],
+      message: expect.stringContaining("7"),
+    }),
+  );
+  const rejected = await call(tools, "submit_proposal", token(checks), true);
+  expect(rejected.errors[0]).toMatchObject({
+    code: "unknown-pin",
+    hint: expect.stringContaining("7"),
+  });
+  expect(drafts.getReview()).toBeNull();
 });

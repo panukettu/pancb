@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { padMatchesPin } from "../../shared/footprints/pads.ts";
 import {
   routeNet,
   routeAll,
@@ -69,9 +70,7 @@ function requireNet(ctx: DraftExecutionContext, netId: string, path = "netId") {
 function endpoint(ctx: DraftExecutionContext, ref: z.infer<typeof padRef>, path: string) {
   const doc = ctx.workingDocument;
   const c = findComponent(doc, ref.componentId, 0, `${path}.componentId`);
-  if (
-    !doc.footprints[c.footprintId]?.pads.some((p) => p.number === ref.number && p.mount !== "npth")
-  ) {
+  if (!doc.footprints[c.footprintId]?.pads.some((p) => padMatchesPin(p, ref.number))) {
     fail("unknown_pin", "Use an electrical pin from inspect_pins.", `${path}.number`, ref.number);
   }
 }

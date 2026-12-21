@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { footprintPinNumbers, findPadNetConflicts } from "../../shared/footprints/index.ts";
 import type { BoardDocument, BoardOp, Net } from "../../types.ts";
 import { edit, fail, id, padRef, stamp } from "./contract.ts";
 import { findComponent, unlocked } from "./parts.ts";
@@ -45,8 +46,8 @@ function assign(doc: BoardDocument, g: Group, net: Net, i: number, changes: Assi
     const path = `pins[${j}]`;
     const c = findComponent(doc, pin.componentId, i, `${path}.componentId`);
     unlocked(c, i, `${path}.componentId`);
-    const pads = doc.footprints[c.footprintId]?.pads.filter((p) => p.mount !== "npth") ?? [];
-    const numbers = new Set(pads.map((p) => p.number));
+    const fp = doc.footprints[c.footprintId];
+    const numbers = new Set(fp && footprintPinNumbers(fp));
     if (!numbers.has(pin.number)) {
       fail(
         "unknown_pin",
@@ -64,6 +65,34 @@ function assign(doc: BoardDocument, g: Group, net: Net, i: number, changes: Assi
   }
 }
 
+function sharedLands(doc: BoardDocument, groups: Group[], changes: Assignments) {
+  for (const [key, pins] of changes) {
+    const c = findComponent(doc, key);
+    const fp = doc.footprints[c.footprintId];
+    const [conflict] = fp ? findPadNetConflicts(fp, { ...c.pinNets, ...pins }) : [];
+    if (conflict) {
+      conflictField(groups, key, conflict.pinNumbers);
+    }
+  }
+}
+
+function conflictField(groups: Group[], componentId: string, numbers: string[]) {
+  for (const [i, group] of [...groups.entries()].toReversed()) {
+    const j = group.pins.findLastIndex(
+      (pin) => pin.componentId === componentId && numbers.includes(pin.number),
+    );
+    if (j !== -1) {
+      fail(
+        "shared-pad-net-conflict",
+        `Assign one net to all aliases on this land: ${numbers.join(", ")}.`,
+        `pins[${j}].number`,
+        group.pins[j]?.number,
+        i,
+      );
+    }
+  }
+}
+
 function connect(doc: BoardDocument, groups: Group[]) {
   const ops: BoardOp[] = [];
   const available = [...doc.nets];
@@ -77,6 +106,12 @@ function connect(doc: BoardDocument, groups: Group[]) {
     assign(doc, g, net, i, changes);
     return net;
   });
+  sharedLands(doc, groups, changes);
+  const assignments = applyAssignments(doc, changes, ops);
+  return { ops, data: { nets, assignments, unresolved: [] } };
+}
+
+function applyAssignments(doc: BoardDocument, changes: Assignments, ops: BoardOp[]) {
   const assignments = [];
   for (const [componentId, pins] of changes) {
     const c = findComponent(doc, componentId);
@@ -86,7 +121,7 @@ function connect(doc: BoardDocument, groups: Group[]) {
       assignments.push(...changed.map(([number, netId]) => ({ componentId, number, netId })));
     }
   }
-  return { ops, data: { nets, assignments, unresolved: [] } };
+  return assignments;
 }
 
 export const connectPins = edit(
