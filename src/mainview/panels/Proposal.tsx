@@ -11,7 +11,7 @@ import { computeConnectivity } from "../../shared/routing/index.ts";
 import type { DraftBlocker } from "../../shared/rpc.ts";
 import type { Net, PanProposalDiff } from "../../types.ts";
 import { proposalAdditions } from "../proposal.ts";
-import { studio, useStudioStore } from "../store.ts";
+import { isDraftBusy, studio, useStudioStore } from "../store.ts";
 
 interface PartProps {
   change: ComponentChange;
@@ -113,10 +113,11 @@ export function Proposal() {
   const p = useStudioStore((s) => s.pendingProposal);
   const review = useStudioStore((s) => s.draftReview);
   const unrouted = useMemo(() => (p ? computeConnectivity(p.previewDoc).unroutedCount : 0), [p]);
+  const busy = useStudioStore((s) => isDraftBusy(s));
   const canUndoPan = useStudioStore((s) => Boolean(s.undoStack?.pan));
   if (!p) {
     return canUndoPan ? (
-      <button type="button" onClick={() => studio.undo()}>
+      <button type="button" disabled={busy} onClick={() => studio.undo()}>
         Undo Pan edit
       </button>
     ) : null;

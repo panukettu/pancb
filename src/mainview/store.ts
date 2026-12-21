@@ -58,6 +58,7 @@ type Tool = (typeof tools)[number];
 type ViewMode = (typeof views)[number];
 interface PatchRequest {
   patch: BoardPatch;
+  draftId?: string;
 }
 type Sync = (params: PatchRequest) => Promise<PatchResult>;
 interface History {
@@ -326,19 +327,56 @@ function nextState(state: StudioState, changes: Partial<StudioState>) {
   return next;
 }
 
-function isStaleDraftPreview(
-  state: StudioState,
-  preview: DraftPreviewSnapshot,
-  kind: "started" | "preview",
-) {
+function isStaleDraftPreview(state: StudioState, preview: DraftPreviewSnapshot) {
   if (state.draftReview?.draftId === preview.draftId) {
     return true;
   }
   return (
-    kind === "preview" &&
     state.liveDraft?.draftId === preview.draftId &&
     preview.previewVersion <= state.liveDraft.previewVersion
   );
+}
+
+function isStaleDraftDrc(state: StudioState, event: Extract<DraftEvent, { kind: "drc" }>) {
+  const { liveDraft, draftReview, pendingProposal } = state;
+  if (draftReview || pendingProposal || !liveDraft || liveDraft.phase !== "working") {
+    return true;
+  }
+  return liveDraft.draftId !== event.draftId || liveDraft.previewVersion !== event.previewVersion;
+}
+
+function isStaleReboundReview(
+  state: StudioState,
+  docRevision: number,
+  event: Extract<DraftEvent, { kind: "rebound" }>,
+) {
+  const { preview, review } = event;
+  const current = state.draftReview;
+  if (!review) {
+    return current?.draftId === preview.draftId;
+  }
+  if (review.proposal.patch.baseRevision !== docRevision) {
+    return true;
+  }
+  return current?.draftId === preview.draftId && review.previewVersion < current.previewVersion;
+}
+
+function isStaleRebound(
+  state: StudioState,
+  docRevision: number,
+  event: Extract<DraftEvent, { kind: "rebound" }>,
+) {
+  const { preview } = event;
+  if (preview.baseRevision !== docRevision) {
+    return true;
+  }
+  if (
+    state.liveDraft?.draftId === preview.draftId &&
+    preview.previewVersion < state.liveDraft.previewVersion
+  ) {
+    return true;
+  }
+  return isStaleReboundReview(state, docRevision, event);
 }
 
 function commitBlockReason(before: StudioState, patch: BoardPatch) {
@@ -373,6 +411,7 @@ function queuedEdit(before: StudioState, patch: BoardPatch, after: BoardDocument
   const { document, ...project } = before.project;
   return {
     patch: wirePatch(patch, document, after),
+    draftId: patch.source === "pan" ? before.draftReview?.draftId : undefined,
     expected: new WeakRef(after),
     project,
     rollback: {
@@ -548,25 +587,23 @@ class StudioStore {
       ? project.conversationId === current.conversationId
       : project.projectDir === current.projectDir;
   }
-  private acceptDraftPreview(preview: DraftPreviewSnapshot, kind: "started" | "preview") {
+  private acceptDraftPreview(preview: DraftPreviewSnapshot) {
     if (
       this.closedDraftIds.has(preview.draftId) ||
       !this.matchesDraftProject(preview.project) ||
       preview.baseRevision !== this.doc.revision ||
-      isStaleDraftPreview(this.state, preview, kind)
+      isStaleDraftPreview(this.state, preview)
     ) {
       return;
     }
     this.update({ liveDraft: preview, draftReview: null, pendingProposal: null, error: "" });
   }
   private acceptDraftDrc(event: Extract<DraftEvent, { kind: "drc" }>) {
+    if (this.closedDraftIds.has(event.draftId) || isStaleDraftDrc(this.state, event)) {
+      return;
+    }
     const { liveDraft } = this.state;
-    if (
-      this.closedDraftIds.has(event.draftId) ||
-      !liveDraft ||
-      liveDraft.draftId !== event.draftId ||
-      liveDraft.previewVersion !== event.previewVersion
-    ) {
+    if (!liveDraft) {
       return;
     }
     this.update({
@@ -579,7 +616,8 @@ class StudioStore {
   private acceptReboundDraft(event: Extract<DraftEvent, { kind: "rebound" }>) {
     if (
       this.closedDraftIds.has(event.preview.draftId) ||
-      !this.matchesDraftProject(event.preview.project)
+      !this.matchesDraftProject(event.preview.project) ||
+      isStaleRebound(this.state, this.doc.revision, event)
     ) {
       return;
     }
@@ -607,7 +645,7 @@ class StudioStore {
   }
   readonly receiveDraftEvent = (event: DraftEvent) => {
     if (event.kind === "started" || event.kind === "preview") {
-      this.acceptDraftPreview(event.preview, event.kind);
+      this.acceptDraftPreview(event.preview);
     } else if (event.kind === "drc") {
       this.acceptDraftDrc(event);
     } else if (event.kind === "frozen") {
@@ -701,7 +739,7 @@ class StudioStore {
     if (!result.ok) {
       return this.refuse(result.error);
     }
-    if (before.draftReview) {
+    if (before.draftReview && !this.sync) {
       this.closedDraftIds.add(before.draftReview.draftId);
     }
     this.update({
@@ -731,9 +769,12 @@ class StudioStore {
       this.pending = this.send(this.pending, this.generation, edit, this.sync);
     }
   }
-  private acknowledge(generation: number, document: BoardDocument) {
+  private acknowledge(generation: number, document: BoardDocument, draftId?: string) {
     if (generation !== this.generation) {
       return;
+    }
+    if (draftId) {
+      this.closedDraftIds.add(draftId);
     }
     this.sending = undefined;
     const caughtUp = document.revision === this.doc.revision;
@@ -745,23 +786,42 @@ class StudioStore {
     if (generation !== this.generation) {
       return;
     }
+    let serverClosed = false;
     try {
       this.sending = edit;
-      const result = await sync({ patch: edit.patch });
+      const result = await sync(
+        edit.draftId ? { patch: edit.patch, draftId: edit.draftId } : { patch: edit.patch },
+      );
       if (!result.ok) {
+        serverClosed = result.code === "stale-revision" || result.code === "read-only";
         throw new Error(result.error);
       }
-      this.acknowledge(generation, result.document);
+      this.acknowledge(generation, result.document, edit.draftId);
     } catch (error) {
-      this.rollback(generation, edit, error);
+      this.rollback(generation, edit, error, serverClosed);
     }
   }
-  private rollback(generation: number, edit: QueuedEdit, error: unknown) {
+  private rollbackState(edit: QueuedEdit, doc: BoardDocument, serverClosed: boolean) {
+    const { draftId } = edit;
+    if (!draftId || (!serverClosed && !this.closedDraftIds.has(draftId))) {
+      return edit.rollback;
+    }
+    this.closedDraftIds.add(draftId);
+    return {
+      ...edit.rollback,
+      liveDraft: null,
+      draftReview: null,
+      pendingProposal: null,
+      ...validSelection(doc, edit.rollback),
+    };
+  }
+  private rollback(generation: number, edit: QueuedEdit, error: unknown, serverClosed: boolean) {
     if (generation === this.generation && this.acknowledged) {
       const dirty = this.acknowledgedDirty ?? edit.project.dirty;
       const project = { ...edit.project, document: this.acknowledged, dirty };
+      const restored = this.rollbackState(edit, project.document, serverClosed);
       this.resetQueue();
-      this.update({ ...edit.rollback, project, error: message(error) });
+      this.update({ ...restored, project, error: message(error) });
     }
   }
   async flush() {
@@ -843,17 +903,24 @@ function savedPreview(name: string) {
   };
 }
 
-function applySave(project: ProjectStatePayload, projectDir: string, name: string) {
-  if (studio.getState().project !== project) {
+function applySave(
+  project: ProjectStatePayload,
+  projectDir: string,
+  name: string,
+  priorError: string,
+) {
+  const current = studio.getState();
+  if (current.project !== project) {
     return false;
   }
   const { document } = project;
   const renamed = document.meta.name !== name;
   const saved = renamed ? { ...document, meta: { ...document.meta, name } } : document;
+  const keepError = Boolean(current.error) && current.error !== priorError;
   studio.update({
     ...(renamed && savedPreview(name)),
     project: { ...project, document: saved, projectDir, dirty: false },
-    error: "",
+    ...(keepError ? {} : { error: "" }),
     notice: `Saved ${name}`,
   });
   return true;
@@ -865,9 +932,10 @@ async function saveCurrent(project: ProjectStatePayload) {
     studio.update({ notice: "Download requested · board.pancb.json" });
     return false;
   }
+  const priorError = studio.getState().error;
   const result = await rpc.request.saveProject(undefined, dialogOptions);
   if (result.ok) {
-    return applySave(project, result.projectDir, result.name);
+    return applySave(project, result.projectDir, result.name, priorError);
   }
   if ("error" in result) {
     studio.fail(result.error);
@@ -899,7 +967,11 @@ function hudKey(key: string) {
   document.dispatchEvent(new KeyboardEvent("keydown", { key }));
 }
 function transformParts(rotate: boolean) {
-  const { selection } = studio.getState();
+  const current = studio.getState();
+  if (isDraftBusy(current)) {
+    return;
+  }
+  const { selection } = current;
   const parts = studio.doc.components.filter((p) => selection.includes(p.id) && !p.locked);
   const ops = parts.flatMap((part): BoardOp[] =>
     rotate

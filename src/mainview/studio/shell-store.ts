@@ -254,10 +254,13 @@ export function hasCommand(id: string) {
 export function hasModalOverlay(s = studio.getState()) {
   return s.paletteOpen || Boolean(s.templatePicker) || s.viewMode === "gerber";
 }
+function isBusyBlockedCommand(id: string) {
+  return id.startsWith("edit.") || id === "component.rotate" || id === "component.flip";
+}
 function allowed(id: string) {
   const current = studio.getState();
   const { viewMode } = current;
-  if (isDraftBusy(current) && id.startsWith("edit.")) {
+  if (isDraftBusy(current) && isBusyBlockedCommand(id)) {
     return false;
   }
   if (id.startsWith("dock.") && hasModalOverlay()) {

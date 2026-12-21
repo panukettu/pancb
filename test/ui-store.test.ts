@@ -368,3 +368,195 @@ test("selecting a shared-land pin alias resolves net and survives preview/accept
     expect(updated?.pinNets[pin]).toBe(updated?.pinNets[aliasPin]);
   }
 });
+
+test("failed Accept rollback distinguishes server-closed drafts from transient errors and allows rebound retry", async () => {
+  const { createDesignDraftManager } = await import("../src/bun/design-draft.ts");
+  const baseProject: ProjectStatePayload = {
+    conversationId: "conv-retry",
+    document: createEmptyBoard("Unsaved"),
+    projectDir: null,
+    dirty: false,
+    readOnly: false,
+  };
+  const drafts = createDesignDraftManager();
+  const started = drafts.beginDraft({ sessionId: "s1", turnId: "t1", project: baseProject });
+  if (!started.ok) {
+    throw new Error(started.error);
+  }
+  await drafts.applyBatch({
+    draftId: started.draftId,
+    ops: [{ op: "upsert-net", net: { id: "N1", name: "SIG", netClass: "signal" } }],
+  });
+  const sub = await drafts.submit({ draftId: started.draftId });
+  if (!sub.ok) {
+    throw new Error(sub.error);
+  }
+
+  // 1. Transient failure: rollback restores review, allows rebound, and retry succeeds
+  let attemptCount = 0;
+  let serverDoc = baseProject.document;
+  const store1 = createStudioStore(baseProject, async ({ patch, draftId }) => {
+    attemptCount += 1;
+    expect(draftId).toBe(started.draftId);
+    if (attemptCount === 1) {
+      throw new Error("Transient I/O error");
+    }
+    const applied = applyBoardPatch(serverDoc, patch);
+    if (applied.ok) {
+      serverDoc = applied.document;
+    }
+    return applied;
+  });
+  store1.receiveDraftReview(sub.review);
+  store1.acceptProposal();
+  await store1.flush();
+  expect(store1.getState().error).toContain("Transient I/O error");
+  expect(store1.getState().draftReview?.draftId).toBe(started.draftId);
+  expect(store1.getState().pendingProposal).not.toBeNull();
+
+  // First-save rebound after transient failure must NOT be dropped as closed
+  const renamedDoc = {
+    ...baseProject.document,
+    meta: { ...baseProject.document.meta, name: "SavedName" },
+  };
+  serverDoc = renamedDoc;
+  const reboundProject = { ...baseProject, projectDir: "/tmp/SavedName", document: renamedDoc };
+  const synced = drafts.syncProject(reboundProject);
+  expect(synced.status).toBe("rebound");
+  if (synced.status !== "rebound" || !synced.review) {
+    throw new Error("Expected rebound review");
+  }
+  store1.update({ project: reboundProject });
+  store1.receiveDraftEvent({
+    kind: "rebound",
+    preview: drafts.getSnapshot()!,
+    review: synced.review,
+  });
+  expect(store1.getState().pendingProposal?.previewDoc.meta.name).toBe("SavedName");
+
+  store1.acceptProposal();
+  await store1.flush();
+  expect(store1.doc.nets.some((n) => n.id === "N1")).toBe(true);
+  expect(store1.getState().pendingProposal).toBeNull();
+
+  // 2. Server-closed draft on failed Accept: rollback must NOT restore closed draft
+  const store2 = createStudioStore(baseProject, async () => {
+    store2.receiveDraftEvent({
+      kind: "closed",
+      draftId: started.draftId,
+      reason: "invalidated",
+      error: "Board changed on disk",
+    });
+    return { ok: false, code: "stale-revision", error: "Board changed on disk" };
+  });
+  store2.receiveDraftReview(sub.review);
+  store2.acceptProposal();
+  await store2.flush();
+  expect(store2.getState().draftReview).toBeNull();
+  expect(store2.getState().pendingProposal).toBeNull();
+  expect(store2.getState().liveDraft).toBeNull();
+  expect(store2.getState().error).toContain("Board changed on disk");
+});
+
+test("late started/rebound cannot rewind versions, rebound enforces baseRevision, and stale DRC cannot overwrite frozen review", async () => {
+  const { createDesignDraftManager } = await import("../src/bun/design-draft.ts");
+  const baseProject: ProjectStatePayload = {
+    conversationId: "conv-guard",
+    document: createEmptyBoard("Guard"),
+    projectDir: null,
+    dirty: false,
+    readOnly: false,
+  };
+  type DraftEvent = Parameters<ReturnType<typeof createStudioStore>["receiveDraftEvent"]>[0];
+  const events: DraftEvent[] = [];
+  const drafts = createDesignDraftManager({ onEvent: (e) => events.push(e) });
+  const started = drafts.beginDraft({ sessionId: "s1", turnId: "t1", project: baseProject });
+  if (!started.ok) {
+    throw new Error(started.error);
+  }
+  await drafts.applyBatch({
+    draftId: started.draftId,
+    ops: [{ op: "set-meta", meta: { author: "v1" } }],
+  });
+  await drafts.applyBatch({
+    draftId: started.draftId,
+    ops: [{ op: "set-meta", meta: { author: "v2" } }],
+  });
+  const startedEv = events.find(
+    (e): e is Extract<DraftEvent, { kind: "started" }> => e.kind === "started",
+  )!;
+  const previewV1 = events.find(
+    (e): e is Extract<DraftEvent, { kind: "preview" }> =>
+      e.kind === "preview" && e.preview.previewVersion === 1,
+  )!;
+  const previewV2 = events.find(
+    (e): e is Extract<DraftEvent, { kind: "preview" }> =>
+      e.kind === "preview" && e.preview.previewVersion === 2,
+  )!;
+
+  const store = createStudioStore(baseProject);
+  store.receiveDraftEvent(previewV2);
+  // Late started (v0) cannot rewind v2
+  store.receiveDraftEvent(startedEv);
+  expect(store.getState().liveDraft?.previewVersion).toBe(2);
+
+  // Late rebound with older version (v1) cannot rewind v2
+  store.receiveDraftEvent({ kind: "rebound", preview: previewV1.preview });
+  expect(store.getState().liveDraft?.previewVersion).toBe(2);
+
+  // Rebound with stale baseRevision is rejected
+  store.receiveDraftEvent({
+    kind: "rebound",
+    preview: { ...previewV2.preview, previewVersion: 3, baseRevision: 99 },
+  });
+  expect(store.getState().liveDraft?.previewVersion).toBe(2);
+
+  // Frozen review rejects stale DRC event at same previewVersion and rejects working rebound
+  const sub = await drafts.submit({ draftId: started.draftId });
+  if (!sub.ok) {
+    throw new Error(sub.error);
+  }
+  const frozenEv = events.find((e) => e.kind === "frozen")!;
+  store.receiveDraftEvent(frozenEv);
+  const beforeFrozenDrc = store.getState().liveDraft?.drc;
+  const bogusReport = { ...runDrc(baseProject.document), errors: 77 };
+  store.receiveDraftEvent({
+    kind: "drc",
+    draftId: started.draftId,
+    previewVersion: sub.review.previewVersion,
+    report: bogusReport,
+  });
+  expect(store.getState().liveDraft?.drc).toBe(beforeFrozenDrc);
+
+  store.receiveDraftEvent({
+    kind: "rebound",
+    preview: { ...previewV2.preview, previewVersion: 3 },
+  });
+  expect(store.getState().draftReview?.reviewId).toBe(sub.review.reviewId);
+});
+
+test("rotate and flip commands do nothing while draft or review is active", async () => {
+  const { commands, studio: globalStudio } = await import("../src/mainview/store.ts");
+  const { runCommand } = await import("../src/mainview/studio/shell-store.ts");
+  const prev = globalStudio.getState();
+  try {
+    const dial = createDialReferenceBoard();
+    globalStudio.replace({ ...project(), document: dial });
+    const part = dial.components[0]!;
+    globalStudio.update({ selection: [part.id] });
+    const proposal = computeProposalDiff(dial, {
+      baseRevision: dial.revision,
+      ops: [{ op: "set-meta", meta: { author: "reviewing" } }],
+    });
+    globalStudio.propose(proposal);
+    commands["component.rotate"]?.();
+    commands["component.flip"]?.();
+    runCommand("component.rotate");
+    runCommand("component.flip");
+    expect(globalStudio.doc.revision).toBe(dial.revision);
+    expect(globalStudio.getState().error).toBe("");
+  } finally {
+    globalStudio.replace(prev.project);
+    globalStudio.update(prev);
+  }
+});

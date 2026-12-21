@@ -26,11 +26,12 @@ beforeAll(async () => {
       [`${main}/drawer.tsx`]: `
         import { createRoot } from "react-dom/client";
         import { PanDrawer } from "./panels/PanDrawer.tsx";
-        import { activeDocument, studio } from "./store.ts";
+        import { activeDocument, save, studio } from "./store.ts";
         import { buildCircuit } from "./schematic/circuit.ts";
         import { computeProposalDiff, applyBoardPatch } from "../shared/model/index.ts";
         import { runDrc } from "../shared/drc/index.ts";
         window.studio = studio;
+        window.saveProject = save;
         window.activeDoc = () => activeDocument(studio.getState());
         window.schematicNetNames = () => buildCircuit(activeDocument(studio.getState()), studio.doc).nets.map(n => n.name);
         window.switchProject = () => studio.replace({...studio.getState().project, projectDir:"/another", conversationId:"B"});
@@ -60,6 +61,12 @@ beforeAll(async () => {
           panDiscardDraft: async (req) => {
             window.discarded = req;
             return {ok: true};
+          },
+          saveProject: async () => {
+            if (window.onSaveProject) {
+              return window.onSaveProject();
+            }
+            return { ok: true, projectDir: "/saved", name: "Saved" };
           },
           panCancel: async ({sessionId, conversationId}) => {
             window.cancelled = sessionId ?? conversationId;
@@ -690,4 +697,47 @@ test("a frozen review interrupts a delayed reconnect", async () => {
   expect(await view.evaluate('document.querySelector(".pan-composer textarea").value')).toBe(
     "Check",
   );
+});
+
+test("Undo Pan edit is disabled while a live draft is working and applySave preserves draft invalidation errors", async () => {
+  await view.evaluate("window.openPan()");
+  await view.evaluate(`(() => {
+    window.studio.propose(window.design());
+    window.studio.acceptProposal();
+  })()`);
+  await view.evaluate("new Promise(requestAnimationFrame)");
+  const undoButton =
+    '[...document.querySelectorAll("button")].find(b => b.textContent === "Undo Pan edit")';
+  expect(await view.evaluate(`${undoButton}?.disabled`)).toBe(false);
+
+  // Starting a live draft disables Undo Pan edit
+  await view.evaluate(`(() => {
+    const project = { conversationId: window.studio.getState().project.conversationId, projectDir: window.studio.getState().project.projectDir };
+    const counts = { components: 0, nets: 0, routedNets: 0, airwires: 0, tracks: 0, vias: 0, zones: 0, art: 0, addedIds: 0, movedIds: 0, removedIds: 0 };
+    window.studio.receiveDraftEvent({
+      kind: "started",
+      preview: { draftId: "d-busy", sessionId: "s", turnId: "t", phase: "working", previewVersion: 0, baseRevision: window.studio.doc.revision, project, document: window.studio.doc, drc: { status: "pending", previewVersion: 0 }, counts },
+    });
+  })()`);
+  await view.evaluate("new Promise(requestAnimationFrame)");
+  expect(await view.evaluate(`${undoButton}?.disabled`)).toBe(true);
+
+  // Invalidation arriving during saveProject is NOT swallowed by applySave
+  await view.evaluate(`(async () => {
+    window.onSaveProject = async () => {
+      window.studio.receiveDraftEvent({
+        kind: "closed",
+        draftId: "d-busy",
+        reason: "invalidated",
+        error: "Draft invalidated during save",
+      });
+      return { ok: true, projectDir: "/tmp/Saved", name: "Saved" };
+    };
+    await window.saveProject();
+  })()`);
+  await view.evaluate("new Promise(requestAnimationFrame)");
+  expect(await view.evaluate("window.studio.getState().error")).toBe(
+    "Draft invalidated during save",
+  );
+  expect(await view.evaluate(`${undoButton}?.disabled`)).toBe(false);
 });

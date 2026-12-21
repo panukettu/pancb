@@ -133,7 +133,7 @@ function createRpc() {
         openProject: selectProject,
         newProject: (params) => app.newProject(params),
         saveProject,
-        applyPatch: ({ patch }) => app.applyPatch(patch),
+        applyPatch: ({ patch, draftId }) => app.applyPatch(patch, draftId),
         runDrc: () => app.runDrc(),
         exportStep,
         exportFab,

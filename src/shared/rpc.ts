@@ -153,7 +153,7 @@ export interface AppRPC {
         response: ProjectStatePayload;
       };
       saveProject: { params: undefined; response: SaveResult };
-      applyPatch: { params: { patch: BoardPatch }; response: PatchResult };
+      applyPatch: { params: { patch: BoardPatch; draftId?: string }; response: PatchResult };
       runDrc: { params: undefined; response: DrcReport };
       exportStep: { params: ExportStepRequest; response: StepExportReport };
       exportFab: { params: ExportFabRequest; response: FabExportReport };
