@@ -4,10 +4,14 @@ import type {
   BoardDocument,
   BoardSide,
   ComponentInstance,
+  ComponentSourcing,
+  DeviceDefinition,
   EmbeddedFootprint,
   Keepout,
   Point2D,
 } from "../../types.ts";
+import { generateDeviceFootprint, getDevice } from "../footprints/devices.ts";
+import type { FootprintParams } from "../footprints/ipc7351.ts";
 import { boardAreaIndex, isInsideBoardArea } from "../routing/board-area.ts";
 import {
   SpatialIndex,
@@ -98,13 +102,15 @@ export function nextRef(doc: BoardDocument, prefix: string) {
   return `${prefix}${n}`;
 }
 
-interface PlacementOptions {
+export interface PlacementOptions {
   prefix: string;
   at?: Point2D;
   side?: BoardSide;
   rotDeg?: number;
   value?: string;
   pinNets?: ComponentInstance["pinNets"];
+  deviceId?: string;
+  sourcing?: ComponentSourcing;
 }
 
 export function createComponent(
@@ -112,18 +118,68 @@ export function createComponent(
   footprint: EmbeddedFootprint,
   options: PlacementOptions,
 ): ComponentInstance {
-  const { prefix, at, side = "top", rotDeg = 0, value = footprint.name, pinNets = {} } = options;
+  const {
+    prefix,
+    at,
+    side = "top",
+    rotDeg = 0,
+    value = footprint.name,
+    pinNets = {},
+    deviceId,
+    sourcing,
+  } = options;
   return {
     ...(at ?? openSpot(doc, footprint, side, rotDeg)),
     id: crypto.randomUUID(),
     ref: nextRef(doc, prefix),
     footprintId: footprint.id,
+    ...(deviceId ? { deviceId } : {}),
     mount: footprint.mount,
     value,
     side,
     rotDeg,
     pinNets,
+    ...(sourcing ? { sourcing: { ...sourcing } } : {}),
     locked: false,
     dnp: false,
   };
+}
+
+export interface DevicePlacementOptions {
+  at?: Point2D;
+  side?: BoardSide;
+  rotDeg?: number;
+  value?: string;
+  pinNets?: ComponentInstance["pinNets"];
+  prefix?: string;
+  footprintParams?: Partial<FootprintParams>;
+}
+
+export interface DevicePlacementResult {
+  device: DeviceDefinition;
+  footprint: EmbeddedFootprint;
+  component: ComponentInstance;
+}
+
+export function createDeviceComponent(
+  doc: BoardDocument,
+  deviceId: string,
+  options: DevicePlacementOptions = {},
+): DevicePlacementResult {
+  const device = getDevice(deviceId);
+  if (!device) {
+    throw new Error(`Unknown device ${deviceId}`);
+  }
+  const footprint = generateDeviceFootprint(deviceId, options.footprintParams);
+  const component = createComponent(doc, footprint, {
+    prefix: options.prefix ?? device.refPrefix,
+    at: options.at,
+    side: options.side,
+    rotDeg: options.rotDeg,
+    value: options.value ?? device.defaultValue,
+    pinNets: options.pinNets,
+    deviceId: device.id,
+    sourcing: device.sourcing,
+  });
+  return { device, footprint, component };
 }

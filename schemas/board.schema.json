@@ -27,16 +27,16 @@
       "$ref": "#/$defs/__schema23"
     },
     "routes": {
-      "$ref": "#/$defs/__schema41"
+      "$ref": "#/$defs/__schema42"
     },
     "art": {
-      "$ref": "#/$defs/__schema50"
+      "$ref": "#/$defs/__schema51"
     },
     "keepouts": {
-      "$ref": "#/$defs/__schema53"
+      "$ref": "#/$defs/__schema54"
     },
     "rules": {
-      "$ref": "#/$defs/__schema54"
+      "$ref": "#/$defs/__schema55"
     }
   },
   "required": [
@@ -509,6 +509,9 @@
           "footprintId": {
             "$ref": "#/$defs/__schema14"
           },
+          "deviceId": {
+            "$ref": "#/$defs/__schema14"
+          },
           "x": {
             "$ref": "#/$defs/__schema6"
           },
@@ -710,6 +713,9 @@
                 "number": {
                   "$ref": "#/$defs/__schema3"
                 },
+                "pinNumbers": {
+                  "$ref": "#/$defs/__schema24"
+                },
                 "x": {
                   "$ref": "#/$defs/__schema6"
                 },
@@ -726,37 +732,37 @@
                   "$ref": "#/$defs/__schema7"
                 },
                 "shape": {
-                  "$ref": "#/$defs/__schema24"
-                },
-                "roundRectRatio": {
                   "$ref": "#/$defs/__schema25"
                 },
-                "trapezoidDeltaMm": {
+                "roundRectRatio": {
                   "$ref": "#/$defs/__schema26"
                 },
-                "polygon": {
+                "trapezoidDeltaMm": {
                   "$ref": "#/$defs/__schema27"
                 },
-                "mount": {
-                  "$ref": "#/$defs/__schema29"
+                "polygon": {
+                  "$ref": "#/$defs/__schema28"
                 },
-                "drillMm": {
+                "mount": {
                   "$ref": "#/$defs/__schema30"
                 },
-                "slotLengthMm": {
+                "drillMm": {
                   "$ref": "#/$defs/__schema31"
                 },
-                "maskExpandMm": {
+                "slotLengthMm": {
                   "$ref": "#/$defs/__schema32"
                 },
-                "pasteMarginMm": {
+                "maskExpandMm": {
                   "$ref": "#/$defs/__schema33"
                 },
-                "pasteSegmented": {
+                "pasteMarginMm": {
                   "$ref": "#/$defs/__schema34"
                 },
-                "layers": {
+                "pasteSegmented": {
                   "$ref": "#/$defs/__schema35"
+                },
+                "layers": {
+                  "$ref": "#/$defs/__schema36"
                 }
               },
               "required": [
@@ -779,7 +785,7 @@
               "type": "object",
               "properties": {
                 "layer": {
-                  "$ref": "#/$defs/__schema36"
+                  "$ref": "#/$defs/__schema37"
                 },
                 "kind": {
                   "type": "string",
@@ -834,19 +840,19 @@
               "envelopes": {
                 "type": "array",
                 "items": {
-                  "$ref": "#/$defs/__schema37"
+                  "$ref": "#/$defs/__schema38"
                 }
               },
               "detailed": {
                 "type": "array",
                 "items": {
-                  "$ref": "#/$defs/__schema37"
+                  "$ref": "#/$defs/__schema38"
                 }
               },
               "cutoutTools": {
                 "type": "array",
                 "items": {
-                  "$ref": "#/$defs/__schema37"
+                  "$ref": "#/$defs/__schema38"
                 }
               },
               "stepOverridePath": {
@@ -907,6 +913,13 @@
       }
     },
     "__schema24": {
+      "minItems": 2,
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/__schema14"
+      }
+    },
+    "__schema25": {
       "type": "string",
       "enum": [
         "rect",
@@ -917,25 +930,25 @@
         "polygon"
       ]
     },
-    "__schema25": {
+    "__schema26": {
       "type": "number",
       "maximum": 0.5,
       "$ref": "#/$defs/__schema18"
     },
-    "__schema26": {
+    "__schema27": {
       "$ref": "#/$defs/__schema7"
     },
-    "__schema27": {
-      "$ref": "#/$defs/__schema28"
-    },
     "__schema28": {
+      "$ref": "#/$defs/__schema29"
+    },
+    "__schema29": {
       "minItems": 3,
       "type": "array",
       "items": {
         "$ref": "#/$defs/__schema5"
       }
     },
-    "__schema29": {
+    "__schema30": {
       "type": "string",
       "enum": [
         "smd",
@@ -943,19 +956,19 @@
         "npth"
       ]
     },
-    "__schema30": {
-      "$ref": "#/$defs/__schema9"
-    },
     "__schema31": {
       "$ref": "#/$defs/__schema9"
     },
     "__schema32": {
-      "$ref": "#/$defs/__schema7"
+      "$ref": "#/$defs/__schema9"
     },
     "__schema33": {
       "$ref": "#/$defs/__schema7"
     },
     "__schema34": {
+      "$ref": "#/$defs/__schema7"
+    },
+    "__schema35": {
       "type": "object",
       "properties": {
         "rows": {
@@ -975,13 +988,13 @@
       ],
       "additionalProperties": false
     },
-    "__schema35": {
+    "__schema36": {
       "type": "array",
       "items": {
-        "$ref": "#/$defs/__schema36"
+        "$ref": "#/$defs/__schema37"
       }
     },
-    "__schema36": {
+    "__schema37": {
       "type": "string",
       "enum": [
         "F.Cu",
@@ -999,7 +1012,7 @@
         "Edge.Cuts"
       ]
     },
-    "__schema37": {
+    "__schema38": {
       "oneOf": [
         {
           "type": "object",
@@ -1018,7 +1031,7 @@
               "$ref": "#/$defs/__schema6"
             },
             "name": {
-              "$ref": "#/$defs/__schema38"
+              "$ref": "#/$defs/__schema39"
             },
             "dx": {
               "$ref": "#/$defs/__schema9"
@@ -1065,7 +1078,7 @@
               "$ref": "#/$defs/__schema6"
             },
             "name": {
-              "$ref": "#/$defs/__schema39"
+              "$ref": "#/$defs/__schema40"
             },
             "radiusMm": {
               "$ref": "#/$defs/__schema9"
@@ -1074,7 +1087,7 @@
               "$ref": "#/$defs/__schema9"
             },
             "axis": {
-              "$ref": "#/$defs/__schema40"
+              "$ref": "#/$defs/__schema41"
             },
             "color": {
               "$ref": "#/$defs/__schema3"
@@ -1108,7 +1121,7 @@
               "$ref": "#/$defs/__schema6"
             },
             "name": {
-              "$ref": "#/$defs/__schema38"
+              "$ref": "#/$defs/__schema39"
             },
             "dx": {
               "$ref": "#/$defs/__schema9"
@@ -1152,7 +1165,7 @@
               "$ref": "#/$defs/__schema6"
             },
             "name": {
-              "$ref": "#/$defs/__schema39"
+              "$ref": "#/$defs/__schema40"
             },
             "radiusMm": {
               "$ref": "#/$defs/__schema9"
@@ -1161,7 +1174,7 @@
               "$ref": "#/$defs/__schema9"
             },
             "axis": {
-              "$ref": "#/$defs/__schema40"
+              "$ref": "#/$defs/__schema41"
             },
             "clearanceMm": {
               "$ref": "#/$defs/__schema18"
@@ -1180,13 +1193,13 @@
         }
       ]
     },
-    "__schema38": {
-      "$ref": "#/$defs/__schema3"
-    },
     "__schema39": {
       "$ref": "#/$defs/__schema3"
     },
     "__schema40": {
+      "$ref": "#/$defs/__schema3"
+    },
+    "__schema41": {
       "type": "string",
       "enum": [
         "x",
@@ -1194,7 +1207,7 @@
         "z"
       ]
     },
-    "__schema41": {
+    "__schema42": {
       "type": "object",
       "properties": {
         "tracks": {
@@ -1209,13 +1222,13 @@
                 "$ref": "#/$defs/__schema14"
               },
               "layer": {
-                "$ref": "#/$defs/__schema42"
+                "$ref": "#/$defs/__schema43"
               },
               "widthMm": {
                 "$ref": "#/$defs/__schema9"
               },
               "kind": {
-                "$ref": "#/$defs/__schema43"
+                "$ref": "#/$defs/__schema44"
               },
               "start": {
                 "$ref": "#/$defs/__schema5"
@@ -1224,16 +1237,16 @@
                 "$ref": "#/$defs/__schema5"
               },
               "mid": {
-                "$ref": "#/$defs/__schema44"
-              },
-              "cp1": {
                 "$ref": "#/$defs/__schema45"
               },
-              "cp2": {
+              "cp1": {
                 "$ref": "#/$defs/__schema46"
               },
-              "teardrop": {
+              "cp2": {
                 "$ref": "#/$defs/__schema47"
+              },
+              "teardrop": {
+                "$ref": "#/$defs/__schema48"
               }
             },
             "required": [
@@ -1272,10 +1285,10 @@
                 "$ref": "#/$defs/__schema9"
               },
               "layers": {
-                "$ref": "#/$defs/__schema48"
+                "$ref": "#/$defs/__schema49"
               },
               "teardrop": {
-                "$ref": "#/$defs/__schema49"
+                "$ref": "#/$defs/__schema50"
               }
             },
             "required": [
@@ -1302,7 +1315,7 @@
                 "$ref": "#/$defs/__schema14"
               },
               "layer": {
-                "$ref": "#/$defs/__schema42"
+                "$ref": "#/$defs/__schema43"
               },
               "priority": {
                 "$ref": "#/$defs/__schema7"
@@ -1341,12 +1354,12 @@
                 "$ref": "#/$defs/__schema15"
               },
               "outline": {
-                "$ref": "#/$defs/__schema28"
+                "$ref": "#/$defs/__schema29"
               },
               "filledPolygons": {
                 "type": "array",
                 "items": {
-                  "$ref": "#/$defs/__schema28"
+                  "$ref": "#/$defs/__schema29"
                 }
               }
             },
@@ -1374,7 +1387,7 @@
       ],
       "additionalProperties": false
     },
-    "__schema42": {
+    "__schema43": {
       "type": "string",
       "enum": [
         "F.Cu",
@@ -1383,16 +1396,13 @@
         "B.Cu"
       ]
     },
-    "__schema43": {
+    "__schema44": {
       "type": "string",
       "enum": [
         "line",
         "arc",
         "bezier"
       ]
-    },
-    "__schema44": {
-      "$ref": "#/$defs/__schema5"
     },
     "__schema45": {
       "$ref": "#/$defs/__schema5"
@@ -1401,26 +1411,29 @@
       "$ref": "#/$defs/__schema5"
     },
     "__schema47": {
-      "$ref": "#/$defs/__schema15"
+      "$ref": "#/$defs/__schema5"
     },
     "__schema48": {
+      "$ref": "#/$defs/__schema15"
+    },
+    "__schema49": {
       "type": "array",
       "prefixItems": [
         {
-          "$ref": "#/$defs/__schema42"
+          "$ref": "#/$defs/__schema43"
         },
         {
-          "$ref": "#/$defs/__schema42"
+          "$ref": "#/$defs/__schema43"
         }
       ],
       "items": false,
       "minItems": 2,
       "maxItems": 2
     },
-    "__schema49": {
+    "__schema50": {
       "$ref": "#/$defs/__schema15"
     },
-    "__schema50": {
+    "__schema51": {
       "type": "array",
       "items": {
         "type": "object",
@@ -1455,12 +1468,12 @@
                     "const": "polygon"
                   },
                   "points": {
-                    "$ref": "#/$defs/__schema28"
+                    "$ref": "#/$defs/__schema29"
                   },
                   "holes": {
                     "type": "array",
                     "items": {
-                      "$ref": "#/$defs/__schema28"
+                      "$ref": "#/$defs/__schema29"
                     }
                   }
                 },
@@ -1544,7 +1557,7 @@
                 "type": "object",
                 "properties": {
                   "kind": {
-                    "$ref": "#/$defs/__schema51"
+                    "$ref": "#/$defs/__schema52"
                   },
                   "cx": {
                     "$ref": "#/$defs/__schema6"
@@ -1577,7 +1590,7 @@
                     "$ref": "#/$defs/__schema9"
                   },
                   "labels": {
-                    "$ref": "#/$defs/__schema52"
+                    "$ref": "#/$defs/__schema53"
                   }
                 },
                 "required": [
@@ -1720,17 +1733,17 @@
         "additionalProperties": false
       }
     },
-    "__schema51": {
+    "__schema52": {
       "type": "string",
       "const": "radial-ticks"
     },
-    "__schema52": {
+    "__schema53": {
       "type": "array",
       "items": {
         "$ref": "#/$defs/__schema3"
       }
     },
-    "__schema53": {
+    "__schema54": {
       "type": "array",
       "items": {
         "type": "object",
@@ -1759,7 +1772,7 @@
             ]
           },
           "shape": {
-            "$ref": "#/$defs/__schema28"
+            "$ref": "#/$defs/__schema29"
           },
           "maxHeightMm": {
             "$ref": "#/$defs/__schema18"
@@ -1776,7 +1789,7 @@
         "additionalProperties": false
       }
     },
-    "__schema54": {
+    "__schema55": {
       "type": "object",
       "properties": {
         "profileId": {

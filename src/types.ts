@@ -158,6 +158,7 @@ export interface PasteGrid {
 
 export interface Pad {
   number: string;
+  pinNumbers?: string[];
   x: number;
   y: number;
   widthMm: number;
@@ -296,6 +297,7 @@ export interface ComponentInstance {
   ref: string;
   value: string;
   footprintId: string;
+  deviceId?: string;
   x: number;
   y: number;
   rotDeg: number;
@@ -686,4 +688,101 @@ export interface ProjectStatePayload {
   dirty: boolean;
   readOnly: boolean;
   readOnlyReason?: string;
+}
+
+export type PinRequirement = "required" | "optional" | "no-connect";
+
+export type PinDirection =
+  | "power-in"
+  | "power-out"
+  | "ground"
+  | "input"
+  | "output"
+  | "open-drain"
+  | "bidirectional"
+  | "passive"
+  | "shield"
+  | "no-connect";
+
+export interface DevicePin {
+  number: string;
+  name: string;
+  function: string;
+  direction: PinDirection;
+  requirement: PinRequirement;
+  landNumber: string;
+  notes?: string;
+}
+
+export interface DeviceSource {
+  manufacturer: string;
+  mpn: string;
+  document: string;
+  revision?: string;
+  url: string;
+  verifiedAt: string;
+  limitations: string[];
+}
+
+export interface DeviceDefinition {
+  id: string;
+  name: string;
+  description: string;
+  category: string;
+  refPrefix: string;
+  defaultValue: string;
+  packageName: string;
+  footprintFamily: string;
+  footprintParams: Record<string, string | number | boolean | string[]>;
+  keywords: string[];
+  pins: DevicePin[];
+  source: DeviceSource;
+  sourcing?: ComponentSourcing;
+}
+
+export interface DeviceSearchHit {
+  device: DeviceDefinition;
+  score: number;
+}
+
+export interface PadNetConflict {
+  padNumber: string;
+  pinNumbers: string[];
+  assigned: Record<string, string>;
+}
+
+export type PinNetValidationCode = "unknown-pin" | "unknown-net" | "shared-pad-net-conflict";
+
+export interface PinNetValidationIssue {
+  code: PinNetValidationCode;
+  pin: string;
+  netId?: string;
+  message: string;
+  hint?: string;
+}
+
+export interface PinCoverageEntry {
+  componentId: string;
+  ref: string;
+  pinNumber: string;
+  landNumber: string;
+  deviceId?: string;
+  pinName?: string;
+  requirement: PinRequirement | "unknown";
+  netId?: string;
+}
+
+export interface ComponentPadNetConflict extends PadNetConflict {
+  componentId: string;
+  ref: string;
+}
+
+export interface PinCoverageReport {
+  assigned: PinCoverageEntry[];
+  missingRequired: PinCoverageEntry[];
+  unassignedOptional: PinCoverageEntry[];
+  unassignedNoConnect: PinCoverageEntry[];
+  unassignedUnknown: PinCoverageEntry[];
+  unknownFunctions: PinCoverageEntry[];
+  conflicts: ComponentPadNetConflict[];
 }

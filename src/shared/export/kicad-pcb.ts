@@ -6,6 +6,7 @@ import type {
   Point2D,
   TrackSegment,
 } from "../../types.ts";
+import { resolvePadNetId } from "../footprints/pads.ts";
 import { closedEdges, mechanicalLoops } from "./dxf-svg.ts";
 import { placePad } from "./excellon.ts";
 import { flattenCubic } from "./gerber.ts";
@@ -78,7 +79,7 @@ function footprint(doc: BoardDocument, c: ComponentInstance, nets: Map<string, n
   }
   const pads = fp.pads.map((p) => {
     const local = placePad(p, { ...c, x: 0, y: 0, rotDeg: 0 });
-    const net = nets.get(c.pinNets[p.number] ?? "") ?? 0;
+    const net = nets.get(resolvePadNetId(p, c.pinNets)) ?? 0;
     return padEntry(
       { ...local, rotDeg: c.rotDeg + local.rotDeg },
       net,

@@ -1,113 +1,30 @@
 import { useMemo, useState } from "react";
 
-import { parseSExpr, type SExpr } from "../../shared/footprints/index.ts";
+import { footprintPinNumbers, resolveLogicalPinNetId } from "../../shared/footprints/index.ts";
 import {
   computeConnectivity,
   exportSpecctraDsn,
   fillAllZones,
   importSpecctraSes,
 } from "../../shared/routing/index.ts";
-import type { BoardOp, ComponentInstance, Net } from "../../types.ts";
+import type { ComponentInstance, EmbeddedFootprint, Net } from "../../types.ts";
 import { attempt, download, studio, useStudioStore } from "../store.ts";
 import { Choice, Field, TextField } from "./InspectorPanel.tsx";
+import { importNetlistOps, sharedPinNetPatch } from "./netlist-ops.ts";
 
-interface Wire {
-  ref: string;
-  pin: string;
-  net: string;
-}
-function children(list: SExpr[], name: string) {
-  return list.filter((item): item is SExpr[] => Array.isArray(item) && item[0] === name);
-}
-function atom(list: SExpr[], key: string) {
-  const value = children(list, key)[0]?.[1];
-  if (typeof value !== "string" || !value) {
-    throw new Error(`Missing ${key}`);
-  }
-  return value;
-}
-function kicad(text: string) {
-  const root = parseSExpr(text);
-  const nets = children(root, "nets")[0] ?? root;
-  return children(nets, "net").flatMap((n) =>
-    children(n, "node").map((node) => ({
-      ref: atom(node, "ref"),
-      pin: atom(node, "pin"),
-      net: atom(n, "name"),
-    })),
-  );
-}
-function csv(text: string): Wire[] {
-  const rows = text
-    .split(/\r?\n/u)
-    .filter((line) => line.trim())
-    .map((line) =>
-      line
-        .split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/u)
-        .map((cell) => cell.trim().replace(/^"|"$/gu, "").replaceAll('""', '"')),
-    );
-  const header = rows[0]?.map((v) => v.toLowerCase()) ?? [];
-  const columns = ["ref", "pin", "net"];
-  const named = columns.every((key) => header.includes(key));
-  const indices = named ? columns.map((k) => header.indexOf(k)) : [0, 1, 2];
-  return rows.slice(Number(named)).map((row) => {
-    const [ref, pin, net] = indices.map((i) => row[i]);
-    if (!ref || !pin || !net) {
-      throw new Error("CSV requires ref, pin, net");
-    }
-    return { ref, pin, net };
-  });
-}
-function resolvePart({ ref, pin }: Wire) {
-  const part = studio.doc.components.find((p) => p.ref === ref);
-  const fp = part && studio.doc.footprints[part.footprintId];
-  if (!part || !fp?.pads.some((p) => p.number === pin)) {
-    throw new Error(`Unknown pin ${ref}.${pin}`);
-  }
-  return part;
-}
-function readWires(text: string) {
-  const wires = text.startsWith("(") ? kicad(text) : csv(text);
-  if (!wires.length) {
-    throw new Error("No pin assignments");
-  }
-  return wires;
-}
 function importWires(text: string) {
-  const wires = readWires(text);
-  const nets = new Map(studio.doc.nets.map((n) => [n.name, n]));
-  const assignments = new Map<string, ComponentInstance["pinNets"]>();
-  const ops: BoardOp[] = [];
-  for (const wire of wires) {
-    const part = resolvePart(wire);
-    const net = resolveNet(nets, ops, wire.net);
-    assignments.set(part.id, { ...(assignments.get(part.id) ?? part.pinNets), [wire.pin]: net.id });
-  }
-  for (const [id, pinNets] of assignments) {
-    ops.push({ op: "update-component", id, patch: { pinNets } });
-  }
-  studio.edit(ops);
-}
-function resolveNet(nets: Map<string, Net>, ops: BoardOp[], name: string) {
-  const existing = nets.get(name);
-  if (existing) {
-    return existing;
-  }
-  const net = { id: crypto.randomUUID(), name, netClass: "signal" };
-  ops.push({ op: "upsert-net", net });
-  nets.set(name, net);
-  return net;
+  studio.edit(importNetlistOps(studio.doc, text));
 }
 function pour() {
   studio.edit(fillAllZones(studio.doc).routes.zones.map((zone) => ({ op: "upsert-zone", zone })));
 }
-function assign(part: ComponentInstance, pin: string, net: string) {
-  const pinNets = { ...part.pinNets };
-  if (net) {
-    pinNets[pin] = net;
-  } else {
-    Reflect.deleteProperty(pinNets, pin);
-  }
+function assign(
+  part: ComponentInstance,
+  fp: EmbeddedFootprint | undefined,
+  pin: string,
+  net: string,
+) {
+  const pinNets = sharedPinNetPatch(part, fp, pin, net);
   studio.edit([{ op: "update-component", id: part.id, patch: { pinNets } }]);
 }
 function Pins() {
@@ -117,7 +34,8 @@ function Pins() {
   if (!part) {
     return null;
   }
-  const pins = footprints[part.footprintId]?.pads.map((p) => p.number).filter(Boolean);
+  const fp = footprints[part.footprintId];
+  const pins = fp ? footprintPinNumbers(fp) : [];
   return (
     <>
       <h3>Pin assignments</h3>
@@ -129,14 +47,14 @@ function Pins() {
         change={(id) => studio.update({ selection: [id] })}
       />
       <div className="pair">
-        {[...new Set(pins)].map((pin) => (
+        {pins.map((pin) => (
           <Choice
             key={pin}
             label={`Pin ${pin}`}
-            value={part.pinNets[pin] ?? ""}
+            value={(fp && resolveLogicalPinNetId(fp, part.pinNets, pin)) ?? ""}
             options={["", ...nets.map((n) => n.id)]}
             names={["NC", ...nets.map((n) => n.name)]}
-            change={(net) => assign(part, pin, net)}
+            change={(net) => assign(part, fp, pin, net)}
           />
         ))}
       </div>

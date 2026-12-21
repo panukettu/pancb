@@ -1,0 +1,419 @@
+import { describe, expect, test } from "bun:test";
+
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+
+import { importNetlistOps, sharedPinNetPatch } from "../src/mainview/panels/netlist-ops.ts";
+import { NetlistPanel } from "../src/mainview/panels/NetlistPanel.tsx";
+import { studio } from "../src/mainview/store.ts";
+import { validatePinNets } from "../src/pan/parts.ts";
+import { runDrc } from "../src/shared/drc/index.ts";
+import { emitGerberLayers, parseGerber } from "../src/shared/export/index.ts";
+import {
+  checkBoardPinCoverage,
+  findPadNetConflicts,
+  generateDeviceFootprint,
+  generateFootprint,
+  getDevice,
+  listDevices,
+  padPinNumbers,
+  primitiveBounds,
+  searchDevices,
+  validateComponentPinNets,
+} from "../src/shared/footprints/index.ts";
+import {
+  applyBoardPatch,
+  createDeviceComponent,
+  createEmptyBoard,
+  parseBoardDocument,
+  serializeBoardDocument,
+} from "../src/shared/model/index.ts";
+import { pinRouting } from "../src/shared/pin-routing.ts";
+import { computeConnectivity } from "../src/shared/routing/index.ts";
+
+describe("verified devices and pin coverage", () => {
+  test("catalog exposes only mechanically verified devices with accurate sources and rejects incompatible variants", () => {
+    const devices = listDevices();
+    expect(devices.map((d) => d.id)).toEqual(["toppwr-tp4057-42-sot236", "gct-usb4125-gf-a"]);
+    expect(getDevice("gct-usb4110-gf-a")).toBeUndefined();
+
+    const tp4057 = getDevice("toppwr-tp4057-42-sot236");
+    expect(tp4057).toBeDefined();
+    expect(tp4057?.packageName).toBe("SOT-23-6");
+    expect(tp4057?.source).toMatchObject({
+      manufacturer: "NanJing Top Power ASIC Corp.",
+      mpn: "TP4057-42-SOT236",
+      revision: "REV_2.2",
+      url: "https://toppwr.com/uploadfile/file/20240913/66e3cef054ad8.pdf",
+    });
+    expect(tp4057?.source.limitations.length).toBeGreaterThan(0);
+    expect(tp4057?.pins.map((p) => [p.number, p.name, p.landNumber, p.requirement])).toEqual([
+      ["1", "CHRG", "1", "optional"],
+      ["2", "GND", "2", "required"],
+      ["3", "BAT", "3", "required"],
+      ["4", "VCC", "4", "required"],
+      ["5", "STDBY", "5", "optional"],
+      ["6", "PROG", "6", "required"],
+    ]);
+
+    const usbc6 = getDevice("gct-usb4125-gf-a");
+    expect(usbc6).toBeDefined();
+    expect(usbc6?.source).toMatchObject({
+      manufacturer: "Global Connector Technology, Ltd (GCT)",
+      mpn: "USB4125-GF-A",
+      revision: "A6",
+      url: "https://gct.co/files/drawings/usb4125.pdf",
+    });
+    expect(usbc6?.source.limitations.length).toBeGreaterThan(0);
+    expect(usbc6?.pins.map((p) => [p.number, p.name, p.landNumber, p.requirement])).toEqual([
+      ["B12", "GND", "B12", "required"],
+      ["B9", "VBUS", "B9", "required"],
+      ["A5", "CC1", "A5", "required"],
+      ["B5", "CC2", "B5", "required"],
+      ["A9", "VBUS", "A9", "required"],
+      ["A12", "GND", "A12", "required"],
+      ["S1", "SHELL", "S1", "optional"],
+    ]);
+
+    expect(() =>
+      generateDeviceFootprint("toppwr-tp4057-42-sot236", { package: "SOT-23-5" }),
+    ).toThrow(/package|fixed|incompatible/i);
+    expect(generateDeviceFootprint("toppwr-tp4057-42-sot236", { density: "M" }).density).toBe("M");
+    expect(() => generateDeviceFootprint("gct-usb4125-gf-a", { mount: "mid-mount" })).toThrow(
+      /unknown|mount|incompatible/i,
+    );
+
+    expect(searchDevices("TP4057")[0]?.device.id).toBe("toppwr-tp4057-42-sot236");
+    expect(searchDevices("usb-c 6-pin")[0]?.device.id).toBe("gct-usb4125-gf-a");
+    expect(searchDevices("")).toHaveLength(devices.length);
+  });
+
+  test("GCT USB4125-GF-A footprint matches Rev A6 drawing land pattern, orientation, and single-contact pins", () => {
+    const fp = generateDeviceFootprint("gct-usb4125-gf-a");
+    const contacts = fp.pads.filter((p) => p.mount === "smd");
+    const stakes = fp.pads.filter((p) => p.mount === "tht");
+    const pegs = fp.pads.filter((p) => p.mount === "npth");
+
+    expect(contacts).toHaveLength(6);
+    expect(stakes).toHaveLength(4);
+    expect(pegs).toHaveLength(0);
+
+    // No invented shared aliases on a single-contact-per-land connector
+    expect(contacts.every((p) => p.pinNumbers === undefined)).toBe(true);
+
+    // Exact Rev A6 left-to-right pad order (top view, mouth facing -Y) and pad dimensions
+    expect(contacts.map((p) => [p.number, p.x, p.widthMm, p.heightMm])).toEqual([
+      ["B12", -2.75, 0.8, 1.2],
+      ["B9", -1.52, 0.76, 1.2],
+      ["A5", -0.5, 0.7, 1.2],
+      ["B5", 0.5, 0.7, 1.2],
+      ["A9", 1.52, 0.76, 1.2],
+      ["A12", 2.75, 0.8, 1.2],
+    ]);
+    expect(new Set(contacts.map((p) => p.y)).size).toBe(1);
+
+    // Exact Rev A6 shell stakes: 8.64 mm X span, 3.80 mm Y row spacing, 1.10x1.70 pad, 0.60x1.20 slot
+    const stakeXs = [...new Set(stakes.map((p) => p.x))].toSorted((a, b) => a - b);
+    const stakeYs = [...new Set(stakes.map((p) => p.y))].toSorted((a, b) => a - b);
+    expect(stakeXs).toEqual([-4.32, 4.32]);
+    expect(stakeYs).toHaveLength(2);
+    expect(stakeYs[1]! - stakeYs[0]!).toBeCloseTo(3.8, 6);
+    for (const stake of stakes) {
+      expect(stake).toMatchObject({
+        number: "S1",
+        shape: "oval",
+        widthMm: 1.1,
+        heightMm: 1.7,
+        drillMm: 0.6,
+        slotLengthMm: 1.2,
+      });
+    }
+
+    // Contact pad top edge sits 0.68 mm behind rear stake centerline; front stake sits 2.60 mm behind mouth
+    const contactTopY = contacts[0]!.y + contacts[0]!.heightMm / 2;
+    expect(contactTopY - stakeYs[1]!).toBeCloseTo(0.68, 6);
+    const shell = fp.model3d.detailed.find((s) => s.name === "shell-mid");
+    expect(shell).toBeDefined();
+    const shellBounds = primitiveBounds(shell!);
+    expect(stakeYs[0]! - shellBounds.minY).toBeCloseTo(2.6, 6);
+    expect(shellBounds.maxY - shellBounds.minY).toBeCloseTo(6.8, 6);
+    expect(fp.model3d.bodyHeightMm).toBeCloseTo(3.16, 6);
+
+    // Passes DRC with zero mask-sliver/clearance/annular-ring errors and single copper/mask per land
+    const doc = createEmptyBoard();
+    doc.nets.push(
+      { id: "GND", name: "GND", netClass: "power" },
+      { id: "VBUS", name: "VBUS", netClass: "power" },
+      { id: "CC1", name: "CC1", netClass: "signal" },
+      { id: "CC2", name: "CC2", netClass: "signal" },
+    );
+    const { component } = createDeviceComponent(doc, "gct-usb4125-gf-a", {
+      at: { x: 25, y: 20 },
+      pinNets: {
+        B12: "GND",
+        B9: "VBUS",
+        A5: "CC1",
+        B5: "CC2",
+        A9: "VBUS",
+        A12: "GND",
+        S1: "GND",
+      },
+    });
+    const placed = applyBoardPatch(doc, {
+      baseRevision: doc.revision,
+      ops: [
+        { op: "upsert-footprint", footprint: fp },
+        { op: "add-component", component },
+      ],
+    });
+    expect(placed.ok).toBe(true);
+    if (placed.ok) {
+      expect(checkBoardPinCoverage(placed.document).missingRequired).toEqual([]);
+      expect(checkBoardPinCoverage(placed.document).unknownFunctions).toEqual([]);
+      const drc = runDrc(placed.document);
+      expect(drc.violations.filter((v) => v.code !== "unconnected")).toEqual([]);
+      const gerbers = emitGerberLayers(placed.document);
+      const topCu = parseGerber(Object.entries(gerbers).find(([k]) => k.endsWith(".GTL"))![1]);
+      const topMask = parseGerber(Object.entries(gerbers).find(([k]) => k.endsWith(".GTS"))![1]);
+      expect(topCu.flashes).toHaveLength(10);
+      expect(topMask.flashes).toHaveLength(10);
+    }
+  });
+
+  test("TP4057 SOT-23-6 land geometry and counterclockwise pin orientation are usable and pass DRC", () => {
+    const fp = generateDeviceFootprint("toppwr-tp4057-42-sot236");
+    expect(fp.pads.map((p) => p.number)).toEqual(["1", "2", "3", "4", "5", "6"]);
+    const byPin = new Map(fp.pads.map((p) => [p.number, p]));
+    const p1 = byPin.get("1")!;
+    const p2 = byPin.get("2")!;
+    const p3 = byPin.get("3")!;
+    const p4 = byPin.get("4")!;
+    const p5 = byPin.get("5")!;
+    const p6 = byPin.get("6")!;
+
+    // Counterclockwise JEDEC/datasheet order: 1-2-3 down left side, 4-5-6 up right side, 0.95 mm pitch
+    expect(p1.x).toBeLessThan(0);
+    expect(p1.x).toBe(p2.x);
+    expect(p2.x).toBe(p3.x);
+    expect(p4.x).toBeGreaterThan(0);
+    expect(p4.x).toBe(p5.x);
+    expect(p5.x).toBe(p6.x);
+    expect(p1.y - p2.y).toBeCloseTo(0.95, 6);
+    expect(p2.y - p3.y).toBeCloseTo(0.95, 6);
+    expect(p5.y - p4.y).toBeCloseTo(0.95, 6);
+    expect(p6.y - p5.y).toBeCloseTo(0.95, 6);
+    expect(fp.pin1Pos).toEqual({ x: p1.x, y: p1.y });
+
+    // Toe span exceeds datasheet E1 max (2.95 mm) and heel gap fits inside E1 min - 2*L max (1.45 mm)
+    const toeSpan = p6.x + p6.widthMm / 2 - (p1.x - p1.widthMm / 2);
+    const heelGap = p6.x - p6.widthMm / 2 - (p1.x + p1.widthMm / 2);
+    expect(toeSpan).toBeGreaterThan(2.95);
+    expect(heelGap).toBeLessThan(1.45);
+    expect(p1.heightMm).toBeGreaterThan(0.5);
+
+    const doc = createEmptyBoard();
+    doc.nets.push(
+      { id: "GND", name: "GND", netClass: "power" },
+      { id: "VBUS", name: "VBUS", netClass: "power" },
+      { id: "VBAT", name: "VBAT", netClass: "power" },
+      { id: "PROG", name: "PROG", netClass: "signal" },
+      { id: "CHRG", name: "CHRG", netClass: "signal" },
+      { id: "STDBY", name: "STDBY", netClass: "signal" },
+    );
+
+    const { footprint, component } = createDeviceComponent(doc, "toppwr-tp4057-42-sot236", {
+      at: { x: 20, y: 20 },
+    });
+    doc.footprints[footprint.id] = footprint;
+    doc.components.push(component);
+
+    expect(runDrc(doc).violations).toEqual([]);
+    expect(computeConnectivity(doc).unroutedCount).toBe(0);
+
+    const unwired = checkBoardPinCoverage(doc);
+    expect(unwired.missingRequired.map((e) => e.pinNumber)).toEqual(["2", "3", "4", "6"]);
+    expect(unwired.unassignedOptional.map((e) => e.pinNumber)).toEqual(["1", "5"]);
+    expect(unwired.unknownFunctions).toEqual([]);
+
+    component.pinNets = { 2: "GND", 3: "VBAT", 4: "VBUS", 6: "PROG" };
+    const minimal = checkBoardPinCoverage(doc);
+    expect(minimal.missingRequired).toEqual([]);
+    expect(minimal.unassignedOptional.map((e) => e.pinNumber)).toEqual(["1", "5"]);
+    expect(minimal.unknownFunctions).toEqual([]);
+
+    const genericFp = generateFootprint("sot", { package: "SOT-23-6" });
+    doc.footprints[genericFp.id] = genericFp;
+    doc.components.push({
+      id: "u-generic",
+      ref: "U2",
+      value: "TP4057",
+      footprintId: genericFp.id,
+      x: 35,
+      y: 20,
+      rotDeg: 0,
+      side: "top",
+      mount: "smd",
+      locked: false,
+      dnp: false,
+      pinNets: { 1: "CHRG", 2: "GND", 3: "VBAT", 4: "VBUS", 5: "STDBY", 6: "PROG" },
+    });
+
+    const withGeneric = checkBoardPinCoverage(doc);
+    expect(withGeneric.unknownFunctions.filter((e) => e.ref === "U2")).toHaveLength(6);
+
+    const wrongFp = generateFootprint("sot", { package: "SOT-23-5" });
+    doc.footprints[wrongFp.id] = wrongFp;
+    doc.components.push({
+      id: "u-mismatch",
+      ref: "U3",
+      value: "TP4057",
+      footprintId: wrongFp.id,
+      deviceId: "toppwr-tp4057-42-sot236",
+      x: 45,
+      y: 20,
+      rotDeg: 0,
+      side: "top",
+      mount: "smd",
+      locked: false,
+      dnp: false,
+      pinNets: { 2: "GND", 3: "VBAT", 4: "VBUS" },
+    });
+    const mismatched = checkBoardPinCoverage(doc);
+    expect(mismatched.unknownFunctions.some((e) => e.ref === "U3" && e.pinNumber === "6")).toBe(
+      true,
+    );
+    expect(mismatched.missingRequired.some((e) => e.ref === "U3" && e.pinNumber === "6")).toBe(
+      true,
+    );
+  });
+
+  test("generic USB-C 6P shared lands preserve logical aliases across Pan validation, NetlistPanel, DRC, Gerber, and pinRouting", () => {
+    const fp = generateFootprint("usb-c", { pins: "6" });
+    const contacts = fp.pads.filter((p) => /^[AB]?\d+$/.test(p.number));
+    expect(contacts).toHaveLength(6);
+    expect(contacts.flatMap(padPinNumbers)).toEqual([
+      "A12",
+      "B1",
+      "A9",
+      "B4",
+      "A5",
+      "B5",
+      "B9",
+      "A4",
+      "B12",
+      "A1",
+    ]);
+
+    const doc = createEmptyBoard();
+    doc.nets.push(
+      { id: "GND", name: "GND", netClass: "power" },
+      { id: "VBUS", name: "VBUS", netClass: "power" },
+      { id: "CC1", name: "CC1", netClass: "signal" },
+      { id: "CC2", name: "CC2", netClass: "signal" },
+    );
+    const component = {
+      id: "j1-generic",
+      ref: "J1",
+      value: "USB-C-6P",
+      footprintId: fp.id,
+      x: 25,
+      y: 20,
+      rotDeg: 0,
+      side: "top" as const,
+      mount: fp.mount,
+      locked: false,
+      dnp: false,
+      pinNets: {
+        A12: "GND",
+        B1: "GND",
+        A9: "VBUS",
+        A5: "CC1",
+        B5: "CC2",
+        B9: "VBUS",
+        B12: "GND",
+      },
+    };
+    const placed = applyBoardPatch(doc, {
+      baseRevision: doc.revision,
+      ops: [
+        { op: "upsert-footprint", footprint: fp },
+        { op: "add-component", component },
+      ],
+    });
+    expect(placed.ok).toBe(true);
+    if (!placed.ok) {
+      return;
+    }
+
+    const board = placed.document;
+
+    // Pan validatePinNets accepts secondary aliases and rejects conflicting shared-land nets
+    expect(() => validatePinNets(board, fp, { B1: "GND", B4: "VBUS" })).not.toThrow();
+    expect(() => validatePinNets(board, fp, { A12: "GND", B1: "VBUS" })).toThrow(/conflict/i);
+    expect(() => validatePinNets(board, fp, { Z9: "GND" })).toThrow(/Unknown pin/);
+
+    // NetlistPanel CSV import resolves secondary aliases, rejects conflicts, and updates shared pins cleanly
+    const csvOps = importNetlistOps(board, "ref,pin,net\nJ1,B1,GND\nJ1,A4,VBUS");
+    const imported = applyBoardPatch(board, { baseRevision: board.revision, ops: csvOps });
+    expect(imported.ok).toBe(true);
+    const badCsvOps = importNetlistOps(board, "ref,pin,net\nJ1,B1,VBUS");
+    expect(applyBoardPatch(board, { baseRevision: board.revision, ops: badCsvOps })).toMatchObject({
+      ok: false,
+      code: "validation",
+    });
+    const reassigned = sharedPinNetPatch(board.components[0]!, fp, "B1", "VBUS");
+    expect(reassigned["A12"]).toBe("VBUS");
+    expect(reassigned["B1"]).toBe("VBUS");
+    const cleared = sharedPinNetPatch(board.components[0]!, fp, "B1", "");
+    expect(cleared["A12"]).toBeUndefined();
+    expect(cleared["B1"]).toBeUndefined();
+
+    const saved = studio.getState();
+    studio.update({
+      project: { ...saved.project, document: board },
+      selection: [component.id],
+    });
+    const html = renderToStaticMarkup(createElement(NetlistPanel));
+    studio.update(saved);
+    expect(html).toContain("Pin A12");
+    expect(html).toContain("Pin B1");
+
+    const drc = runDrc(board);
+    expect(drc.violations.filter((v) => v.code === "mask-sliver")).toEqual([]);
+    expect(drc.violations.filter((v) => v.code === "clearance")).toEqual([]);
+
+    const gerbers = emitGerberLayers(board);
+    const topCu = parseGerber(Object.entries(gerbers).find(([k]) => k.endsWith(".GTL"))![1]);
+    const topMask = parseGerber(Object.entries(gerbers).find(([k]) => k.endsWith(".GTS"))![1]);
+    expect(topCu.padCount).toBe(10);
+    expect(topCu.flashes).toHaveLength(10);
+    expect(new Set(topCu.flashes.map((f) => `${f.x},${f.y}`)).size).toBe(10);
+    expect(topMask.flashes).toHaveLength(12);
+    expect(new Set(topMask.flashes.map((f) => `${f.x},${f.y}`)).size).toBe(12);
+
+    const routing = pinRouting(board).get(component.id);
+    expect(routing?.get("A12")).toBe("Unrouted");
+    expect(routing?.get("B1")).toBe("Unrouted");
+    expect(routing?.get("A5")).toBe("Single pin");
+    expect([...(routing?.values() ?? [])]).not.toContain("Connected");
+
+    const conflictPinNets = { ...component.pinNets, B1: "VBUS" };
+    expect(findPadNetConflicts(fp, conflictPinNets)).toHaveLength(1);
+    expect(validateComponentPinNets(board, fp, conflictPinNets)[0]?.code).toBe(
+      "shared-pad-net-conflict",
+    );
+
+    const rejected = applyBoardPatch(board, {
+      baseRevision: board.revision,
+      ops: [{ op: "update-component", id: component.id, patch: { pinNets: conflictPinNets } }],
+    });
+    expect(rejected).toMatchObject({ ok: false, code: "validation" });
+
+    const serialized = JSON.parse(serializeBoardDocument(board)) as ReturnType<
+      typeof createEmptyBoard
+    >;
+    serialized.components[0]!.pinNets["B1"] = "VBUS";
+    expect(parseBoardDocument(serialized).ok).toBe(false);
+    expect(runDrc(serialized).violations.map((v) => v.code)).toContain("shared-pad-net-conflict");
+  });
+});

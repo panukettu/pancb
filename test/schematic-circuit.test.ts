@@ -91,9 +91,21 @@ test("the breadboard identifies shared USB lands and distinguishes the regulator
     "connector",
   ]);
   const usb = part(circuit, "J1");
-  expect(usb.pins.find((p) => p.number === "A4/B9")).toMatchObject({
+  expect(usb.pins.find((p) => p.number === "A4")).toMatchObject({
     name: "VBUS",
     net: { name: "5V" },
+  });
+  expect(usb.pins.find((p) => p.number === "B9")).toMatchObject({
+    name: "VBUS",
+    net: { name: "5V" },
+  });
+  expect(usb.pins.find((p) => p.number === "A1")).toMatchObject({
+    name: "GND",
+    net: { name: "GND" },
+  });
+  expect(usb.pins.find((p) => p.number === "B12")).toMatchObject({
+    name: "GND",
+    net: { name: "GND" },
   });
   expect(usb.pins.filter((p) => p.number === "S1").map((p) => p.name)).toEqual(["Shield"]);
   expect(part(circuit, "U1").pins.map((p) => p.name)).toEqual(["VIN", "GND", "EN", "NC", "VOUT"]);

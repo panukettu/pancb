@@ -10,6 +10,7 @@ import {
   listFootprintFamilies,
   markFootprintVerified,
   padBox,
+  padPinNumbers,
   primitiveBounds,
   recomputeCourtyard,
   removeEditorPad,
@@ -122,7 +123,7 @@ describe("parametric footprint families", () => {
     ["header", { rows: 2, pinsPerRow: 20 }, 40],
     ["header", { pitch: "1.27", pinsPerRow: 6, style: "smd" }, 6],
     ["jst", { series: "SH", pins: 4 }, 6],
-    ["usb-c", { pins: "16" }, 22],
+    ["usb-c", { pins: "16" }, 18],
     ["usb-c", { pins: "24" }, 30],
     ["ec11", {}, 7],
     ["ec11", { switch: false }, 5],
@@ -551,38 +552,47 @@ describe("connector families", () => {
     }
   });
 
-  const USB_C_CONTACTS: [string, number][] = [
-    ["6", 10],
-    ["8", 12],
-    ["16", 16],
-    ["20", 20],
-    ["24", 24],
+  const USB_C_CONTACTS: [string, number, number][] = [
+    ["6", 6, 10],
+    ["8", 8, 12],
+    ["16", 12, 16],
+    ["20", 20, 20],
+    ["24", 24, 24],
   ];
 
-  test.each(USB_C_CONTACTS)("USB-C %sP builds every mount and profile", (pins, contacts) => {
-    for (const mount of ["hybrid", "smd", "tht", "mid-mount"]) {
-      for (const profile of ["short", "standard", "long", "vertical-90deg"]) {
-        const label = `usb-c ${pins} ${mount} ${profile}`;
-        if (mount === "mid-mount" && profile === "vertical-90deg") {
-          expect(() => generateFootprint("usb-c", { pins, mount, profile }), label).toThrow(
-            /mid-mount/,
+  test.each(USB_C_CONTACTS)(
+    "USB-C %sP builds %d physical lands preserving %d logical contacts across every mount and profile",
+    (pins, physicalLands, logicalContacts) => {
+      for (const mount of ["hybrid", "smd", "tht", "mid-mount"]) {
+        for (const profile of ["short", "standard", "long", "vertical-90deg"]) {
+          const label = `usb-c ${pins} ${mount} ${profile}`;
+          if (mount === "mid-mount" && profile === "vertical-90deg") {
+            expect(() => generateFootprint("usb-c", { pins, mount, profile }), label).toThrow(
+              /mid-mount/,
+            );
+            continue;
+          }
+          const fp = generateFootprint("usb-c", { pins, mount, profile });
+          const signals = signalPads(fp);
+          expect(errorsOf(fp), label).toEqual([]);
+          expect(signals, label).toHaveLength(physicalLands);
+          expect(signals.flatMap(padPinNumbers), label).toHaveLength(logicalContacts);
+          expect(new Set(signals.map((pad) => `${pad.x},${pad.y}`)).size, label).toBe(
+            physicalLands,
           );
-          continue;
+          expect(
+            signals.every((pad) => pad.mount === (mount === "tht" ? "tht" : "smd")),
+            label,
+          ).toBe(true);
+          expect(fp.mount, label).toBe(mount === "smd" || mount === "tht" ? mount : "hybrid");
+          const rowA = signals.filter((pad) =>
+            padPinNumbers(pad).some((pin) => pin.startsWith("A")),
+          );
+          expect(spacing(rowA.map((pad) => pad.x)), label).toBeCloseTo(pins === "6" ? 1 : 0.5, 6);
         }
-        const fp = generateFootprint("usb-c", { pins, mount, profile });
-        const signals = signalPads(fp);
-        expect(errorsOf(fp), label).toEqual([]);
-        expect(signals, label).toHaveLength(contacts);
-        expect(
-          signals.every((pad) => pad.mount === (mount === "tht" ? "tht" : "smd")),
-          label,
-        ).toBe(true);
-        expect(fp.mount, label).toBe(mount === "smd" || mount === "tht" ? mount : "hybrid");
-        const rowA = signals.filter((pad) => pad.number.startsWith("A"));
-        expect(spacing(rowA.map((pad) => pad.x)), label).toBeCloseTo(pins === "6" ? 1 : 0.5, 6);
       }
-    }
-  });
+    },
+  );
 
   test("USB-C profiles change the shell depth and the upright profile plugs in from above", () => {
     const depthOf = (profile: string) => {

@@ -1,4 +1,5 @@
-import type { BoardDocument, ComponentInstance, Net, Pad } from "../types.ts";
+import type { BoardDocument, ComponentInstance, EmbeddedFootprint, Net, Pad } from "../types.ts";
+import { padPinNumbers, resolveLogicalPinNetId } from "./footprints/pads.ts";
 import { sameBoardItem } from "./model/schema.ts";
 
 export interface LogicalPin {
@@ -18,14 +19,34 @@ export type ComponentChange =
 
 export type ReviewedComponent = ComponentChange | (CircuitComponent & { kind?: undefined });
 
+function pushPinPad(byPin: Map<string, Pad[]>, pin: string, pad: Pad): void {
+  const list = byPin.get(pin);
+  if (list) {
+    list.push(pad);
+    return;
+  }
+  byPin.set(pin, [pad]);
+}
+
+function padsByLogicalPin(footprint?: EmbeddedFootprint): Map<string, Pad[]> {
+  const byPin = new Map<string, Pad[]>();
+  for (const pad of footprint?.pads ?? []) {
+    for (const pin of padPinNumbers(pad)) {
+      pushPinPad(byPin, pin, pad);
+    }
+  }
+  return byPin;
+}
+
 function logicalComponents(doc: BoardDocument): CircuitComponent[] {
   const nets = new Map(doc.nets.map((net) => [net.id, net]));
   return doc.components.map((component) => {
     const footprint = doc.footprints[component.footprintId];
-    const contacts = footprint?.pads.filter((pad) => pad.mount !== "npth" && pad.number) ?? [];
     const pins: LogicalPin[] = [];
-    for (const [number, pads] of Map.groupBy(contacts, (pad) => pad.number)) {
-      const netId = component.pinNets[number];
+    for (const [number, pads] of padsByLogicalPin(footprint)) {
+      const netId = footprint
+        ? resolveLogicalPinNetId(footprint, component.pinNets, number)
+        : undefined;
       const net = netId ? nets.get(netId) : undefined;
       if (number !== "MP" || net) {
         pins.push({ number, pads, net });
