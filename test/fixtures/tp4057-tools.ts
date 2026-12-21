@@ -119,6 +119,7 @@ async function wire(tools: ChargerTools) {
   const nets = assignments(placed.components);
   const omitted = nets.find((net) => net.name === "PROG")!.pins.pop()!;
   const wired = await invoke(tools, "connect_pins", { ...token(placed), nets });
+  expect(wired.unresolved).toMatchObject([{ ref: "R4", pinNumber: "1" }]);
   const checks = await invoke(tools, "validate_board", token(wired));
   expect(checks.coverage.missingRequired).toMatchObject([{ ref: "R4", pinNumber: "1" }]);
   const [missing]: PinCoverageEntry[] = checks.coverage.missingRequired;
@@ -129,6 +130,7 @@ async function wire(tools: ChargerTools) {
     ...token(checks),
     nets: [{ netId: ids.get("PROG"), pins: [repair] }],
   });
+  expect(fixed.unresolved).toEqual([]);
   const result = await invoke(tools, "validate_board", token(fixed));
   expect(result.unassigned).toEqual([]);
   expect(result.connectivity.unroutedCount).toBeGreaterThan(0);

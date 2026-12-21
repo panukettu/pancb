@@ -36,6 +36,7 @@ const extensions = [
   "route_connection",
   "route_all",
   "rip_up",
+  "remove_items",
   "render_board",
 ];
 
@@ -807,4 +808,307 @@ test("net width constraints survive assignment and reject incompatible reuse", a
   expect(review.unassigned).toEqual([]);
   expect(review.unknownFunctions).toHaveLength(4);
   expect(review.completion).toBe("incomplete");
+});
+
+test("connect_pins unassigns pins, clears shared aliases and reports real unresolved pins", async () => {
+  const { tools, drafts } = setup();
+  const parts = await placed(tools);
+  const [header, resistor, led] = parts.components;
+  const partial = await call(tools, "connect_pins", {
+    ...token(parts),
+    nets: [{ name: "VCC", pins: [pin(header.id, "1"), pin(resistor.id, "1")] }],
+  });
+  expect(partial.unresolved.map((p: PinCoverageEntry) => `${p.ref}.${p.pinNumber}`)).toEqual([
+    "J1.2",
+    "R1.2",
+    "D1.1",
+    "D1.2",
+  ]);
+  const badNull = await call(
+    tools,
+    "connect_pins",
+    { ...token(partial), nets: [{ netId: null, name: "VCC", pins: [pin(header.id, "1")] }] },
+    true,
+  );
+  expect(badNull.applied).toBe(0);
+  const conflict = await call(
+    tools,
+    "connect_pins",
+    {
+      ...token(partial),
+      nets: [
+        { netId: null, pins: [pin(header.id, "1")] },
+        { name: "GND", pins: [pin(header.id, "1")] },
+      ],
+    },
+    true,
+  );
+  expect(conflict.errors[0].code).toBe("conflicting_pin");
+  const cleared = await call(tools, "connect_pins", {
+    ...token(partial),
+    nets: [{ netId: null, pins: [pin(header.id, "1")] }],
+  });
+  expect(cleared.assignments).toEqual([{ componentId: header.id, number: "1", netId: null }]);
+  expect(cleared.nets).toEqual([]);
+  expect(cleared.unresolved.map((p: PinCoverageEntry) => `${p.ref}.${p.pinNumber}`)).toContain(
+    "J1.1",
+  );
+  const noop = await call(tools, "connect_pins", {
+    ...token(cleared),
+    nets: [{ netId: null, pins: [pin(header.id, "1")] }],
+  });
+  expect(noop.applied).toBe(0);
+  expect(noop.version).toBe(cleared.version);
+  await drafts.applyBatch({
+    draftId: cleared.draftId,
+    ops: [{ op: "update-component", id: resistor.id, patch: { locked: true } }],
+  });
+  const afterLock = token(await call(tools, "inspect_board", {}));
+  const lockedErr = await call(
+    tools,
+    "connect_pins",
+    { ...afterLock, nets: [{ netId: null, pins: [pin(resistor.id, "1")] }] },
+    true,
+  );
+  expect(lockedErr.errors[0].code).toBe("locked");
+  expect(drafts.getSnapshot()?.document.components[1]?.pinNets["1"]).toBe(partial.nets[0].id);
+  expect(led.id).toBeTruthy();
+});
+
+test("connect_pins unassignment clears every alias on a shared physical land", async () => {
+  const { tools, drafts } = setup();
+  const current = token(await call(tools, "inspect_board", {}));
+  const parts = await call(tools, "place_components", {
+    ...current,
+    components: [{ partId: "usb-c", params: { pins: "6" }, at: { x: 20, y: 12 } }],
+  });
+  const [jack] = parts.components;
+  const assigned = await call(tools, "connect_pins", {
+    ...token(parts),
+    nets: [{ name: "GND", pins: [pin(jack.id, "A12")] }],
+  });
+  const sameBatchConflict = await call(
+    tools,
+    "connect_pins",
+    {
+      ...token(assigned),
+      nets: [
+        { netId: null, pins: [pin(jack.id, "B1")] },
+        { name: "VBUS", pins: [pin(jack.id, "A12")] },
+      ],
+    },
+    true,
+  );
+  expect(sameBatchConflict.errors[0].code).toBe("conflicting_pin");
+  const unassigned = await call(tools, "connect_pins", {
+    ...token(assigned),
+    nets: [{ netId: null, pins: [pin(jack.id, "B1")] }],
+  });
+  expect(unassigned.assignments).toEqual([{ componentId: jack.id, number: "A12", netId: null }]);
+  expect(drafts.getSnapshot()?.document.components[0]?.pinNets).toEqual({});
+  expect(unassigned.unresolved.map((p: PinCoverageEntry) => p.pinNumber)).toEqual(
+    expect.arrayContaining(["A12", "B1"]),
+  );
+  const reassigned = await call(tools, "connect_pins", {
+    ...token(unassigned),
+    nets: [{ name: "VBUS", pins: [pin(jack.id, "B1")] }],
+  });
+  expect(reassigned.assignments).toEqual([
+    { componentId: jack.id, number: "B1", netId: reassigned.nets[0].id },
+  ]);
+  const pins = await call(tools, "inspect_pins", { componentId: jack.id });
+  for (const number of ["A12", "B1"]) {
+    expect(pins.pins).toContainEqual(
+      expect.objectContaining({ number, netId: reassigned.nets[0].id }),
+    );
+  }
+});
+
+test("remove_items enforces narrow scope, locks, anchored art safety and stale/frozen guards", async () => {
+  const { tools, drafts } = setup();
+  const parts = await placed(tools);
+  const [header, resistor, led] = parts.components;
+  const labeled = await call(tools, "add_labels", {
+    ...token(parts),
+    labels: [
+      { text: "FREE", at: { x: 8, y: 8 }, side: "top", fontSizeMm: 1, rotDeg: 0 },
+      {
+        text: "ANCHORED",
+        at: { relativeTo: led.id, dx: 0, dy: -3 },
+        side: "top",
+        fontSizeMm: 1,
+        rotDeg: 0,
+      },
+    ],
+  });
+  const [freeLabel, anchoredLabel] = labeled.labels;
+  await call(tools, "remove_items", { ...token(labeled), items: [] }, true);
+  await call(
+    tools,
+    "remove_items",
+    { ...token(labeled), items: [{ kind: "net", id: header.id }] },
+    true,
+  );
+  const missing = await call(
+    tools,
+    "remove_items",
+    { ...token(labeled), items: [{ kind: "component", id: freeLabel.id }] },
+    true,
+  );
+  expect(missing.errors[0]).toMatchObject({ op: 0, path: "id", code: "unknown_component" });
+  const dup = await call(
+    tools,
+    "remove_items",
+    {
+      ...token(labeled),
+      items: [
+        { kind: "art", id: freeLabel.id },
+        { kind: "art", id: freeLabel.id },
+      ],
+    },
+    true,
+  );
+  expect(dup.errors[0]).toMatchObject({ op: 1, path: "id", code: "duplicate_id" });
+  const anchoredErr = await call(
+    tools,
+    "remove_items",
+    { ...token(labeled), items: [{ kind: "component", id: led.id }] },
+    true,
+  );
+  expect(anchoredErr.errors[0]).toMatchObject({ op: 0, path: "id", code: "anchored_art" });
+  expect(drafts.getSnapshot()?.document.components).toHaveLength(3);
+  expect(drafts.getSnapshot()?.document.art).toHaveLength(2);
+  await drafts.applyBatch({
+    draftId: labeled.draftId,
+    ops: [
+      { op: "update-component", id: resistor.id, patch: { locked: true } },
+      { op: "update-art", id: freeLabel.id, patch: { locked: true } },
+    ],
+  });
+  const current = token(await call(tools, "inspect_board", {}));
+  const lockedComp = await call(
+    tools,
+    "remove_items",
+    {
+      ...current,
+      items: [
+        { kind: "art", id: anchoredLabel.id },
+        { kind: "component", id: resistor.id },
+      ],
+    },
+    true,
+  );
+  expect(lockedComp.errors[0]).toMatchObject({ op: 1, path: "id", code: "locked" });
+  expect(drafts.getSnapshot()?.document.art).toHaveLength(2);
+  const lockedArt = await call(
+    tools,
+    "remove_items",
+    { ...current, items: [{ kind: "art", id: freeLabel.id }] },
+    true,
+  );
+  expect(lockedArt.errors[0]).toMatchObject({ op: 0, path: "id", code: "locked" });
+  const stale = await call(
+    tools,
+    "remove_items",
+    { ...token(labeled), items: [{ kind: "art", id: anchoredLabel.id }] },
+    true,
+  );
+  expect(stale.errors[0].code).toBe("stale-version");
+  const removed = await call(tools, "remove_items", {
+    ...current,
+    items: [
+      { kind: "component", id: led.id },
+      { kind: "art", id: anchoredLabel.id },
+    ],
+  });
+  expect(removed.removed).toEqual([
+    { kind: "component", id: led.id, ref: "D1" },
+    { kind: "art", id: anchoredLabel.id, name: undefined },
+  ]);
+  expect(drafts.getSnapshot()?.document.components.map((c) => c.id)).toEqual([
+    header.id,
+    resistor.id,
+  ]);
+  expect(drafts.getSnapshot()?.document.art.map((a) => a.id)).toEqual([freeLabel.id]);
+  const review = await call(tools, "submit_proposal", token(removed));
+  const frozen = await call(
+    tools,
+    "remove_items",
+    { ...token(review), items: [{ kind: "component", id: header.id }] },
+    true,
+  );
+  expect(frozen.errors[0].code).toBe("frozen");
+});
+
+test("agent recovers from wrong part, wrong label and wrong pin assignment without discarding the draft", async () => {
+  const { tools, drafts } = setup();
+  const initialBoard = await call(tools, "inspect_board", {});
+  const wrongPlaced = await call(tools, "place_components", {
+    ...token(initialBoard),
+    components: [
+      components[0],
+      components[1],
+      { partId: "sot", params: { package: "SOT-23-6" }, at: { x: 28, y: 16.27 }, value: "Mistake" },
+    ],
+  });
+  const [header, resistor, wrongPart] = wrongPlaced.components;
+  const wrongWired = await call(tools, "connect_pins", {
+    ...token(wrongPlaced),
+    nets: [
+      { name: "VCC", pins: [pin(header.id, "1"), pin(resistor.id, "2")] },
+      { name: "GND", pins: [pin(header.id, "2"), pin(wrongPart.id, "1")] },
+    ],
+  });
+  const wrongLabels = await call(tools, "add_labels", {
+    ...token(wrongWired),
+    labels: [
+      { text: "TYPO", at: { x: 10, y: 24 }, side: "top", fontSizeMm: 1, rotDeg: 0 },
+      {
+        text: "WRONG",
+        at: { relativeTo: wrongPart.id, dx: 0, dy: -3 },
+        side: "top",
+        fontSizeMm: 1,
+        rotDeg: 0,
+      },
+    ],
+  });
+  const unassigned = await call(tools, "connect_pins", {
+    ...token(wrongLabels),
+    nets: [{ netId: null, pins: [pin(resistor.id, "2")] }],
+  });
+  const cleaned = await call(tools, "remove_items", {
+    ...token(unassigned),
+    items: [
+      { kind: "component", id: wrongPart.id },
+      { kind: "art", id: wrongLabels.labels[0].id },
+      { kind: "art", id: wrongLabels.labels[1].id },
+    ],
+  });
+  const replaced = await call(tools, "place_components", {
+    ...token(cleaned),
+    components: [components[2]],
+  });
+  const [led] = replaced.components;
+  const rewired = await call(tools, "connect_pins", {
+    ...token(replaced),
+    nets: circuit(header.id, resistor.id, led.id),
+  });
+  expect(rewired.unresolved).toEqual([]);
+  const routed = await call(tools, "route_all", token(rewired));
+  const goodLabel = await call(tools, "add_labels", {
+    ...token(routed),
+    labels: [{ text: "LED", at: { x: 28, y: 22 }, side: "top", fontSizeMm: 1, rotDeg: 0 }],
+  });
+  const review = await call(tools, "submit_proposal", token(goodLabel));
+  expect(review.draftId).toBe(initialBoard.draftId);
+  expect(review.completion).toBe("ready");
+  expect(review.blockers).toEqual([]);
+  expect(review.drcAfter.errors).toBe(0);
+  expect(review.connectivity.airwires).toEqual([]);
+  expect(drafts.getReview()?.proposal.previewDoc.components.map((c) => c.deviceId)).toEqual([
+    "header-1x2-2.54",
+    "chip-resistor",
+    "led-0603-k1",
+  ]);
+  expect(drafts.getReview()?.proposal.previewDoc.art).toHaveLength(1);
 });

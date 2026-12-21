@@ -1,21 +1,37 @@
 import { z } from "zod";
 
-import { footprintPinNumbers, findPadNetConflicts } from "../../shared/footprints/index.ts";
-import type { BoardDocument, BoardOp, Net } from "../../types.ts";
+import {
+  checkBoardPinCoverage,
+  findPadNetConflicts,
+  footprintPinNumbers,
+  padMatchesPin,
+  padPinNumbers,
+} from "../../shared/footprints/index.ts";
+import type { BoardDocument, BoardOp, EmbeddedFootprint, Net } from "../../types.ts";
 import { edit, fail, id, native, padRef, stamp } from "./contract.ts";
 import { findComponent, unlocked } from "./parts.ts";
 
 const group = z
   .strictObject({
-    netId: id.optional(),
+    netId: z.union([id, z.null()]).optional(),
     name: id.optional(),
     netClass: id.optional(),
     minWidthMm: native.nets.element.shape.minWidthMm,
     pins: z.array(padRef).min(1),
   })
-  .refine((g) => g.netId || g.name, "Supply an existing netId or a net name.");
+  .refine(
+    (g) => g.netId === null || Boolean(g.netId || g.name),
+    "Supply an existing netId, a net name, or netId: null to unassign.",
+  )
+  .refine(
+    (g) =>
+      g.netId !== null ||
+      (g.name === undefined && g.netClass === undefined && g.minWidthMm === undefined),
+    "Omit name, netClass and minWidthMm when unassigning with netId: null.",
+  );
 type Group = z.infer<typeof group>;
-type Assignments = Map<string, Record<string, string>>;
+type PinTarget = string | null;
+type Assignments = Map<string, Record<string, PinTarget>>;
 
 function resolveNet(nets: Net[], g: Group, i: number) {
   const matches = nets.filter((n) => (g.netId ? n.id === g.netId : n.name === g.name));
@@ -56,7 +72,42 @@ function existing(net: Net, g: Group, i: number) {
   return net;
 }
 
-function assign(doc: BoardDocument, g: Group, net: Net, i: number, changes: Assignments) {
+function targetPinNumbers(fp: EmbeddedFootprint | undefined, number: string, target: PinTarget) {
+  if (target !== null || !fp) {
+    return [number];
+  }
+  const aliases = fp.pads.filter((p) => padMatchesPin(p, number)).flatMap((p) => padPinNumbers(p));
+  return [...new Set([number, ...aliases])];
+}
+
+interface PinTargetRecord {
+  changes: Assignments;
+  componentId: string;
+  numbers: string[];
+  target: PinTarget;
+  pinNumber: string;
+  path: string;
+  op: number;
+}
+
+function recordPinTargets(rec: PinTargetRecord) {
+  const pins = { ...rec.changes.get(rec.componentId) };
+  for (const number of rec.numbers) {
+    if (Object.hasOwn(pins, number) && pins[number] !== rec.target) {
+      fail(
+        "conflicting_pin",
+        "Assign or unassign each pin once per call.",
+        `${rec.path}.number`,
+        rec.pinNumber,
+        rec.op,
+      );
+    }
+    pins[number] = rec.target;
+  }
+  rec.changes.set(rec.componentId, pins);
+}
+
+function assign(doc: BoardDocument, g: Group, target: PinTarget, i: number, changes: Assignments) {
   for (const [j, pin] of g.pins.entries()) {
     const path = `pins[${j}]`;
     const c = findComponent(doc, pin.componentId, i, `${path}.componentId`);
@@ -72,19 +123,35 @@ function assign(doc: BoardDocument, g: Group, net: Net, i: number, changes: Assi
         i,
       );
     }
-    const pins = changes.get(c.id) ?? {};
-    if (Object.hasOwn(pins, pin.number) && pins[pin.number] !== net.id) {
-      fail("conflicting_pin", "Assign each pin to a single net.", `${path}.number`, pin.number, i);
-    }
-    changes.set(c.id, { ...pins, [pin.number]: net.id });
+    recordPinTargets({
+      changes,
+      componentId: c.id,
+      numbers: targetPinNumbers(fp, pin.number, target),
+      target,
+      pinNumber: pin.number,
+      path,
+      op: i,
+    });
   }
+}
+
+function mergePinNets(existingNets: Record<string, string>, patch: Record<string, PinTarget>) {
+  const next = { ...existingNets };
+  for (const [number, target] of Object.entries(patch)) {
+    if (target === null) {
+      Reflect.deleteProperty(next, number);
+    } else {
+      next[number] = target;
+    }
+  }
+  return next;
 }
 
 function sharedLands(doc: BoardDocument, groups: Group[], changes: Assignments) {
   for (const [key, pins] of changes) {
     const c = findComponent(doc, key);
     const fp = doc.footprints[c.footprintId];
-    const [conflict] = fp ? findPadNetConflicts(fp, { ...c.pinNets, ...pins }) : [];
+    const [conflict] = fp ? findPadNetConflicts(fp, mergePinNets(c.pinNets, pins)) : [];
     if (conflict) {
       conflictField(groups, key, conflict.pinNumbers);
     }
@@ -108,31 +175,73 @@ function conflictField(groups: Group[], componentId: string, numbers: string[]) 
   }
 }
 
-function connect(doc: BoardDocument, groups: Group[]) {
-  const ops: BoardOp[] = [];
-  const available = [...doc.nets];
-  const changes: Assignments = new Map();
-  const nets = groups.map((g, i) => {
-    const net = resolveNet(available, g, i);
-    if (!available.includes(net)) {
-      ops.push({ op: "upsert-net", net });
-      available.push(net);
-    }
-    assign(doc, g, net, i, changes);
-    return net;
+function unresolvedPins(doc: BoardDocument, changes: Assignments) {
+  const components = doc.components.map((c) => {
+    const pins = changes.get(c.id);
+    return pins ? { ...c, pinNets: mergePinNets(c.pinNets, pins) } : c;
   });
-  sharedLands(doc, groups, changes);
-  const assignments = applyAssignments(doc, changes, ops);
-  return { ops, data: { nets, assignments, unresolved: [] } };
+  const coverage = checkBoardPinCoverage({ ...doc, components });
+  return [...coverage.missingRequired, ...coverage.unassignedUnknown];
+}
+
+interface ConnectState {
+  doc: BoardDocument;
+  ops: BoardOp[];
+  available: Net[];
+  changes: Assignments;
+  nets: Net[];
+}
+
+function connectGroup(state: ConnectState, g: Group, i: number) {
+  if (g.netId === null) {
+    assign(state.doc, g, null, i, state.changes);
+    return;
+  }
+  const net = resolveNet(state.available, g, i);
+  if (!state.available.includes(net)) {
+    state.ops.push({ op: "upsert-net", net });
+    state.available.push(net);
+  }
+  assign(state.doc, g, net.id, i, state.changes);
+  state.nets.push(net);
+}
+
+function connect(doc: BoardDocument, groups: Group[]) {
+  const state: ConnectState = {
+    doc,
+    ops: [],
+    available: [...doc.nets],
+    changes: new Map(),
+    nets: [],
+  };
+  for (const [i, g] of groups.entries()) {
+    connectGroup(state, g, i);
+  }
+  sharedLands(doc, groups, state.changes);
+  const assignments = applyAssignments(doc, state.changes, state.ops);
+  return {
+    ops: state.ops,
+    data: { nets: state.nets, assignments, unresolved: unresolvedPins(doc, state.changes) },
+  };
+}
+
+function pinChanged(existingNets: Record<string, string>, number: string, target: PinTarget) {
+  return target === null ? Object.hasOwn(existingNets, number) : existingNets[number] !== target;
 }
 
 function applyAssignments(doc: BoardDocument, changes: Assignments, ops: BoardOp[]) {
   const assignments = [];
   for (const [componentId, pins] of changes) {
     const c = findComponent(doc, componentId);
-    const changed = Object.entries(pins).filter(([number, netId]) => c.pinNets[number] !== netId);
+    const changed = Object.entries(pins).filter(([number, target]) =>
+      pinChanged(c.pinNets, number, target),
+    );
     if (changed.length) {
-      ops.push({ op: "update-component", id: c.id, patch: { pinNets: { ...c.pinNets, ...pins } } });
+      ops.push({
+        op: "update-component",
+        id: c.id,
+        patch: { pinNets: mergePinNets(c.pinNets, pins) },
+      });
       assignments.push(...changed.map(([number, netId]) => ({ componentId, number, netId })));
     }
   }
@@ -140,7 +249,7 @@ function applyAssignments(doc: BoardDocument, changes: Assignments, ops: BoardOp
 }
 
 export const connectPins = edit(
-  "Assign component pin numbers by net. Reuse an ID or create a net by name with optional minWidthMm. Other pins retain their assignments.",
+  "Assign or unassign component pin numbers by net. Reuse an ID, create a net by name with optional minWidthMm, or supply netId: null to unassign (clearing all aliases on a shared land). Other pins retain their assignments.",
   stamp.extend({ nets: z.array(group).min(1) }),
   ({ workingDocument }, args) => connect(workingDocument, args.nets),
 );

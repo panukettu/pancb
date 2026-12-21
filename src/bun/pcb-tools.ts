@@ -2,6 +2,7 @@ import { boardTools } from "./pcb-tools/board.ts";
 import { checkTools } from "./pcb-tools/checks.ts";
 import { fail, RequestError, type Drafts, type Context } from "./pcb-tools/contract.ts";
 import { partTools } from "./pcb-tools/parts.ts";
+import { removeItems } from "./pcb-tools/remove.ts";
 import { routeTools } from "./pcb-tools/routing.ts";
 import { connectPins } from "./pcb-tools/wiring.ts";
 
@@ -10,6 +11,7 @@ const registry = new Map(
     ...boardTools,
     ...partTools,
     connect_pins: connectPins,
+    remove_items: removeItems,
     ...routeTools,
     ...checkTools,
   }),
