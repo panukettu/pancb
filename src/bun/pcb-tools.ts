@@ -1,6 +1,6 @@
 import { boardTools } from "./pcb-tools/board.ts";
 import { checkTools } from "./pcb-tools/checks.ts";
-import { fail, RequestError, type Drafts, type Output } from "./pcb-tools/contract.ts";
+import { fail, RequestError, type Drafts, type Context } from "./pcb-tools/contract.ts";
 import { partTools } from "./pcb-tools/parts.ts";
 import { routeTools } from "./pcb-tools/routing.ts";
 import { connectPins } from "./pcb-tools/wiring.ts";
@@ -48,12 +48,11 @@ function reply(data: object, png?: Uint8Array): CallToolResult {
 }
 
 function failure(
-  drafts: Drafts,
+  snapshot: ReturnType<Drafts["getSnapshot"]>,
   tool: string,
   error: unknown,
   signal?: AbortSignal,
 ): CallToolResult {
-  const snapshot = drafts.getSnapshot();
   const code = signal?.aborted ? "cancelled" : "execution_failed";
   const hint = error instanceof Error ? error.message : "Tool execution failed.";
   const errors =
@@ -68,55 +67,48 @@ function failure(
   return { ...reply(data), isError: true };
 }
 
-function active(drafts: Drafts) {
-  const snapshot = drafts.getSnapshot();
-  if (!snapshot) {
-    fail("not-active", "No current working draft.");
-  }
-  return snapshot;
+function list() {
+  return [...registry].map(([name, { description, inputSchema }]) => ({
+    name,
+    description,
+    inputSchema: structuredClone(inputSchema),
+  }));
 }
 
-class PcbTools {
-  private readonly tools = registry;
-  private readonly drafts: Drafts;
-  private readonly options: PcbToolOptions;
-  constructor(drafts: Drafts, options: PcbToolOptions) {
-    this.drafts = drafts;
-    this.options = options;
+async function invoke(ctx: Context, name: string, args: unknown) {
+  ctx.signal?.throwIfAborted();
+  const tool = registry.get(name);
+  if (!tool) {
+    fail("unknown_tool", "Choose a name from tools/list.", "name", name);
   }
-
-  list() {
-    return [...this.tools].map(([name, { description, inputSchema }]) => ({
-      name,
-      description,
-      inputSchema: structuredClone(inputSchema),
-    }));
+  const { draftId, previewVersion } = ctx.snapshot;
+  const { data, png } = await tool.execute(ctx, args);
+  if (ctx.drafts.getSnapshot()?.draftId !== draftId) {
+    fail("not-active", "Draft was closed during execution.");
   }
-
-  async call(name: string, args: unknown, signal?: AbortSignal): Promise<CallToolResult> {
-    try {
-      signal?.throwIfAborted();
-      const tool = this.tools.get(name);
-      if (!tool) {
-        fail("unknown_tool", "Choose a name from tools/list.", "name", name);
-      }
-      const { drafts } = this;
-      const snapshot = active(drafts);
-      const selection = this.options.getSelection?.() ?? null;
-      const { data, png }: Output = await tool.execute(
-        { drafts, snapshot, signal, selection },
-        args,
-      );
-      return reply(
-        { tool: name, draftId: snapshot.draftId, version: snapshot.previewVersion, ...data },
-        png,
-      );
-    } catch (error) {
-      return failure(this.drafts, name, error, signal);
-    }
-  }
+  return reply({ tool: name, draftId, version: previewVersion, ...data }, png);
 }
 
 export function createPcbTools(drafts: Drafts, options: PcbToolOptions = {}) {
-  return new PcbTools(drafts, options);
+  return {
+    list,
+    call: async (name: string, args: unknown, signal?: AbortSignal): Promise<CallToolResult> => {
+      const snapshot = drafts.getSnapshot();
+      try {
+        if (!snapshot) {
+          fail("not-active", "No current working draft.");
+        }
+        const selection = options.getSelection?.() ?? null;
+        return await invoke({ drafts, snapshot, signal, selection }, name, args);
+      } catch (error) {
+        const current = drafts.getSnapshot();
+        return failure(
+          current?.draftId === snapshot?.draftId ? current : snapshot,
+          name,
+          error,
+          signal,
+        );
+      }
+    },
+  };
 }

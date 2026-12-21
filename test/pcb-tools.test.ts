@@ -124,7 +124,8 @@ async function ledReview(tools: Tools) {
     expect(route.nets[0].trackIds.length).toBeGreaterThan(0);
     current = token(route);
   }
-  const checks = await call(tools, "validate_board", current);
+  const labeled = await correctedLabels(tools, current);
+  const checks = await call(tools, "validate_board", token(labeled));
   expect(checks.unassigned).toEqual([]);
   expect(checks.connectivity.unroutedCount).toBe(0);
   expect(checks.drc.errors).toBe(0);
@@ -156,6 +157,15 @@ test("single PCB registry builds and freezes an LED series circuit, accepts once
     throw new Error(accepted.error);
   }
   const { document, inverseOps } = accepted.patchResult;
+  expect(document.art).toEqual(accepted.review.proposal.previewDoc.art);
+  expect(document.art.map((a) => a.geometry.kind === "text" && a.geometry.text)).toEqual([
+    "J1",
+    "+",
+    "-",
+    "R1",
+    "D1",
+    "K",
+  ]);
   const [vcc, anode, gnd] = [document.nets[0]!.id, document.nets[1]!.id, document.nets[2]!.id];
   expect(document.components.map((c) => c.pinNets)).toEqual([
     { 1: vcc, 2: gnd },
@@ -168,11 +178,10 @@ test("single PCB registry builds and freezes an LED series circuit, accepts once
   expect(undo.ok && sameBoardContent(undo.document, project.document)).toBeTrue();
 });
 
-test("six silk labels reject malformed entries atomically, regenerate, preview, discard", async () => {
-  const { tools, drafts, project } = setup();
-  const version = token(await placed(tools));
-  const [led] = drafts.getSnapshot()!.document.components.slice(-1);
-  const labels = ["J1", "+", "–", "R1", "D1", "K"].map((text, i) => ({
+async function correctedLabels(tools: Tools, version: Version) {
+  const board = await call(tools, "inspect_board", {});
+  const led = board.components[2];
+  const labels = ["J1", "+", "-", "R1", "D1", "K"].map((text, i) => ({
     text,
     at: { x: 5 + i * 6, y: 24 },
     side: "top",
@@ -187,21 +196,25 @@ test("six silk labels reject malformed entries atomically, regenerate, preview, 
     [1, "fontSizeMm"],
     [4, "text"],
   ]);
-  expect(drafts.getSnapshot()?.document.art).toHaveLength(0);
-  const last = { ...labels.pop(), at: { relativeTo: led!.id, dx: 0, dy: -4 } };
+  expect((await call(tools, "inspect_board", {})).labels).toHaveLength(0);
+  const last = { ...labels.pop(), at: { relativeTo: led.id, dx: 0, dy: -4 } };
   const result = await call(tools, "add_labels", { ...version, labels: [...labels, last] });
   expect(result.labels).toHaveLength(6);
-  const review = await call(tools, "submit_proposal", token(result));
-  expect(review.blockers).toContainEqual(expect.objectContaining({ code: "unassigned" }));
-  const preview = drafts.getReview()!.proposal.previewDoc;
-  expect(preview.art).toHaveLength(6);
-  expect(preview.art.at(-1)).toMatchObject({
+  expect(result.labels.at(-1)).toMatchObject({
     finishRecipe: "silkscreen",
-    anchorComponentId: led!.id,
-    geometry: { kind: "text", text: "K" },
+    anchorComponentId: led.id,
+    geometry: { kind: "text", text: "K", x: 28, y: 20.27 },
   });
+  return result;
+}
+
+test("discard a routed LED review without changing the blank project", async () => {
+  const { tools, drafts, project } = setup();
+  const routed = await call(tools, "route_all", token(await wired(tools)));
+  const review = await call(tools, "submit_proposal", token(routed));
+  expect(drafts.getReview()?.proposal.previewDoc.routes.tracks.length).toBeGreaterThan(0);
   expect(drafts.discard(review.draftId)).toBeTrue();
-  expect(project.document.art).toHaveLength(0);
+  expect(project.document).toEqual(createEmptyBoard());
   expect(drafts.getSnapshot()).toBeNull();
 });
 
@@ -427,4 +440,29 @@ test("submission checks fresh pin coverage and DRC without trusting caller statu
   expect(review.drcAfter.errors).toBeGreaterThan(0);
   expect(review.blockers).toContainEqual(expect.objectContaining({ code: "courtyard-overlap" }));
   expect(drafts.getReview()?.completion).toBe("incomplete");
+});
+
+test("late reads cannot return a discarded board or disclose the replacement draft", async () => {
+  const { tools, drafts, project } = setup();
+  const original = await placed(tools);
+  const read = tools.call("inspect_board", {});
+  drafts.discard(original.draftId);
+  drafts.beginDraft({ project, sessionId: "next", turnId: "replacement" });
+  const result = await read;
+  expect(result.isError).toBeTrue();
+  expect(result.content[0].text).not.toContain(drafts.getSnapshot()!.draftId);
+  expect(result.content[0].text).not.toContain(original.components[0].id);
+});
+
+test("repeated moves cannot return a position that disagrees with the committed batch", async () => {
+  const { tools, drafts } = setup();
+  const parts = await placed(tools);
+  const componentId = parts.components[1].id;
+  const moves = [
+    { componentId, at: { x: 12, y: 12 } },
+    { componentId, rotDeg: 90 },
+  ];
+  const result = await call(tools, "move_components", { ...token(parts), components: moves });
+  expect(result.components).toMatchObject([{ id: componentId, x: 12, y: 12, rotDeg: 90 }]);
+  expect(drafts.getSnapshot()?.document.components[1]).toMatchObject({ x: 12, y: 12, rotDeg: 90 });
 });

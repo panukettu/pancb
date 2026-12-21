@@ -178,14 +178,16 @@ function place(board: BoardDocument, placements: Placement[]) {
 
 function move(doc: BoardDocument, moves: z.infer<typeof movement>[]) {
   const ops: BoardOp[] = [];
-  const components = moves.map((m, i) => {
-    const c = findComponent(doc, m.componentId, i);
+  const updated = new Map<string, ComponentInstance>();
+  for (const [i, m] of moves.entries()) {
+    const c = updated.get(m.componentId) ?? findComponent(doc, m.componentId, i);
     unlocked(c, i);
     const at = origin(doc, m.at, i);
     const patch = { ...at, side: m.side ?? c.side, rotDeg: m.rotDeg ?? c.rotDeg };
     ops.push({ op: "update-component", id: c.id, patch });
-    return describe(doc, { ...c, ...patch });
-  });
+    updated.set(c.id, { ...c, ...patch });
+  }
+  const components = [...updated.values()].map((c) => describe(doc, c));
   return { ops, data: { components } };
 }
 
