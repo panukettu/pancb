@@ -1,20 +1,20 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
   <defs>
-    <linearGradient id="bg" x1="0" y1="100" x2="0" y2="924" gradientUnits="userSpaceOnUse">
+    <linearGradient id="bg" x1="0" y1="94" x2="0" y2="930" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#272b46" />
       <stop offset="100%" stop-color="#101222" />
     </linearGradient>
     <linearGradient id="rim" x2="0" y2="1">
-      <stop stop-color="#c8d4ff" stop-opacity="0.35" />
-      <stop offset="1" stop-color="#c8d4ff" stop-opacity="0.13" />
+      <stop stop-color="#c8d4ff" stop-opacity="0.28" />
+      <stop offset="1" stop-color="#c8d4ff" stop-opacity="0.12" />
     </linearGradient>
     <filter id="shadow">
       <feGaussianBlur stdDeviation="10.5" />
     </filter>
   </defs>
-  <rect x="100" y="112" width="824" height="824" rx="184" fill="black" fill-opacity="0.3" filter="url(#shadow)" />
-  <rect x="100" y="100" width="824" height="824" rx="184" fill="url(#bg)" />
-  <rect x="106" y="106" width="812" height="812" rx="178" fill="none" stroke="url(#rim)" stroke-width="12" />
+  <rect x="94" y="106" width="836" height="836" rx="188" fill="black" fill-opacity="0.3" filter="url(#shadow)" />
+  <rect x="94" y="94" width="836" height="836" rx="188" fill="url(#bg)" />
+  <rect x="103" y="103" width="818" height="818" rx="179" fill="none" stroke="url(#rim)" stroke-width="18" />
   <!-- Pixel drop shadow (grid P=52) -->
   <rect x="252" y="460" width="52" height="26" fill="#070811" />
   <rect x="252" y="616" width="52" height="26" fill="#070811" />
