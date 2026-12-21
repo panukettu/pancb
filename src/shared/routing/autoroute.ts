@@ -151,7 +151,8 @@ function endpoints({ from, to }: Pair) {
   return { netId: from.netId, from: padRef(from), to: padRef(to) };
 }
 
-function walk(doc: BoardDocument, { from, to }: Pair, options: RouteOptions): Path | undefined {
+function walkPaths(doc: BoardDocument, { from, to }: Pair, options: RouteOptions): Path[] {
+  const candidates: Path[] = [];
   for (const layer of from.layers.filter((l) => to.layers.includes(l))) {
     const tracks = walkaroundRoute(doc, {
       widthMm: options.widthMm,
@@ -163,10 +164,10 @@ function walk(doc: BoardDocument, { from, to }: Pair, options: RouteOptions): Pa
       mode: "45deg",
     });
     if (tracks.length) {
-      return { tracks, vias: [] };
+      candidates.push({ tracks, vias: [] });
     }
   }
-  return undefined;
+  return candidates.toSorted((a, b) => pathCost(a, options) - pathCost(b, options));
 }
 
 function append(doc: BoardDocument, path: Path) {
@@ -182,9 +183,19 @@ function newErrors(before: DrcReport, after: DrcReport) {
   );
 }
 
-function exhausted(state: State, pair: Pair, simple?: Path) {
-  if (simple) {
-    return verify(state, pair, simple);
+function tryCandidates(state: State, pair: Pair, candidates: Path[], mark: number): boolean {
+  for (const candidate of candidates) {
+    if (verify(state, pair, candidate)) {
+      state.blockers.length = mark;
+      return true;
+    }
+  }
+  return false;
+}
+
+function exhausted(state: State, pair: Pair, detours: Path[], mark: number) {
+  if (detours.length && tryCandidates(state, pair, detours, mark)) {
+    return true;
   }
   state.blockers.push({
     ...endpoints(pair),
@@ -194,23 +205,36 @@ function exhausted(state: State, pair: Pair, simple?: Path) {
   return false;
 }
 
-function connect(state: State, pair: Pair, options: RouteOptions, limit: Budget) {
-  const simple = walk(state.doc, pair, options);
-  if (simple && simple.tracks.length <= 2) {
-    return verify(state, pair, simple);
-  }
+function searchFallback(
+  state: State,
+  pair: Pair,
+  detours: Path[],
+  options: RouteOptions,
+  limit: Budget,
+  mark: number,
+) {
   if (!limit.remaining) {
-    return exhausted(state, pair, simple);
+    return exhausted(state, pair, detours, mark);
   }
   const search = new GridSearch(state.doc, pair, options);
   const path = search.run(limit);
-  if (simple && (!path || pathCost(simple, options) <= pathCost(path, options))) {
-    return verify(state, pair, simple);
+  const ranked = [...detours, ...(path ? [path] : [])].toSorted(
+    (a, b) => pathCost(a, options) - pathCost(b, options),
+  );
+  return ranked.length && tryCandidates(state, pair, ranked, mark)
+    ? true
+    : failed(state, pair, search, limit);
+}
+
+function connect(state: State, pair: Pair, options: RouteOptions, limit: Budget) {
+  const mark = state.blockers.length;
+  const walks = walkPaths(state.doc, pair, options);
+  const direct = walks.filter((path) => path.tracks.length <= 2);
+  if (direct.length && tryCandidates(state, pair, direct, mark)) {
+    return true;
   }
-  if (path) {
-    return verify(state, pair, path);
-  }
-  return failed(state, pair, search, limit);
+  const detours = walks.filter((path) => path.tracks.length > 2);
+  return searchFallback(state, pair, detours, options, limit, mark);
 }
 
 function failed(state: State, pair: Pair, search: GridSearch, limit: Budget) {
@@ -378,10 +402,24 @@ function pairs(doc: BoardDocument, netId: string) {
   return links.toSorted((a, b) => a.length - b.length);
 }
 
+function tryPairs(state: State, pending: Pair[], options: RouteOptions, limit: Budget): boolean {
+  for (const [i, pair] of pending.entries()) {
+    const left = pending.length - i;
+    const share = limit.remaining > 0 ? Math.max(1, Math.floor(limit.remaining / left)) : 0;
+    const pairBudget: Budget = { remaining: share };
+    const connected = connect(state, pair, options, pairBudget);
+    limit.remaining -= share - pairBudget.remaining;
+    if (connected) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function joinNet(state: State, netId: string, options: RouteOptions) {
   const start = state.blockers.length;
   const limit = budget(options);
-  while (pairs(state.doc, netId).some((pair) => connect(state, pair, options, limit))) {
+  while (tryPairs(state, pairs(state.doc, netId), options, limit)) {
     state.blockers.length = start;
   }
 }

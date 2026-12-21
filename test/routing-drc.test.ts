@@ -938,3 +938,142 @@ test("autoroute resolves shared USB-C logical aliases without false blockers or 
   expect(byNet.blockers).toEqual([]);
   expect(routed(doc, byNet).routes.tracks.length).toBeGreaterThan(0);
 });
+
+test("Specctra DSN networkNet emits deduped primary pad names for shared lands and keeps valid repeated pads", () => {
+  const doc = createEmptyBoard();
+  doc.nets.push({ id: "gnd", name: "GND", netClass: "power" });
+  const usbc = generateFootprint("usb-c", { pins: "6" });
+  const tp = footprint();
+  doc.footprints[usbc.id] = usbc;
+  doc.footprints[tp.id] = tp;
+  doc.components.push(
+    {
+      id: "J1",
+      ref: "J1",
+      value: "USB-C-6P",
+      footprintId: usbc.id,
+      x: 20,
+      y: 20,
+      side: "top",
+      rotDeg: 0,
+      mount: usbc.mount,
+      locked: false,
+      dnp: false,
+      pinNets: { B1: "gnd" },
+    },
+    part("J2", 10, 20, "gnd"),
+  );
+
+  // Secondary-only alias B1 resolves to primary physical land A12
+  const dsnB1Only = exportSpecctraDsn(doc);
+  expect(dsnB1Only).toContain("(pins J1-A12 J2-1)");
+  expect(dsnB1Only).not.toContain("J1-B1");
+
+  // Both aliases A12 + B1 still emit only one J1-A12
+  doc.components[0]!.pinNets = { A12: "gnd", B1: "gnd" };
+  const dsnBoth = exportSpecctraDsn(doc);
+  expect(dsnBoth).toContain("(pins J1-A12 J2-1)");
+  expect(dsnBoth).not.toContain("J1-B1");
+
+  // Repeated physical pads sharing pin name S1 stay defined in library and deduped once in networkNet
+  doc.components[0]!.pinNets = { A12: "gnd", B1: "gnd", S1: "gnd" };
+  const dsnWithShield = exportSpecctraDsn(doc);
+  expect(dsnWithShield).toContain("(pins J1-A12 J1-S1 J2-1)");
+  expect(dsnWithShield.match(/\(pin "pad_[^"]+" \(rotate 0\) "S1" /g)).toHaveLength(4);
+});
+
+test("joinNet gives later legal pairs budget when a closer pad is completely walled off", () => {
+  const doc = createEmptyBoard();
+  doc.board.outline = {
+    start: p(0, 0),
+    edges: [p(60, 0), p(60, 60), p(0, 60), p(0, 0)].map((to) => ({ kind: "line", to })),
+  };
+  doc.nets.push({ id: "a", name: "Net A", netClass: "Default" });
+  const tp = footprint();
+  doc.footprints[tp.id] = tp;
+  doc.components.push(part("J2", 20, 30, "a"), part("J1", 8, 30, "a"), part("J3", 50, 30, "a"));
+  // Enclose closer pad J1 completely on all copper layers so (J1, J2) cannot route
+  doc.keepouts.push(
+    { id: "wall-l", layer: "all-copper", shape: rect(4, 26, 1, 8) },
+    { id: "wall-r", layer: "all-copper", shape: rect(11, 26, 1, 8) },
+    { id: "wall-b", layer: "all-copper", shape: rect(4, 26, 8, 1) },
+    { id: "wall-t", layer: "all-copper", shape: rect(4, 33, 8, 1) },
+    // Force J2 -> J3 across F.Cu barrier using two vias and B.Cu
+    { id: "top-bar", layer: "F.Cu", shape: rect(34, 0, 2, 60) },
+  );
+
+  const result = routing.routeNet(doc, "a");
+  const done = routed(doc, result);
+  expect(done.routes.vias).toHaveLength(2);
+  expect(done.routes.tracks.some((t) => t.layer === "B.Cu")).toBeTrue();
+  expect(result.connectivity.unroutedCount).toBe(1);
+  expect(result.nets[0]!.groups).toHaveLength(2);
+  expect(result.nets[0]!.groups).toContainEqual(
+    expect.arrayContaining([
+      { componentId: "J2", number: "1" },
+      { componentId: "J3", number: "1" },
+    ]),
+  );
+  expect(runDrc(done).violations.filter((v) => v.code !== "unconnected")).toEqual([]);
+});
+
+test("routing respects foreign copper art net clearance, skips same-net dark art, and falls back across layers", () => {
+  const thtFp: EmbeddedFootprint = {
+    ...footprint(),
+    id: "tht-tp",
+    mount: "tht",
+    pads: [
+      {
+        ...footprint().pads[0]!,
+        mount: "tht",
+        drillMm: 0.5,
+        layers: ["F.Cu", "B.Cu", "F.Mask", "B.Mask"],
+      },
+    ],
+  };
+
+  // Foreign F.Cu enig-gold art with 1.5 mm net clearance blocks the F.Cu corridor; THT endpoints fall back to B.Cu
+  const foreignDoc = board();
+  foreignDoc.footprints[thtFp.id] = thtFp;
+  foreignDoc.components = [
+    { ...part("J1", 3, 10, "a"), footprintId: thtFp.id, mount: "tht" },
+    { ...part("J2", 17, 10, "a"), footprintId: thtFp.id, mount: "tht" },
+  ];
+  foreignDoc.nets[1]!.clearanceMm = 1.5;
+  foreignDoc.art.push({
+    id: "gold-foreign",
+    side: "top",
+    finishRecipe: "enig-gold",
+    netId: "b",
+    geometry: { kind: "polygon", points: rect(6, 11.2, 8, 7.8) },
+  });
+  foreignDoc.keepouts.push({ id: "south-block", layer: "F.Cu", shape: rect(6, 0, 8, 8.8) });
+
+  const foreignRes = routing.routeNet(foreignDoc, "a");
+  expect(foreignRes.blockers).toEqual([]);
+  const foreignDone = routed(foreignDoc, foreignRes);
+  expect(foreignDone.routes.tracks.every((t) => t.layer === "B.Cu")).toBeTrue();
+  expect(runDrc(foreignDone).violations).toEqual([]);
+
+  // Same-net F.Cu dark enig-gold art is allowed by DRC and does not block F.Cu routing when B.Cu is blocked
+  const sameNetDoc = board();
+  sameNetDoc.footprints[thtFp.id] = thtFp;
+  sameNetDoc.components = [
+    { ...part("J1", 3, 10, "a"), footprintId: thtFp.id, mount: "tht" },
+    { ...part("J2", 17, 10, "a"), footprintId: thtFp.id, mount: "tht" },
+  ];
+  sameNetDoc.art.push({
+    id: "gold-same",
+    side: "top",
+    finishRecipe: "enig-gold",
+    netId: "a",
+    geometry: { kind: "polygon", points: rect(6, 0.5, 8, 19) },
+  });
+  sameNetDoc.keepouts.push({ id: "back-block", layer: "B.Cu", shape: rect(6, 0, 8, 20) });
+
+  const sameRes = routing.routeNet(sameNetDoc, "a");
+  expect(sameRes.blockers).toEqual([]);
+  const sameDone = routed(sameNetDoc, sameRes);
+  expect(sameDone.routes.tracks.every((t) => t.layer === "F.Cu")).toBeTrue();
+  expect(runDrc(sameDone).violations).toEqual([]);
+});
