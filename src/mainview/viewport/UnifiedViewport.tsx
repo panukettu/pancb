@@ -9,6 +9,7 @@ import {
 } from "react";
 
 import { runDrc } from "../../shared/drc/index.ts";
+import { padMatchesPin } from "../../shared/footprints/index.ts";
 import {
   contourBBox,
   pointInPolygon,
@@ -383,7 +384,7 @@ function sameHover(a: HoverTarget, b: HoverTarget) {
 function landLayers(doc: BoardDocument, target: PadTarget): CopperLayer[] {
   const part = doc.components.find((c) => c.id === target.componentId);
   const pads = part ? doc.footprints[part.footprintId]?.pads : undefined;
-  const land = pads?.find((pad) => pad.number === target.padNumber);
+  const land = pads?.find((pad) => padMatchesPin(pad, target.padNumber));
   return land ? padLayers(doc, land, part?.side === "bottom") : [];
 }
 function editableTarget(target: EventTarget | null) {

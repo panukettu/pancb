@@ -7,6 +7,7 @@ import {
   redactCredentials,
   startPanDaemon,
   type PanCallbacks,
+  type PanRequest,
 } from "../pan/index.ts";
 import { createDrcRunner, getFabProfile, runDrc } from "../shared/drc/index.ts";
 import { boardName } from "../shared/export/gerber.ts";
@@ -38,7 +39,8 @@ import type {
   ProjectStatePayload,
   StepExportReport,
 } from "../types.ts";
-import { createDesignDraftManager } from "./design-draft.ts";
+import { createDesignDraftManager, createReadOnlyDraftManager } from "./design-draft.ts";
+import { createPcbTools } from "./pcb-tools.ts";
 import {
   BoardConflictError,
   createProject,
@@ -400,6 +402,8 @@ class AppController {
   private readonly relay: DraftRelay;
   private readonly drafts: ReturnType<typeof createDesignDraftManager>;
   private draftDrcSeq = 0;
+  private hadFrozenReview = false;
+  private pendingReviewOutcome?: PanRequest["reviewOutcome"];
   private exchanges: PanExchange[] = [];
   private activeTurn?: ActiveTurn;
   private watched?: { id: string; close: () => void };
@@ -424,8 +428,24 @@ class AppController {
       },
     );
     this.drafts = createDesignDraftManager({
-      onEvent: (event) => this.relay.push(event),
+      onEvent: (event) => this.handleDraftEvent(event),
     });
+  }
+
+  private handleDraftEvent(event: DraftEvent) {
+    if (event.kind === "frozen") {
+      this.hadFrozenReview = true;
+    } else if (event.kind === "closed") {
+      const { reason } = event;
+      if (
+        this.hadFrozenReview &&
+        (reason === "accepted" || reason === "discarded" || reason === "invalidated")
+      ) {
+        this.pendingReviewOutcome = reason;
+      }
+      this.hadFrozenReview = false;
+    }
+    this.relay.push(event);
   }
 
   getProject = () => this.project;
@@ -436,14 +456,22 @@ class AppController {
     this.send.projectChanged?.(project);
   }
 
-  private replace(project: ProjectStatePayload) {
-    if (this.activeTurn && this.activeTurn.conversationId !== project.conversationId) {
+  private resetConversationSession() {
+    if (this.activeTurn) {
       const turn = this.activeTurn;
       this.activeTurn = undefined;
       this.drafts.cancelTurn(turn.turnId);
       if (turn.sessionId) {
         void this.pan.cancelSession(turn.sessionId);
       }
+    }
+    this.pendingReviewOutcome = undefined;
+    this.pan.reset();
+  }
+
+  private replace(project: ProjectStatePayload) {
+    if (project.conversationId !== this.project.conversationId) {
+      this.resetConversationSession();
     }
     this.runner = createDrcRunner();
     this.draftDrcSeq += 1;
@@ -726,6 +754,8 @@ class AppController {
       return { ok: false, error: "Could not delete the saved conversation." };
     }
     this.exchanges = [];
+    this.pendingReviewOutcome = undefined;
+    this.pan.reset();
     return { ok: true };
   };
 
@@ -749,9 +779,7 @@ class AppController {
     const turn = this.activeTurn;
     if (turn && (!draftId || turn.draftId === draftId)) {
       turn.cancelled = true;
-      if (turn.sessionId) {
-        void this.pan.cancelSession(turn.sessionId);
-      }
+      void this.abortTurnSession(turn);
     }
     this.draftDrcSeq += 1;
     return { ok: this.drafts.discard(draftId) };
@@ -765,8 +793,19 @@ class AppController {
     turn.cancelled = true;
     this.draftDrcSeq += 1;
     this.drafts.cancelTurn(turn.turnId);
-    return turn.sessionId ? this.pan.cancelSession(turn.sessionId) : { ok: true };
+    return this.abortTurnSession(turn);
   };
+
+  private async abortTurnSession(turn: ActiveTurn) {
+    if (turn.sessionId) {
+      return this.pan.cancelSession(turn.sessionId);
+    }
+    const stopped = await this.pan.cancelSession("");
+    if (!stopped.ok) {
+      this.pan.reset();
+    }
+    return { ok: true };
+  }
 
   panSendPrompt = async (req: Prompt): Promise<PromptResponse> => {
     const blocked = this.precheckPrompt(req);
@@ -818,9 +857,24 @@ class AppController {
     return { conversationId, turnId, draftId: started.draftId };
   }
 
+  private buildPanRequest(req: Prompt, turn: ActiveTurn): PanRequest {
+    const { projectDir, readOnly } = this.project;
+    const toolDrafts = readOnly
+      ? createReadOnlyDraftManager(this.project, turn.turnId)
+      : this.drafts;
+    const tools = createPcbTools(toolDrafts, { getSelection: () => req.selectedIds });
+    return {
+      ...req,
+      projectDir,
+      history: this.exchanges,
+      reviewOutcome: this.pendingReviewOutcome,
+      tools,
+    };
+  }
+
   private async runTurn(req: Prompt, turn: ActiveTurn): Promise<PromptResponse> {
-    const { document, projectDir } = this.project;
-    const request = { ...req, projectDir, history: this.exchanges, drafts: this.drafts };
+    const { document } = this.project;
+    const request = this.buildPanRequest(req, turn);
     const result = await this.pan.sendPrompt(document, request, this.callbacks(turn));
     if (this.isTurnStale(turn, result.sessionId)) {
       this.drafts.cancelTurn(turn.turnId);
@@ -833,6 +887,7 @@ class AppController {
       this.drafts.cancelTurn(turn.turnId);
       return { sessionId: result.sessionId, error: result.error };
     }
+    this.pendingReviewOutcome = undefined;
     return this.finishTurn(req.prompt, turn, result.sessionId, result.answer);
   }
 
@@ -888,6 +943,7 @@ class AppController {
           return;
         }
         turn.sessionId = sessionId;
+        this.pendingReviewOutcome = undefined;
         if (turn.draftId) {
           this.drafts.setSessionId(turn.draftId, sessionId);
         }

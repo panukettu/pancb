@@ -2,6 +2,7 @@ import Flatbush from "flatbush";
 
 import { polygonBounds } from "../../shared/art/geometry.ts";
 import { compileAllArt } from "../../shared/art/recipes.ts";
+import { padPinNumbers, resolvePadNetId } from "../../shared/footprints/index.ts";
 import {
   contourBBox,
   pointInPolygon,
@@ -138,6 +139,7 @@ export interface PickItem {
   radius?: number;
   componentId?: string;
   number?: string;
+  pinNumbers?: string[];
   netId?: string;
   center?: Point2D;
 }
@@ -167,7 +169,13 @@ function padItem(c: ComponentInstance, p: Pad, outlines: Map<Pad, Point2D[]>): P
   const bottom = c.side === "bottom";
   const center = transform(c, p, c.rotDeg, bottom);
   const id = `${c.id}.${p.number}`;
-  const shared = { componentId: c.id, number: p.number, netId: c.pinNets[p.number], center };
+  const shared = {
+    componentId: c.id,
+    number: p.number,
+    pinNumbers: padPinNumbers(p),
+    netId: resolvePadNetId(p, c.pinNets) || undefined,
+    center,
+  };
   if (p.shape === "circle") {
     const radius = Math.min(p.widthMm, p.heightMm) / 2;
     const bounds = {

@@ -507,13 +507,15 @@ class DesignDraftManager {
   private readonly deriveOps: (before: BoardDocument, after: BoardDocument) => BoardOp[];
   private readonly runDrc: (doc: BoardDocument) => DrcReport;
   private readonly createId: () => string;
+  private readonly readOnlyReason?: string;
   private active?: ActiveDraft;
 
-  constructor(options: DesignDraftManagerOptions = {}) {
+  constructor(options: DesignDraftManagerOptions = {}, readOnlyReason?: string) {
     this.onEvent = options.onEvent;
     this.deriveOps = options.deriveOps ?? deriveBoardOps;
     this.runDrc = options.runDrc ?? defaultRunDrc;
     this.createId = options.createId ?? (() => crypto.randomUUID());
+    this.readOnlyReason = readOnlyReason;
   }
 
   getSnapshot(): DraftPreviewSnapshot | null {
@@ -568,6 +570,9 @@ class DesignDraftManager {
   }
 
   async runMutation(request: DraftAsyncMutationRequest): Promise<DraftMutationResult> {
+    if (this.readOnlyReason !== undefined) {
+      return mutationFailure(request.draftId, "read-only", this.readOnlyReason, 0);
+    }
     const draft = this.matchingDraft(request.draftId);
     if (!draft) {
       return mutationFailure(request.draftId, "not-active", "Draft is not active");
@@ -594,6 +599,9 @@ class DesignDraftManager {
   }
 
   recordDrcResult(draftId: string, previewVersion: number, report: DrcReport): boolean {
+    if (this.readOnlyReason !== undefined) {
+      return false;
+    }
     const draft = this.matchingDraft(draftId);
     if (!draft || draft.phase === "closed" || draft.previewVersion !== previewVersion) {
       return false;
@@ -605,6 +613,15 @@ class DesignDraftManager {
   }
 
   async submit(request: DraftSubmitRequest): Promise<DraftSubmitResult> {
+    if (this.readOnlyReason !== undefined) {
+      return {
+        ok: false,
+        code: "read-only",
+        error: this.readOnlyReason,
+        draftId: request.draftId,
+        previewVersion: 0,
+      };
+    }
     const draft = this.matchingDraft(request.draftId);
     if (!draft) {
       return {
@@ -990,8 +1007,17 @@ class DesignDraftManager {
     this.closeDraft(draft, "accepted");
     return { ok: true, review, patchResult };
   }
+  seedReadOnlyInspection(project: ProjectStatePayload, turnId: string) {
+    this.active = this.createDraft({ sessionId: "", turnId, project });
+  }
 }
 
 export function createDesignDraftManager(options: DesignDraftManagerOptions = {}) {
   return new DesignDraftManager(options);
+}
+
+export function createReadOnlyDraftManager(project: ProjectStatePayload, turnId: string) {
+  const manager = new DesignDraftManager({}, project.readOnlyReason ?? "Board is read-only");
+  manager.seedReadOnlyInspection(project, turnId);
+  return manager;
 }

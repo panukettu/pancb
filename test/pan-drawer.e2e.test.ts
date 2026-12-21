@@ -511,12 +511,21 @@ test("live draft previews advance Board and Schematic before submission, drop st
 });
 
 test("cancelling before session start sends conversationId cancel and clears turn", async () => {
+  await savedProject();
   await prepareBar();
   await view.evaluate("window.hold = true, window.holdBeforeStart = true");
   await send();
+  await view.evaluate(`(() => {
+    const project = { conversationId: "B", projectDir: "/another" };
+    const counts = { components: 0, nets: 0, routedNets: 0, airwires: 0, tracks: 0, vias: 0, zones: 0, art: 0, addedIds: 0, movedIds: 0, removedIds: 0 };
+    window.studio.receiveDraftEvent({
+      kind: "started",
+      preview: { draftId: "d-connect", sessionId: "", turnId: "t-connect", phase: "working", previewVersion: 0, baseRevision: 0, project, document: window.studio.doc, drc: { status: "pending", previewVersion: 0 }, counts },
+    });
+  })()`);
   await view.click('[aria-label="Cancel"]', { timeout: 1500 });
   await view.evaluate("new Promise(requestAnimationFrame)");
-  expect(await view.evaluate("Boolean(window.cancelled)")).toBe(true);
+  expect(await view.evaluate("window.cancelled")).toBe("B");
   expect(await view.evaluate('document.querySelector(".pan-progress")')).toBeNull();
 });
 
