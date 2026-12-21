@@ -3,22 +3,14 @@ import { expect } from "bun:test";
 import { runDrc } from "../../src/shared/drc/index.ts";
 import {
   checkBoardPinCoverage,
-  generateFootprint,
   padPinNumbers,
   type FootprintParams,
 } from "../../src/shared/footprints/index.ts";
-import {
-  createComponent,
-  createDeviceComponent,
-  rectContour,
-} from "../../src/shared/model/index.ts";
 import { pinRouting } from "../../src/shared/pin-routing.ts";
 import { getBoardCopper } from "../../src/shared/routing/connectivity.ts";
 import { computeConnectivity } from "../../src/shared/routing/index.ts";
 import type {
-  ArtItem,
   BoardDocument,
-  BoardOp,
   BoardSide,
   CopperLayer,
   CopperZone,
@@ -28,11 +20,9 @@ import type {
 } from "../../src/types.ts";
 
 export interface ChargerPartSpec {
-  id: string;
   ref: string;
   value: string;
-  deviceId?: string;
-  footprintFamily?: string;
+  deviceId: string;
   footprintParams?: Partial<FootprintParams>;
   x: number;
   y: number;
@@ -42,7 +32,6 @@ export interface ChargerPartSpec {
 }
 
 export interface ChargerLabelSpec {
-  id: string;
   text: string;
   x: number;
   y: number;
@@ -52,7 +41,6 @@ export interface ChargerLabelSpec {
 }
 
 export interface ChargerZoneSpec {
-  id: string;
   netId: string;
   layer: CopperLayer;
   insetMm: number;
@@ -67,7 +55,6 @@ export interface ChargerFixtureSpec {
   components: ChargerPartSpec[];
   labels: ChargerLabelSpec[];
   zones: ChargerZoneSpec[];
-  verifiedDeviceRefs: Record<string, string>;
   sources: {
     tp4057: string;
     usbC: string;
@@ -98,7 +85,6 @@ export const TP4057_CHARGER_SPEC: ChargerFixtureSpec = {
   ],
   components: [
     {
-      id: "j1-usbc",
       ref: "J1",
       value: "USB-C 5V",
       deviceId: "gct-usb4125-gf-a",
@@ -117,7 +103,6 @@ export const TP4057_CHARGER_SPEC: ChargerFixtureSpec = {
       },
     },
     {
-      id: "u1-tp4057",
       ref: "U1",
       value: "TP4057-42",
       deviceId: "toppwr-tp4057-42-sot236",
@@ -135,10 +120,9 @@ export const TP4057_CHARGER_SPEC: ChargerFixtureSpec = {
       },
     },
     {
-      id: "r1-cc1",
       ref: "R1",
       value: "5.1k 1% CC1",
-      footprintFamily: "chip",
+      deviceId: "chip-resistor",
       footprintParams: { size: "0603" },
       x: 27,
       y: 11,
@@ -147,10 +131,9 @@ export const TP4057_CHARGER_SPEC: ChargerFixtureSpec = {
       pinNets: { 1: "GND", 2: "CC1" },
     },
     {
-      id: "r2-cc2",
       ref: "R2",
       value: "5.1k 1% CC2",
-      footprintFamily: "chip",
+      deviceId: "chip-resistor",
       footprintParams: { size: "0603" },
       x: 33,
       y: 11,
@@ -159,10 +142,9 @@ export const TP4057_CHARGER_SPEC: ChargerFixtureSpec = {
       pinNets: { 1: "GND", 2: "CC2" },
     },
     {
-      id: "r3-vin",
       ref: "R3",
       value: "0.47R",
-      footprintFamily: "chip",
+      deviceId: "chip-resistor",
       footprintParams: { size: "0805" },
       x: 39,
       y: 11,
@@ -171,10 +153,9 @@ export const TP4057_CHARGER_SPEC: ChargerFixtureSpec = {
       pinNets: { 1: "VBUS", 2: "VIN" },
     },
     {
-      id: "c1-vin",
       ref: "C1",
       value: "10uF 16V X5R VIN",
-      footprintFamily: "chip",
+      deviceId: "chip-capacitor",
       footprintParams: { size: "0805" },
       x: 39,
       y: 16,
@@ -183,10 +164,9 @@ export const TP4057_CHARGER_SPEC: ChargerFixtureSpec = {
       pinNets: { 1: "VIN", 2: "GND" },
     },
     {
-      id: "c2-bat",
       ref: "C2",
       value: "10uF 10V X5R BAT",
-      footprintFamily: "chip",
+      deviceId: "chip-capacitor",
       footprintParams: { size: "0805" },
       x: 26,
       y: 16,
@@ -195,10 +175,9 @@ export const TP4057_CHARGER_SPEC: ChargerFixtureSpec = {
       pinNets: { 1: "BAT+", 2: "GND" },
     },
     {
-      id: "r4-prog",
       ref: "R4",
       value: "10k 1% PROG 100mA",
-      footprintFamily: "chip",
+      deviceId: "chip-resistor",
       footprintParams: { size: "0603" },
       x: 37.5,
       y: 21,
@@ -207,10 +186,9 @@ export const TP4057_CHARGER_SPEC: ChargerFixtureSpec = {
       pinNets: { 1: "PROG", 2: "GND" },
     },
     {
-      id: "r5-chrg",
       ref: "R5",
       value: "1k CHRG",
-      footprintFamily: "chip",
+      deviceId: "chip-resistor",
       footprintParams: { size: "0603" },
       x: 20,
       y: 16,
@@ -219,11 +197,9 @@ export const TP4057_CHARGER_SPEC: ChargerFixtureSpec = {
       pinNets: { 1: "VIN", 2: "LED_RED_A" },
     },
     {
-      id: "d1-chrg",
       ref: "D1",
       value: "Red CHRG",
-      footprintFamily: "smd-led",
-      footprintParams: { size: "0603" },
+      deviceId: "led-0603-k1",
       x: 20,
       y: 20.5,
       rotDeg: 180,
@@ -231,10 +207,9 @@ export const TP4057_CHARGER_SPEC: ChargerFixtureSpec = {
       pinNets: { 1: "CHRG", 2: "LED_RED_A" },
     },
     {
-      id: "r6-stdby",
       ref: "R6",
       value: "1k STDBY",
-      footprintFamily: "chip",
+      deviceId: "chip-resistor",
       footprintParams: { size: "0603" },
       x: 45,
       y: 16,
@@ -243,11 +218,9 @@ export const TP4057_CHARGER_SPEC: ChargerFixtureSpec = {
       pinNets: { 1: "VIN", 2: "LED_GREEN_A" },
     },
     {
-      id: "d2-full",
       ref: "D2",
       value: "Green FULL",
-      footprintFamily: "smd-led",
-      footprintParams: { size: "0603" },
+      deviceId: "led-0603-k1",
       x: 45,
       y: 20.5,
       rotDeg: 0,
@@ -255,11 +228,9 @@ export const TP4057_CHARGER_SPEC: ChargerFixtureSpec = {
       pinNets: { 1: "STDBY", 2: "LED_GREEN_A" },
     },
     {
-      id: "j2-bat",
       ref: "J2",
       value: "Protected 1S Li-ion 4.2V",
-      footprintFamily: "jst-ph",
-      footprintParams: { pins: "2", mount: "tht", style: "vertical" },
+      deviceId: "jst-ph-2-vertical",
       x: 32,
       y: 28,
       rotDeg: 0,
@@ -267,11 +238,9 @@ export const TP4057_CHARGER_SPEC: ChargerFixtureSpec = {
       pinNets: { 1: "BAT+", 2: "GND" },
     },
     {
-      id: "tp1-batp",
       ref: "TP1",
       value: "BAT+",
-      footprintFamily: "test-point",
-      footprintParams: { style: "pad" },
+      deviceId: "test-pad",
       x: 23,
       y: 26,
       rotDeg: 0,
@@ -279,11 +248,9 @@ export const TP4057_CHARGER_SPEC: ChargerFixtureSpec = {
       pinNets: { 1: "BAT+" },
     },
     {
-      id: "tp2-batn",
       ref: "TP2",
       value: "BAT-",
-      footprintFamily: "test-point",
-      footprintParams: { style: "pad" },
+      deviceId: "test-pad",
       x: 23,
       y: 30.5,
       rotDeg: 0,
@@ -292,28 +259,24 @@ export const TP4057_CHARGER_SPEC: ChargerFixtureSpec = {
     },
   ],
   labels: [
-    { id: "lbl-usbc", text: "USB-C 5V", x: 16, y: 5, fontSizeMm: 1.2, rotDeg: 0, side: "top" },
-    { id: "lbl-tp4057", text: "TP4057", x: 32, y: 22.5, fontSizeMm: 1.1, rotDeg: 0, side: "top" },
-    { id: "lbl-chrg", text: "CHRG", x: 14, y: 20.5, fontSizeMm: 1.1, rotDeg: 0, side: "top" },
-    { id: "lbl-full", text: "FULL", x: 51, y: 20.5, fontSizeMm: 1.1, rotDeg: 0, side: "top" },
-    { id: "lbl-batp", text: "BAT+", x: 17.5, y: 26, fontSizeMm: 1.1, rotDeg: 0, side: "top" },
-    { id: "lbl-batn", text: "BAT-", x: 17.5, y: 30.5, fontSizeMm: 1.1, rotDeg: 0, side: "top" },
+    { text: "USB-C 5V", x: 16, y: 5, fontSizeMm: 1.2, rotDeg: 0, side: "top" },
+    { text: "TP4057", x: 32, y: 22.5, fontSizeMm: 1.1, rotDeg: 0, side: "top" },
+    { text: "CHRG", x: 14, y: 20.5, fontSizeMm: 1.1, rotDeg: 0, side: "top" },
+    { text: "FULL", x: 51, y: 20.5, fontSizeMm: 1.1, rotDeg: 0, side: "top" },
+    { text: "BAT+", x: 17.5, y: 26, fontSizeMm: 1.1, rotDeg: 0, side: "top" },
+    { text: "BAT-", x: 17.5, y: 30.5, fontSizeMm: 1.1, rotDeg: 0, side: "top" },
   ],
   zones: [
-    { id: "zone-gnd-top", netId: "GND", layer: "F.Cu", insetMm: 0.6 },
-    { id: "zone-gnd-bot", netId: "GND", layer: "B.Cu", insetMm: 0.6 },
+    { netId: "GND", layer: "F.Cu", insetMm: 0.6 },
+    { netId: "GND", layer: "B.Cu", insetMm: 0.6 },
   ],
-  verifiedDeviceRefs: {
-    J1: "gct-usb4125-gf-a",
-    U1: "toppwr-tp4057-42-sot236",
-  },
   sources: {
     tp4057: "https://toppwr.com/uploadfile/file/20240913/66e3cef054ad8.pdf",
     usbC: "https://gct.co/files/drawings/usb4125.pdf",
     notes: [
-      "Software E2E fixture only; not a qualified hardware/safety release.",
-      "SMD LEDs follow repo IPC-7351 convention: pin 1 = cathode (sunk by TP4057 open-drain CHRG/STDBY), pin 2 = anode.",
-      "J2 uses 2-pin JST-PH (pin 1 = BAT+, pin 2 = GND); verify polarity against target battery pack before any hardware build.",
+      "Software fixture only. Hardware suitability requires separate verification.",
+      "PanCB LED pad 1 is the cathode on CHRG or STDBY. Pad 2 is the anode on the resistor side.",
+      "The board assigns J2 contact 1 to BAT+ and contact 2 to GND. Verify the actual pack and cable polarity separately.",
     ],
   },
 };
@@ -332,9 +295,12 @@ function zoneOutline(width: number, height: number, inset: number): Point2D[] {
   ];
 }
 
-function makeZone(spec: ChargerZoneSpec, width: number, height: number): CopperZone {
+export function chargerZone(
+  spec: ChargerZoneSpec,
+  width: number,
+  height: number,
+): Omit<CopperZone, "id"> {
   return {
-    id: spec.id,
     netId: spec.netId,
     layer: spec.layer,
     priority: 1,
@@ -346,109 +312,6 @@ function makeZone(spec: ChargerZoneSpec, width: number, height: number): CopperZ
     removeIslands: true,
     outline: zoneOutline(width, height, spec.insetMm),
   };
-}
-
-function makeLabel(spec: ChargerLabelSpec): ArtItem {
-  return {
-    id: spec.id,
-    name: spec.text,
-    finishRecipe: "silkscreen",
-    side: spec.side,
-    geometry: {
-      kind: "text",
-      text: spec.text,
-      x: spec.x,
-      y: spec.y,
-      fontSizeMm: spec.fontSizeMm,
-      rotDeg: spec.rotDeg,
-    },
-  };
-}
-
-function upsertOnce(
-  ops: BoardOp[],
-  seenFootprints: Set<string>,
-  footprint: BoardDocument["footprints"][string],
-): void {
-  if (seenFootprints.has(footprint.id)) {
-    return;
-  }
-  seenFootprints.add(footprint.id);
-  ops.push({ op: "upsert-footprint", footprint });
-}
-
-function buildDevicePartOps(
-  baseDoc: BoardDocument,
-  spec: ChargerPartSpec,
-  deviceId: string,
-  seenFootprints: Set<string>,
-): BoardOp[] {
-  const ops: BoardOp[] = [];
-  const placed = createDeviceComponent(baseDoc, deviceId, {
-    at: { x: spec.x, y: spec.y },
-    side: spec.side,
-    rotDeg: spec.rotDeg,
-    value: spec.value,
-    pinNets: spec.pinNets,
-  });
-  upsertOnce(ops, seenFootprints, placed.footprint);
-  ops.push({
-    op: "add-component",
-    component: { ...placed.component, id: spec.id, ref: spec.ref },
-  });
-  return ops;
-}
-
-function buildPartOps(
-  baseDoc: BoardDocument,
-  spec: ChargerPartSpec,
-  seenFootprints: Set<string>,
-): BoardOp[] {
-  if (spec.deviceId) {
-    return buildDevicePartOps(baseDoc, spec, spec.deviceId, seenFootprints);
-  }
-  if (!spec.footprintFamily) {
-    throw new Error(`Part ${spec.ref} requires deviceId or footprintFamily`);
-  }
-  const ops: BoardOp[] = [];
-  const footprint = generateFootprint(spec.footprintFamily, spec.footprintParams);
-  upsertOnce(ops, seenFootprints, footprint);
-  const component = createComponent(baseDoc, footprint, {
-    prefix: spec.ref.replace(/\d+$/u, ""),
-    at: { x: spec.x, y: spec.y },
-    side: spec.side,
-    rotDeg: spec.rotDeg,
-    value: spec.value,
-    pinNets: spec.pinNets,
-  });
-  ops.push({ op: "add-component", component: { ...component, id: spec.id, ref: spec.ref } });
-  return ops;
-}
-
-export function buildTp4057PlacementOps(
-  baseDoc: BoardDocument,
-  spec: ChargerFixtureSpec = TP4057_CHARGER_SPEC,
-): BoardOp[] {
-  const ops: BoardOp[] = [
-    { op: "set-meta", meta: { name: spec.name, fabProfileId: spec.fabProfileId } },
-    { op: "set-outline", outline: rectContour(0, 0, spec.boardWidthMm, spec.boardHeightMm) },
-    ...spec.nets.map((net): BoardOp => ({ op: "upsert-net", net })),
-  ];
-  const seenFootprints = new Set<string>(Object.keys(baseDoc.footprints));
-  for (const part of spec.components) {
-    ops.push(...buildPartOps(baseDoc, part, seenFootprints));
-  }
-  for (const label of spec.labels) {
-    ops.push({ op: "add-art", art: makeLabel(label) });
-  }
-  return ops;
-}
-
-export function buildTp4057ZoneOps(spec: ChargerFixtureSpec = TP4057_CHARGER_SPEC): BoardOp[] {
-  return spec.zones.map((zone) => ({
-    op: "upsert-zone",
-    zone: makeZone(zone, spec.boardWidthMm, spec.boardHeightMm),
-  }));
 }
 
 function addComponentPadCounts(doc: BoardDocument, counts: Record<string, number>): void {
@@ -484,51 +347,74 @@ function assertDeviceAndPolarity(
   );
   const u1Fp = doc.footprints[byRef.get("U1")?.footprintId ?? ""];
   expect(u1Fp?.pads.map((p) => p.number)).toEqual(["1", "2", "3", "4", "5", "6"]);
-  expect(byRef.get("D1")?.pinNets).toEqual({ 1: "CHRG", 2: "LED_RED_A" });
-  expect(byRef.get("D2")?.pinNets).toEqual({ 1: "STDBY", 2: "LED_GREEN_A" });
+  const u1 = byRef.get("U1")!;
+  for (const [ref, status, series] of [
+    ["D1", "1", "R5"],
+    ["D2", "5", "R6"],
+  ] as const) {
+    const led = byRef.get(ref)!;
+    expect(led.pinNets["1"]).toBe(u1.pinNets[status]);
+    expect(led.pinNets["2"]).toBe(byRef.get(series)!.pinNets["2"]);
+    expect(byRef.get(series)!.pinNets["1"]).toBe(u1.pinNets["4"]);
+    const footprint = doc.footprints[led.footprintId]!;
+    expect(footprint.pin1Pos?.x).toBeLessThan(0);
+    expect(footprint.pads.map((p) => [p.number, p.x])).toEqual([
+      ["1", -0.8],
+      ["2", 0.8],
+    ]);
+  }
 }
 
 function assertVerifiedPartsAndPins(doc: BoardDocument, spec: ChargerFixtureSpec): void {
   expect(doc.components).toHaveLength(spec.components.length);
   expect(doc.nets).toHaveLength(spec.nets.length);
   const byRef = new Map(doc.components.map((c) => [c.ref, c]));
-  for (const expectedPart of spec.components) {
-    const actual = byRef.get(expectedPart.ref);
-    expect(actual, expectedPart.ref).toBeDefined();
-    expect(actual?.pinNets, expectedPart.ref).toEqual(expectedPart.pinNets);
-    if (expectedPart.deviceId) {
-      expect(actual?.deviceId, expectedPart.ref).toBe(expectedPart.deviceId);
-    }
+  const names = new Map(doc.nets.map((n) => [n.id, n.name]));
+  for (const { ref, deviceId, value, x, y, side, rotDeg, pinNets } of spec.components) {
+    const actual = byRef.get(ref)!;
+    expect(actual, ref).toMatchObject({ deviceId, value, x, y, side, rotDeg });
+    const actualNets = Object.entries(actual.pinNets).map(([pin, id]) => [pin, names.get(id)]);
+    expect(Object.fromEntries(actualNets), ref).toEqual(pinNets);
   }
   assertDeviceAndPolarity(doc, byRef);
   const coverage = checkBoardPinCoverage(doc);
   expect(coverage.conflicts).toEqual([]);
   expect(coverage.missingRequired).toEqual([]);
-  for (const ref of Object.keys(spec.verifiedDeviceRefs)) {
-    expect(coverage.unknownFunctions.filter((entry) => entry.ref === ref)).toEqual([]);
-  }
+  expect(coverage.unknownFunctions).toEqual([]);
+  expect(coverage.assigned).toHaveLength(37);
 }
 
 function assertLabelsAndPours(doc: BoardDocument, spec: ChargerFixtureSpec): void {
-  const texts = doc.art
-    .filter((item) => item.finishRecipe === "silkscreen" && item.geometry.kind === "text")
-    .map((item) => (item.geometry.kind === "text" ? item.geometry.text : ""));
-  expect(texts).toHaveLength(spec.labels.length);
-  expect(texts).toEqual(expect.arrayContaining(spec.labels.map((label) => label.text)));
-  for (const layer of ["F.Cu", "B.Cu"] as const) {
-    const layerZones = doc.routes.zones.filter((zone) => zone.layer === layer);
-    expect(layerZones.length, layer).toBeGreaterThan(0);
-    expect(
-      layerZones.every((zone) => (zone.filledPolygons?.length ?? 0) > 0),
-      `${layer} filled polygons`,
-    ).toBe(true);
+  const labels = doc.art.filter(
+    (a) => a.finishRecipe === "silkscreen" && a.geometry.kind === "text",
+  );
+  expect(labels).toHaveLength(6);
+  for (const { side, ...geometry } of spec.labels) {
+    expect(labels).toContainEqual(
+      expect.objectContaining({ side, geometry: { kind: "text", ...geometry } }),
+    );
+  }
+  expect(doc.routes.zones).toHaveLength(2);
+  const ground = doc.nets.find((net) => net.name === "GND")!;
+  for (const layer of ["F.Cu", "B.Cu"]) {
+    const zone = doc.routes.zones.find((z) => z.layer === layer);
+    expect(zone?.netId).toBe(ground.id);
+    expect(zone?.filledPolygons?.length).toBeGreaterThan(0);
   }
 }
 
 function assertIntendedCopperGroups(doc: BoardDocument, spec: ChargerFixtureSpec): void {
   const { copper, groups } = getBoardCopper(doc);
   const pads = copper.filter((item) => item.kind === "pad" && item.netId);
-  for (const net of spec.nets) {
+  for (const { name, netClass, minWidthMm } of spec.nets) {
+    const net = doc.nets.find((n) => n.name === name)!;
+    expect(net.netClass).toBe(netClass);
+    expect(net.minWidthMm).toBe(minWidthMm);
+    const tracks = doc.routes.tracks.filter((t) => t.netId === net.id);
+    if (minWidthMm) {
+      expect(tracks.length).toBeGreaterThan(0);
+      expect(tracks.every((t) => t.widthMm >= minWidthMm)).toBeTrue();
+    }
     const netPads = pads.filter((pad) => pad.netId === net.id);
     const roots = new Set(netPads.map((pad) => groups.root(pad)));
     expect(roots.size, `connected copper group count for ${net.id}`).toBe(1);
@@ -539,6 +425,7 @@ export function assertTp4057ChargerBoard(
   doc: BoardDocument,
   spec: ChargerFixtureSpec = TP4057_CHARGER_SPEC,
 ): void {
+  expect(doc.meta.fabProfileId).toBe(spec.fabProfileId);
   assertVerifiedPartsAndPins(doc, spec);
   assertLabelsAndPours(doc, spec);
   expect(doc.routes.tracks.length).toBeGreaterThan(0);
