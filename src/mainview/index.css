@@ -2606,7 +2606,7 @@ dialog.settings {
   inset: 0;
   margin: auto;
   padding: 0;
-  height: min(476px, 92dvh);
+  height: min(524px, 92dvh);
   overflow: hidden;
   background: var(--surface);
 }
@@ -2672,6 +2672,21 @@ dialog.settings[open] {
   flex-wrap: wrap;
   justify-content: end;
   gap: 4px;
+}
+.settings .binding .chip {
+  padding: 2px 9px 2px 4px;
+  margin-bottom: 4px;
+  border-radius: 9px;
+  gap: 3px;
+}
+@media (max-height: 570px) {
+  .settings label {
+    min-height: 27px;
+  }
+  .settings .sheet-body {
+    gap: 8px;
+    padding-block: 8px;
+  }
 }
 .settings kbd {
   background: var(--surfaceAlt);

@@ -14,6 +14,7 @@ import { boardName } from "../shared/export/gerber.ts";
 import type { AppRPC } from "../shared/rpc.ts";
 import type { AppSettings } from "../types.ts";
 import { createAppController } from "./app-controller.ts";
+import { setAppIcon } from "./app-icon.ts";
 import { startCliServer } from "./cli-server.ts";
 import { createCloseGuard } from "./close-guard.ts";
 import { dialogs } from "./dialogs.ts";
@@ -162,6 +163,11 @@ function createRpc() {
 
 function applySettings(settings: AppSettings): FrameRateResult {
   updater.setAutoUpdate(!check && settings.autoUpdate);
+  try {
+    setAppIcon(settings.appIcon);
+  } catch (error) {
+    logError(error);
+  }
   const { ptr } = win.webview;
   try {
     return ptr ? setFullFrameRate(ptr, settings.fullFrameRate) : "unsupported";

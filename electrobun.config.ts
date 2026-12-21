@@ -35,9 +35,13 @@ export default {
     copy: {
       "src/mainview/index.html": `${view}/index.html`,
       "src/mainview/index.css": `${view}/index.css`,
+      "assets/icon.iconset/icon_128x128.png": `${view}/icons/primary.png`,
+      "assets/secondary.png": `${view}/icons/secondary.png`,
+      "assets/tertiary.png": `${view}/icons/tertiary.png`,
     },
     mac: {
       bundleCEF: false,
+      icons: "assets/icon.iconset",
       // A self-extracting first launch holds the updater lock until the app restarts.
       bundleMode: "expanded",
     },

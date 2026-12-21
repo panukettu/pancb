@@ -51,6 +51,7 @@ async function buildNativeOnly() {
   const root = await mkdtemp(join(tmpdir(), "pancb-check-"));
   try {
     for (const file of [
+      "assets",
       "node_modules",
       "package.json",
       "tsconfig.json",

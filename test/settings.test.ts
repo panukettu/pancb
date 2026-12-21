@@ -4,7 +4,22 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { createAppController } from "../src/bun/app-controller.ts";
-import { loadProject } from "../src/bun/project.ts";
+import { loadProject, loadUserSettings, saveUserSettings } from "../src/bun/project.ts";
+
+test("app icon defaults to primary, persists alternate choices and rejects unknown icons", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pancb-icon-"));
+  try {
+    expect(loadUserSettings(dir).appIcon).toBe("primary");
+    for (const appIcon of ["secondary", "tertiary"] as const) {
+      saveUserSettings(dir, { appIcon });
+      expect(loadUserSettings(dir).appIcon).toBe(appIcon);
+    }
+    writeFileSync(join(dir, "settings.json"), JSON.stringify({ appIcon: "unknown" }));
+    expect(loadUserSettings(dir).appIcon).toBe("primary");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
 
 test("workspace preferences survive reopening and leave existing boards alone", () => {
   const configDir = mkdtempSync(join(tmpdir(), "pancb-settings-"));

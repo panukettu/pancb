@@ -1,4 +1,6 @@
-import type { AppSettings, KeybindingEntry, ThemeId } from "../types.ts";
+import type { AppIcon, AppSettings, KeybindingEntry, ThemeId } from "../types.ts";
+
+export const APP_ICON_IDS: AppIcon[] = ["primary", "secondary", "tertiary"];
 
 export interface ThemePalette {
   id: ThemeId;
@@ -120,6 +122,7 @@ export const THEME_PALETTES: Record<ThemeId, ThemePalette> = {
 
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: "overload-graphite",
+  appIcon: "primary",
   units: "mm",
   gridMm: 0.5,
   snapEnabled: true,
@@ -174,6 +177,7 @@ export function mergeSettings(partial: Partial<AppSettings>): AppSettings {
     ...DEFAULT_SETTINGS,
     ...partial,
     theme: isThemeId(partial.theme) ? partial.theme : DEFAULT_SETTINGS.theme,
+    appIcon: APP_ICON_IDS.find((id) => id === partial.appIcon) ?? DEFAULT_SETTINGS.appIcon,
     units: partial.units === "mil" ? "mil" : "mm",
     gridMm: validGridMm(partial.gridMm),
   };

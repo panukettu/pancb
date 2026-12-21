@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { FAB_PROFILES } from "../../shared/drc/index.ts";
+import { APP_ICON_IDS } from "../../shared/settings.ts";
+import type { AppIcon } from "../../types.ts";
 import { Choice, Toggle } from "../panels/InspectorPanel.tsx";
 import { configure, useStudioStore } from "../store.ts";
 import { Keybindings } from "./Keybindings.tsx";
@@ -201,6 +203,35 @@ function WorkspaceSettings() {
   );
 }
 
+const iconNames: Record<AppIcon, string> = {
+  primary: "Obsidian glyph",
+  secondary: "Pixel craft",
+  tertiary: "Swiss cutout",
+};
+
+function AppIconPicker() {
+  const selected = useStudioStore((s) => s.settings.appIcon);
+  return (
+    <div className="binding" role="group" aria-labelledby="app-icon-label">
+      <span id="app-icon-label">App icon</span>
+      <span>
+        {APP_ICON_IDS.map((appIcon) => (
+          <button
+            type="button"
+            className="chip"
+            key={appIcon}
+            aria-pressed={selected === appIcon}
+            onClick={() => configure({ appIcon })}
+          >
+            <img src={`icons/${appIcon}.png`} width="32" height="32" alt="" />
+            {iconNames[appIcon]}
+          </button>
+        ))}
+      </span>
+    </div>
+  );
+}
+
 function General() {
   const settings = useStudioStore((s) => s.settings);
   return (
@@ -209,6 +240,7 @@ function General() {
       <BoardSettings />
       <section>
         <h3>Application</h3>
+        <AppIconPicker />
         <Toggle
           label="Automatic updates"
           value={settings.autoUpdate}

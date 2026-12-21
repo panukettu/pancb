@@ -9,7 +9,7 @@ import type {
   ClosedContour,
   Point2D,
 } from "../../types.ts";
-import { THEME_IDS } from "../settings.ts";
+import { APP_ICON_IDS, THEME_IDS } from "../settings.ts";
 import { polygonArea, sampleContourNm } from "./geometry.ts";
 import { MM_TO_NM } from "./units.ts";
 
@@ -56,6 +56,7 @@ const mount = z.enum(["smd", "tht", "hybrid", "mechanical"]);
 
 export const appSettingsSchema = z.strictObject({
   theme: z.enum(THEME_IDS),
+  appIcon: z.enum(APP_ICON_IDS),
   units: z.enum(["mm", "mil"]),
   gridMm: positive,
   snapEnabled: bool,

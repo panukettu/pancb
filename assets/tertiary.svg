@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <rect x="100" y="100" width="824" height="824" rx="184" fill="#121214" />
+  <!-- Swiss cream chamfered IC die in top-left -->
+  <path d="M240 240 H508 V408 L408 508 H240 Z" fill="#f4f1ea" />
+  <!-- Pin-1 gold fiducial inside IC die -->
+  <circle cx="322" cy="322" r="34" fill="#f5b82e" />
+  <!-- ENIG Gold 45-degree routed PCB bus hugging the die chamfer -->
+  <path d="M332 692 H476 L692 476 V332" fill="none" stroke="#f5b82e" stroke-width="84" stroke-linecap="round" stroke-linejoin="round" />
+  <!-- Plated gold annular vias -->
+  <circle cx="332" cy="692" r="92" fill="#f5b82e" />
+  <circle cx="332" cy="692" r="36" fill="#121214" />
+  <circle cx="692" cy="332" r="92" fill="#f5b82e" />
+  <circle cx="692" cy="332" r="36" fill="#121214" />
+  <!-- Cream corner fiducial pad in bottom-right -->
+  <circle cx="692" cy="692" r="76" fill="#f4f1ea" />
+  <circle cx="692" cy="692" r="28" fill="#121214" />
+</svg>

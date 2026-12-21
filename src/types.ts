@@ -617,8 +617,11 @@ export type ThemeId =
   | "overload-ember"
   | "overload-jade";
 
+export type AppIcon = "primary" | "secondary" | "tertiary";
+
 export interface AppSettings {
   theme: ThemeId;
+  appIcon: AppIcon;
   units: "mm" | "mil";
   gridMm: number;
   snapEnabled: boolean;

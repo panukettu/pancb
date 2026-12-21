@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="100" x2="0" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#272b46" />
+      <stop offset="100%" stop-color="#101222" />
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="100" x2="0" y2="924" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4e5682" stop-opacity="0.7" />
+      <stop offset="100%" stop-color="#0b0d18" stop-opacity="0.9" />
+    </linearGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="184" fill="url(#bg)" />
+  <rect x="105" y="105" width="814" height="814" rx="179" fill="none" stroke="url(#rim)" stroke-width="10" />
+  <!-- Pixel drop shadow (grid P=52) -->
+  <rect x="252" y="460" width="52" height="26" fill="#070811" />
+  <rect x="252" y="616" width="52" height="26" fill="#070811" />
+  <rect x="720" y="460" width="52" height="26" fill="#070811" />
+  <rect x="720" y="616" width="52" height="26" fill="#070811" />
+  <rect x="304" y="720" width="416" height="26" fill="#070811" />
+  <rect x="382" y="772" width="52" height="26" fill="#070811" />
+  <rect x="486" y="772" width="52" height="26" fill="#070811" />
+  <rect x="590" y="772" width="52" height="26" fill="#070811" />
+  <!-- Gold side & centered bottom edge pins -->
+  <rect x="252" y="408" width="52" height="52" fill="#facc15" />
+  <rect x="252" y="408" width="52" height="26" fill="#fef08a" />
+  <rect x="252" y="564" width="52" height="52" fill="#facc15" />
+  <rect x="252" y="564" width="52" height="26" fill="#fef08a" />
+  <rect x="720" y="408" width="52" height="52" fill="#eab308" />
+  <rect x="720" y="434" width="52" height="26" fill="#a16207" />
+  <rect x="720" y="564" width="52" height="52" fill="#eab308" />
+  <rect x="720" y="590" width="52" height="26" fill="#a16207" />
+  <rect x="382" y="720" width="52" height="52" fill="#eab308" />
+  <rect x="382" y="746" width="52" height="26" fill="#a16207" />
+  <rect x="486" y="720" width="52" height="52" fill="#eab308" />
+  <rect x="486" y="746" width="52" height="26" fill="#a16207" />
+  <rect x="590" y="720" width="52" height="52" fill="#eab308" />
+  <rect x="590" y="746" width="52" height="26" fill="#a16207" />
+  <!-- Chamfered emerald PCB board body -->
+  <rect x="304" y="304" width="364" height="416" fill="#0ea56c" />
+  <rect x="668" y="356" width="52" height="364" fill="#0ea56c" />
+  <!-- Top & left PCB highlight -->
+  <rect x="304" y="304" width="364" height="52" fill="#34d399" />
+  <rect x="304" y="356" width="52" height="312" fill="#34d399" />
+  <!-- Bottom & right PCB shade -->
+  <rect x="668" y="356" width="52" height="364" fill="#066b45" />
+  <rect x="304" y="668" width="416" height="52" fill="#066b45" />
+  <!-- Pin-1 TE orange pixel LED -->
+  <rect x="356" y="356" width="52" height="52" fill="#ff5a36" />
+  <rect x="356" y="356" width="26" height="26" fill="#ff9478" />
+  <!-- Chunky grid-snapped ENIG gold copper routing -->
+  <rect x="356" y="564" width="156" height="52" fill="#facc15" />
+  <rect x="460" y="460" width="52" height="104" fill="#facc15" />
+  <rect x="460" y="460" width="78" height="52" fill="#fef08a" />
+  <rect x="356" y="564" width="104" height="26" fill="#fef08a" />
+  <!-- Plated via ring with dark center drill -->
+  <rect x="538" y="434" width="104" height="104" fill="#fde047" />
+  <rect x="538" y="512" width="104" height="26" fill="#eab308" />
+  <rect x="564" y="460" width="52" height="52" fill="#141724" />
+  <!-- Signature pixel sparkles -->
+  <rect x="742" y="232" width="16" height="64" fill="#fcd385" />
+  <rect x="718" y="256" width="64" height="16" fill="#fcd385" />
+  <rect x="236" y="688" width="14" height="52" fill="#a5b4fc" />
+  <rect x="217" y="707" width="52" height="14" fill="#a5b4fc" />
+</svg>
