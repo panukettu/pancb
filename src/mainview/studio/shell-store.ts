@@ -4,6 +4,7 @@ import type { FootprintParams } from "../../shared/footprints/index.ts";
 import type { StarterChoice } from "../../shared/model/index.ts";
 import { SETTINGS_KEY } from "../../shared/settings.ts";
 import type { BoardOp, BoardSide, EmbeddedFootprint, Point2D } from "../../types.ts";
+import { devicePlacementOps } from "../device-placement.ts";
 import { focusedTextField } from "../pending-field.ts";
 import {
   attempt,
@@ -83,10 +84,19 @@ export function startPlacement(
   footprint: EmbeddedFootprint,
   category: PartCategory,
   params: Partial<FootprintParams> = {},
+  deviceId?: string,
 ) {
   closeDock();
   updateShell({
-    placement: { kind: "part", footprint, category, params, side: state.activeSide, rotDeg: 0 },
+    placement: {
+      kind: "part",
+      footprint,
+      category,
+      params,
+      deviceId,
+      side: state.activeSide,
+      rotDeg: 0,
+    },
     hover: { kind: "none" },
   });
 }
@@ -132,6 +142,14 @@ function placementOps(placement: ShellPlacement, point: Point2D, rotDeg: number,
   if (placement.kind === "label") {
     return silkscreenMarkOps("label", { doc, recipe: "silkscreen", side, point, rotDeg });
   }
+  if (placement.deviceId) {
+    return devicePlacementOps(doc, placement.deviceId, {
+      footprintParams: placement.params,
+      at: point,
+      rotDeg,
+      side,
+    });
+  }
   return placePartOps(doc, placement.footprint, placement.category, side, point, rotDeg);
 }
 export function confirmPlacement(point: Point2D, rotDeg: number, side: BoardSide) {
@@ -139,11 +157,13 @@ export function confirmPlacement(point: Point2D, rotDeg: number, side: BoardSide
   if (!placement) {
     return;
   }
-  const ops = placementOps(placement, point, rotDeg, side);
-  if (studio.edit(ops)) {
-    selectAdded(ops);
-    updateShell({ placement: null, activeSide: side });
-  }
+  void attempt(() => {
+    const ops = placementOps(placement, point, rotDeg, side);
+    if (studio.edit(ops)) {
+      selectAdded(ops);
+      updateShell({ placement: null, activeSide: side });
+    }
+  });
 }
 
 export function requestCamera(preset: CameraPreset) {

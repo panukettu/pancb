@@ -42,48 +42,176 @@ export interface FootprintSearchHit {
   score: number;
 }
 
-interface SearchEntry {
-  hit: Omit<FootprintSearchHit, "score">;
-  text: string;
-  option?: string;
+export function contactPitch(fp: EmbeddedFootprint) {
+  const pitch = /_P(?<mm>\d+(?:\.\d+)?)mm/u.exec(fp.name)?.groups?.["mm"];
+  if (pitch) {
+    return Number(pitch);
+  }
+  if (!["usb-c", "micro-usb", "amass-xt30u"].includes(fp.family)) {
+    return undefined;
+  }
+  const contacts = fp.pads.filter((p) => p.number && p.number !== "S1");
+  const gaps = contacts.slice(1).map((p, i) => Math.abs(p.x - (contacts[i]?.x ?? p.x)));
+  const steps = gaps.filter((gap) => gap > 0).toSorted((a, b) => a - b);
+  return steps[Math.floor(steps.length / 2)];
 }
 
-const isVariant = (spec: ParamSpec): spec is EnumParam =>
-  spec.kind === "enum" && spec.key !== "density";
-
-function familyEntries(family: FootprintFamily): SearchEntry[] {
-  const base = { familyId: family.id, label: family.label, params: {} };
-  const text = [family.id, family.label, ...family.keywords].join(" ").toLowerCase();
-  const variants = family.params.filter(isVariant).flatMap((spec) =>
-    spec.options.map((option) => ({
-      hit: { ...base, label: `${family.label} ${option}`, params: { [spec.key]: option } },
-      text: `${text} ${option.toLowerCase()}`,
-      option: option.toLowerCase(),
-    })),
+export function pinCount(fp: EmbeddedFootprint) {
+  const pins = /(?:_|-)(?<pins>\d+)(?:P_|-1EP)/u.exec(fp.name)?.groups?.["pins"];
+  if (pins) {
+    return Number(pins);
+  }
+  const contacts = fp.pads.filter(
+    (p) => p.number && p.number !== "MP" && !(fp.family.includes("usb") && p.number === "S1"),
   );
-  return [{ hit: base, text }, ...variants];
+  return new Set(contacts.map((p) => p.number)).size;
 }
 
-const ENTRIES = FAMILIES.flatMap(familyEntries);
-
-function scoreOf(entry: SearchEntry, tokens: string[], phrase: string): number {
-  if (!tokens.every((token) => entry.text.includes(token))) {
-    return 0;
+function supports(spec: ParamSpec, value: number) {
+  if (spec.kind === "enum") {
+    return spec.options.some((option) => Number(option) === value);
   }
-  if (entry.option === phrase) {
-    return 3;
-  }
-  return entry.option !== undefined && tokens.some((token) => entry.option?.includes(token))
-    ? 2
-    : 1;
+  return (
+    spec.kind === "number" &&
+    value >= spec.min &&
+    value <= spec.max &&
+    (spec.multipleOf === undefined || value % spec.multipleOf === 0)
+  );
 }
 
-/** Ranks families and their package variants (enum options) against a free-text query. */
+function pinVariant(family: FootprintFamilyInfo, count: number) {
+  const pins = family.params.find((s) => s.key === "pins" || s.key === "pinsPerRow");
+  if (!pins) {
+    return undefined;
+  }
+  if (supports(pins, count)) {
+    return { [pins.key]: pins.kind === "enum" ? String(count) : count };
+  }
+  if (pins.key === "pinsPerRow" && supports(pins, count / 2)) {
+    return { rows: 2, pinsPerRow: count / 2 };
+  }
+  return undefined;
+}
+
+const defaults = new Map<string, EmbeddedFootprint>();
+
+export function defaultFootprint(family: FootprintFamilyInfo) {
+  let fp = defaults.get(family.id);
+  if (!fp) {
+    fp = generateFootprint(family.id);
+    defaults.set(family.id, fp);
+  }
+  return fp;
+}
+
+function pitchVariant(family: FootprintFamily, mm: number) {
+  const pitch = family.params.find((spec) => spec.key === "pitch");
+  if (pitch?.kind === "enum") {
+    const option = pitch.options.find((p) => Number(p) === mm);
+    return option ? { pitch: option } : undefined;
+  }
+  if (pitch?.kind === "number" && supports(pitch, mm)) {
+    return { pitch: mm };
+  }
+  return contactPitch(defaultFootprint(family)) === mm ? {} : undefined;
+}
+
+function compact(text: string) {
+  return text.replaceAll(/[-\s]/gu, "");
+}
+
+const entries = FAMILIES.map((family) => ({
+  family,
+  text: [family.id, family.label, family.mount, ...family.keywords].join(" ").toLowerCase(),
+  options: family.params
+    .filter((spec): spec is EnumParam => spec.kind === "enum" && spec.key !== "density")
+    .flatMap(({ key, options }) =>
+      options.map((value) => ({ key, value, token: compact(value.toLowerCase()) })),
+    ),
+}));
+
+type SearchEntry = (typeof entries)[number];
+
+function matchToken(
+  { family, text, options }: SearchEntry,
+  word: string,
+): Partial<FootprintParams> | undefined {
+  const token = compact(word);
+  const option = options.find((o) => o.token === token);
+  if (option) {
+    return { [option.key]: option.value };
+  }
+  if (/^\d+p$/u.test(word)) {
+    const pins = Number(word.slice(0, -1));
+    return (
+      pinVariant(family, pins) ?? (pinCount(defaultFootprint(family)) === pins ? {} : undefined)
+    );
+  }
+  if (/^\d+(?:\.\d+(?:mm)?|mm)$/u.test(word)) {
+    return pitchVariant(family, Number(word.replace("mm", ""))) ?? textMatch(text, word);
+  }
+  return textMatch(text, word);
+}
+
+function textMatch(text: string, word: string) {
+  return text.includes(word) ? {} : undefined;
+}
+
+function matchWords(entry: SearchEntry, phrase: string) {
+  const params: Partial<FootprintParams> = {};
+  for (const word of phrase.split(/\s+/u)) {
+    const match = matchToken(entry, word);
+    if (
+      !match ||
+      Object.keys(match).some((key) => params[key] !== undefined && params[key] !== match[key])
+    ) {
+      return undefined;
+    }
+    Object.assign(params, match);
+  }
+  return params;
+}
+
+function familyHit(entry: SearchEntry, phrase: string): FootprintSearchHit | undefined {
+  const { family } = entry;
+  const { id: familyId, label } = family;
+  const token = compact(phrase);
+  const option = entry.options.find((o) => o.token === token);
+  if (option) {
+    return {
+      familyId,
+      label: `${label} ${option.value}`,
+      params: { [option.key]: option.value },
+      score: 3,
+    };
+  }
+  return matchFamily(entry, phrase, token);
+}
+
+function matchFamily(entry: SearchEntry, phrase: string, token: string) {
+  const { id: familyId, label } = entry.family;
+  const numbered = /^(?<id>[a-z]+)(?<count>\d+)$/u.exec(token)?.groups;
+  if (numbered?.["id"] === familyId && entry.family.params.some((s) => s.key === "pins")) {
+    const pins = pinVariant(entry.family, Number(numbered["count"]));
+    return pins && { familyId, label: `${label}-${numbered["count"]}`, params: pins, score: 3 };
+  }
+  const params = matchWords(entry, phrase);
+  if (!params) {
+    return undefined;
+  }
+  const values = Object.values(params);
+  const score = phrase === familyId ? 3 : Number(values.length > 0) + 1;
+  return { familyId, label: [label, ...values].join(" "), params, score };
+}
+
 export function searchFootprints(query: string): FootprintSearchHit[] {
-  const phrase = query.trim().toLowerCase();
-  const tokens = phrase.split(/\s+/).filter((token) => token.length > 0);
-  return ENTRIES.map((entry) => ({ ...entry.hit, score: scoreOf(entry, tokens, phrase) }))
-    .filter((hit) => hit.score > 0 && (tokens.length > 0 || Object.keys(hit.params).length === 0))
+  const phrase = query
+    .trim()
+    .toLowerCase()
+    .replace(/(?<![.\d])(?<count>\d+)\s*-?pins?\b/gu, "$<count>p");
+  return entries
+    .map((entry) => familyHit(entry, phrase))
+    .filter((hit) => hit !== undefined)
     .toSorted((a, b) => b.score - a.score);
 }
 

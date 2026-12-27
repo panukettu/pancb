@@ -3,45 +3,50 @@ import { useState } from "react";
 import {
   addEditorPad,
   createCustomFootprint,
-  generateFootprint,
   importKicadMod,
-  listFootprintFamilies,
   markFootprintVerified,
   recomputeCourtyard,
   removeEditorPad,
-  searchFootprints,
   updateEditorPad,
   validateFootprint,
   type EditorPadInput,
-  type FootprintParams,
   type ParamSpec,
   type ParamValue,
 } from "../../shared/footprints/index.ts";
 import { createComponent } from "../../shared/model/placement.ts";
-import type { EmbeddedFootprint, PadShape, Point2D } from "../../types.ts";
+import { availableParams, searchCatalog, type CatalogMatch } from "../../shared/parts.ts";
+import type { BoardOp, BoardSide, EmbeddedFootprint, PadShape, Point2D } from "../../types.ts";
 import { padPolygon } from "../canvas2d/spatial.ts";
+import { devicePlacementOps, partPreview } from "../device-placement.ts";
 import { attempt, message, studio, useStudioStore } from "../store.ts";
 import { Choice, Field, Position, TextField, Toggle } from "./InspectorPanel.tsx";
 
-function embed(fp: EmbeddedFootprint) {
+function embedOps(fp: EmbeddedFootprint, side: BoardSide): BoardOp[] {
   const footprint = Object.hasOwn(studio.doc.footprints, fp.id)
     ? { ...fp, id: crypto.randomUUID() }
     : fp;
-  const side = studio.getState().activeLayer === "B.Cu" ? "bottom" : "top";
   const component = createComponent(studio.doc, footprint, { prefix: "U", side });
-  const ok = studio.edit([
+  return [
     { op: "upsert-footprint", footprint },
     { op: "add-component", component },
-  ]);
-  if (ok) {
+  ];
+}
+function embed({ fp, draft }: PreviewProps) {
+  const side = studio.getState().activeLayer === "B.Cu" ? "bottom" : "top";
+  const ops = draft?.device
+    ? devicePlacementOps(studio.doc, draft.device.id, { side, footprintParams: draft.params })
+    : embedOps(fp, side);
+  const added = ops.find((op) => op.op === "add-component");
+  if (added && studio.edit(ops)) {
     studio.setTool("select");
-    studio.update({ selection: [component.id], activePanel: "inspector" });
+    studio.update({ selection: [added.component.id], activePanel: "inspector" });
   }
 }
 interface PreviewProps {
+  draft?: CatalogMatch;
   fp: EmbeddedFootprint;
 }
-function Preview({ fp }: PreviewProps) {
+function Preview({ fp, draft }: PreviewProps) {
   const { minX, minY, maxX, maxY } = fp.courtyard;
   const w = maxX - minX;
   const h = maxY - minY;
@@ -69,11 +74,12 @@ function Preview({ fp }: PreviewProps) {
       <output>
         {fp.pads.length} pads · Courtyard {w.toFixed(2)} × {h.toFixed(2)} mm
       </output>
-      <Embed fp={fp} />
+      <Embed fp={fp} draft={draft} />
     </>
   );
 }
-function Embed({ fp }: PreviewProps) {
+function Embed(props: PreviewProps) {
+  const { fp } = props;
   const issues = validateFootprint(fp);
   return (
     <>
@@ -86,7 +92,7 @@ function Embed({ fp }: PreviewProps) {
         type="button"
         className="primary"
         disabled={issues.some((i) => i.severity === "error")}
-        onClick={() => void attempt(() => embed(fp))}
+        onClick={() => void attempt(() => embed(props))}
       >
         Embed &amp; Place
       </button>
@@ -130,71 +136,67 @@ export function Parameter({ spec, value, change }: ParameterProps) {
     />
   );
 }
-const families = listFootprintFamilies();
-interface Draft {
-  familyId: string;
-  params: Partial<FootprintParams>;
-}
-function generate({ familyId, params }: Draft) {
-  try {
-    return generateFootprint(familyId, params);
-  } catch (error) {
-    return message(error);
-  }
-}
 interface DraftProps {
-  draft: Draft;
-  setDraft: (d: Draft) => void;
+  draft: CatalogMatch;
+  setDraft: (d: CatalogMatch) => void;
 }
 function Parameters({ draft, setDraft }: DraftProps) {
-  const { familyId, params } = draft;
-  const family = families.find((f) => f.id === familyId);
-  const fp = generate(draft);
+  const { family, device, params } = draft;
+  const fp = partPreview(draft, params);
   return (
     <>
-      <h3>{family?.label}</h3>
+      <h3>{device?.name ?? family.label}</h3>
+      {device && (
+        <output>
+          {device.source.manufacturer ?? "Board map"} · {device.packageName}
+        </output>
+      )}
       <div className="pair">
-        {family?.params.map((spec) => (
+        {availableParams(family, device).map((spec) => (
           <Parameter
             key={spec.key}
             spec={spec}
             value={params[spec.key] ?? spec.default}
-            change={(v) => setDraft({ familyId, params: { ...params, [spec.key]: v } })}
+            change={(v) => setDraft({ ...draft, params: { ...params, [spec.key]: v } })}
           />
         ))}
       </div>
-      {typeof fp === "string" ? <p className="error">{fp}</p> : <Preview fp={fp} />}
+      {typeof fp === "string" ? <p className="error">{fp}</p> : <Preview fp={fp} draft={draft} />}
     </>
   );
 }
 function Wizard() {
   const [query, setQuery] = useState("");
-  const [draft, setDraft] = useState<Draft>({ familyId: families[0]?.id ?? "", params: {} });
-  const [variant, setVariant] = useState("");
-  const hits = searchFootprints(query);
+  const [selected, setSelected] = useState<CatalogMatch>();
+  const hits = searchCatalog(query);
+  const draft = selected ?? hits[0];
   return (
     <>
       <label>
         Package search
-        <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <input
+          type="search"
+          value={query}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setSelected(undefined);
+          }}
+        />
       </label>
       <div className="results">
         {hits.map((hit) => (
           <button
             type="button"
-            key={hit.label}
-            aria-pressed={variant === hit.label}
-            onClick={() => {
-              setVariant(hit.label);
-              setDraft(hit);
-            }}
+            key={hit.device?.id ?? hit.family.id}
+            aria-pressed={draft?.label === hit.label}
+            onClick={() => setSelected(hit)}
           >
             {hit.label}
           </button>
         ))}
         {!hits.length && <p>No matches</p>}
       </div>
-      <Parameters key={variant} draft={draft} setDraft={setDraft} />
+      {draft && <Parameters key={draft.label} draft={draft} setDraft={setSelected} />}
     </>
   );
 }

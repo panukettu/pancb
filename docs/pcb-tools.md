@@ -23,14 +23,14 @@ if (!result.isError) {
 
 All distances are in mm and rotations in degrees. A region is `{ minX, minY, maxX, maxY }` in board coordinates. Use stable IDs from results and string pin numbers.
 
-| Tool                | Arguments                            | Result                                                                                                                                                                                                                                       |
-| ------------------- | ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `inspect_board`     | `{ region? }`                        | Draft identity, phase, board, stackup, rules, keepouts, nets, zones, selection, counts and latest DRC state. Region filters components, labels, tracks and vias.                                                                             |
-| `inspect_selection` | `{}`                                 | Selection IDs and matching native items.                                                                                                                                                                                                     |
-| `search_parts`      | `{ query, limit? }`                  | Devices and explicit board pin maps first (with `fixedMpn` when fixed by a datasheet), then generic families with unknown mapping. Use the returned `partId` matching `fixedMpn` and supported parameters. Limit defaults to 10, maximum 50. |
-| `inspect_part`      | `{ partId, params? }`                | Generated footprint ID, local lands and courtyard, parameters, `fixedMpn` when fixed, and available device pin evidence.                                                                                                                     |
-| `inspect_pins`      | `{ componentId? }`                   | Logical pins with physical positions, land numbers, requirements, functions, assignments and per-pin routing.                                                                                                                                |
-| `render_board`      | `{ side, region?, width?, height? }` | Top or bottom PNG, default 1024 × 768. Dimensions are 64–2048 pixels.                                                                                                                                                                        |
+| Tool                | Arguments                            | Result                                                                                                                                                                                                |
+| ------------------- | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `inspect_board`     | `{ region? }`                        | Draft identity, phase, board, stackup, rules, keepouts, nets, zones, selection, counts and latest DRC state. Region filters components, labels, tracks and vias.                                      |
+| `inspect_selection` | `{}`                                 | Selection IDs and matching native items.                                                                                                                                                              |
+| `search_parts`      | `{ query, limit? }`                  | Devices, board pin maps and generic families. Exact MPNs come first. Use the returned `partId` and pass `suggestedParams` as `params` to reproduce a package match. Limit defaults to 10, maximum 50. |
+| `inspect_part`      | `{ partId, params? }`                | Generated footprint ID, local lands and courtyard, parameters, `fixedMpn` when fixed, and available device pin evidence.                                                                              |
+| `inspect_pins`      | `{ componentId? }`                   | Logical pins with physical positions, land numbers, requirements, functions, assignments and per-pin routing.                                                                                         |
+| `render_board`      | `{ side, region?, width?, height? }` | Top or bottom PNG, default 1024 × 768. Dimensions are 64–2048 pixels.                                                                                                                                 |
 
 ## Mutations
 
@@ -58,6 +58,8 @@ Include `draftId` and `version` in addition to the arguments below. A pin is `{ 
 Set `minWidthMm` when creating a net to keep its width constraint across routing calls. When reusing an existing net, omit this field or supply the same width. A mismatch rejects the whole batch.
 
 ## Pin evidence
+
+Search alternates device and family hits so a limited result can include both. For an exact package query such as `TO-92` or `DIP-16`, the generic preset comes first. A size such as `0805` also presets compatible board maps. The `params` list describes adjustable fields. A device’s fixed footprint parameters are already applied.
 
 `search_parts` and `inspect_part` distinguish verified pin mappings from unknown generic footprints. Inspect `source.kind` on a search result or `device.source.kind` on an inspected part to identify the evidence. A `datasheet` source identifies the manufacturer, part number, document revision and URL, and exposes `fixedMpn` (for example distinguishing `gct-usb4125-gf-a` with `USB4125-GF-A` 1.00 mm shell stakes from `gct-usb4125-gf-a-0190` with `USB4125-GF-A-0190` 1.90 mm shell stakes). A conflicting catalog or sourcing MPN returns `sourcing_mismatch` on placement or validation and prevents `ready` status. A `board-convention` source identifies a repository path, the pin numbering convention and its limitations. The latter supplies no manufacturer or orderable part number.
 

@@ -8,7 +8,8 @@ import type {
   ComponentInstance,
   Point2D,
 } from "../../types.ts";
-import { Field, TextField, Toggle } from "../panels/InspectorPanel.tsx";
+import { Field, MpnField, TextField, Toggle } from "../panels/InspectorPanel.tsx";
+import { pinNames } from "../schematic/symbols.ts";
 import { attempt, togglePan, useStudioStore } from "../store.ts";
 import { manipulator, moveOps } from "../viewport/hit-test.ts";
 import { assignNetOps, contextActions } from "./actions.ts";
@@ -306,11 +307,7 @@ function Specs({ part, doc }: PartProps & DocProps) {
           value={sourcing.lcsc ?? ""}
           change={(lcsc) => patch(part, { sourcing: { ...sourcing, lcsc } })}
         />
-        <TextField
-          label="MPN"
-          value={sourcing.mpn ?? ""}
-          change={(mpn) => patch(part, { sourcing: { ...sourcing, mpn } })}
-        />
+        <MpnField part={part} />
       </fieldset>
     </details>
   );
@@ -362,10 +359,13 @@ function NewNet({ assign }: NewNetProps) {
   );
 }
 function PadBar({ doc, part, pin }: PadProps) {
+  const fp = doc.footprints[part.footprintId];
+  const name = fp && pinNames(fp, part)?.get(pin);
   return (
     <>
       <b className="badge">
         {part.ref}.{pin}
+        {name && ` · ${name}`}
       </b>
       <NetPicker key={`${part.id}.${pin}`} doc={doc} part={part} pin={pin} />
     </>

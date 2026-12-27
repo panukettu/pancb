@@ -5,19 +5,20 @@ import {
   generateDeviceFootprint,
   generateFootprint,
   getDevice,
-  listDevices,
-  searchDevices,
   padPinNumbers,
-  listFootprintFamilies,
-  searchFootprints,
 } from "../../shared/footprints/index.ts";
-import { createComponent, createDeviceComponent, sameBoardItem } from "../../shared/model/index.ts";
+import { createComponent, createDeviceComponent } from "../../shared/model/index.ts";
 import { nmToPoint, pointToNm } from "../../shared/model/units.ts";
+import {
+  availableParams,
+  catalogPlacementOps,
+  partFamilies,
+  searchCatalog,
+} from "../../shared/parts.ts";
 import { padLayers, resolvePadPosition } from "../../shared/routing/connectivity.ts";
 import type { BoardDocument, BoardOp, ComponentInstance, EmbeddedFootprint } from "../../types.ts";
 import { component, edit, fail, id, location, stamp, tool, RequestError } from "./contract.ts";
 
-const families = new Map(listFootprintFamilies().map((f) => [f.id, f]));
 const parameter = z.union([z.string(), z.number(), z.boolean(), z.array(z.string())]);
 const part = z.strictObject({ partId: id, params: z.record(id, parameter).optional() });
 const pose = {
@@ -85,7 +86,7 @@ export function describe(doc: BoardDocument, c: ComponentInstance) {
 
 function catalogPart({ partId, params }: z.infer<typeof part>, op: number) {
   const device = getDevice(partId);
-  if (!device && !families.has(partId)) {
+  if (!device && !partFamilies.has(partId)) {
     fail("unknown_part", "Use partId from search_parts.", "partId", partId, op);
   }
   try {
@@ -96,46 +97,28 @@ function catalogPart({ partId, params }: z.infer<typeof part>, op: number) {
   }
 }
 
-function genericParts(query: string, limit: number) {
-  const seen = new Set<string>();
-  const parts = [];
-  for (const match of searchFootprints(query)) {
-    const { familyId: partId, params } = match;
-    if (!seen.has(partId)) {
-      seen.add(partId);
-      parts.push({ partId, ...families.get(partId), suggestedParams: params, mapping: "unknown" });
-    }
-    if (parts.length >= limit) {
-      break;
-    }
-  }
-  return parts;
-}
-
-function parameters(family: string, fixed: object = {}) {
-  return families.get(family)?.params.filter((spec) => !Object.hasOwn(fixed, spec.key));
-}
-
 function search(query: string, limit: number) {
-  const devices = query.trim() ? searchDevices(query).map((hit) => hit.device) : listDevices();
-  const verified = devices.slice(0, limit).map((device) => ({
-    ...device,
-    partId: device.id,
-    fixedMpn: device.source.mpn,
-    mapping: "verified",
-    params: parameters(device.footprintFamily, device.footprintParams),
-  }));
-  if (verified.length === limit) {
-    return verified;
-  }
-  return [...verified, ...genericParts(query, limit - verified.length)];
+  return searchCatalog(query)
+    .slice(0, limit)
+    .map(({ family, device, params: suggestedParams }) =>
+      device
+        ? {
+            ...device,
+            partId: device.id,
+            fixedMpn: device.source.mpn,
+            mapping: "verified",
+            params: availableParams(family, device),
+            suggestedParams,
+          }
+        : { partId: family.id, ...family, suggestedParams, mapping: "unknown" },
+    );
 }
 
 function prefix(fp: EmbeddedFootprint) {
   if (fp.family.endsWith("-led")) {
     return "D";
   }
-  const group = families.get(fp.family)?.group;
+  const group = partFamilies.get(fp.family)?.group;
   if (group === "connectors") {
     return "J";
   }
@@ -199,12 +182,13 @@ function place(board: BoardDocument, placements: Placement[]) {
   const ops: BoardOp[] = [];
   const doc = { ...board, components: [...board.components], footprints: { ...board.footprints } };
   const components = placements.map((p, i) => {
-    const { component: c, footprint: fp } = instance(doc, p, i);
+    const placed = instance(doc, p, i);
+    const { component: c, footprint: fp } = placed;
     if (doc.components.some((other) => other.ref.toUpperCase() === c.ref.toUpperCase())) {
       fail("duplicate_ref", "Use a unique reference or omit ref.", "ref", c.ref, i);
     }
-    const existing = doc.footprints[fp.id];
-    if (existing && c.deviceId && !sameBoardItem({ ...fp, pads: existing.pads }, fp)) {
+    const edits = catalogPlacementOps(doc, placed);
+    if (!edits) {
       fail(
         "land_mismatch",
         "The embedded lands differ from the selected device.",
@@ -213,12 +197,9 @@ function place(board: BoardDocument, placements: Placement[]) {
         i,
       );
     }
-    if (!existing) {
-      doc.footprints[fp.id] = fp;
-      ops.push({ op: "upsert-footprint", footprint: fp });
-    }
+    doc.footprints[fp.id] ??= fp;
     doc.components.push(c);
-    ops.push({ op: "add-component", component: c });
+    ops.push(...edits);
     return describe(doc, c);
   });
   return { ops, data: { components } };
@@ -250,6 +231,7 @@ export const partTools = {
     part,
     (_, args) => {
       const device = getDevice(args.partId);
+      const family = partFamilies.get(device?.footprintFamily ?? args.partId);
       const { name, id: footprintId, pads, courtyard, mount } = catalogPart(args, 0);
       return {
         data: {
@@ -262,7 +244,7 @@ export const partTools = {
           device,
           fixedMpn: device?.source.mpn,
           mapping: device ? "verified" : "unknown",
-          parameters: parameters(device?.footprintFamily ?? args.partId, device?.footprintParams),
+          parameters: family && availableParams(family, device),
         },
       };
     },

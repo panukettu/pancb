@@ -28,6 +28,7 @@ export type SelectionKind = "none" | "component" | "pad" | "hole" | "slot" | "ar
 export type ShellPartPlacement = PartPlacement & {
   kind: "part";
   category: PartCategory;
+  deviceId?: string;
   params: Partial<FootprintParams>;
 };
 export type ShellPlacement = ShellPartPlacement | HolePlacement | SlotPlacement | LabelPlacement;

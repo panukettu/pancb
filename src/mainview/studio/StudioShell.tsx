@@ -1,5 +1,6 @@
 import { type ComponentType, memo, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 
+import { getDevice } from "../../shared/footprints/index.ts";
 import type { DraftPreviewSnapshot } from "../../shared/rpc.ts";
 import type { BoardOp, BoardSide, Point2D, UpdateState } from "../../types.ts";
 import { CommandPalette } from "../panels/CommandPalette.tsx";
@@ -669,7 +670,10 @@ function placementLabel(placement: ShellPlacement) {
   if (placement.kind === "label") {
     return "Silkscreen Label";
   }
-  return placement.footprint.name;
+  const device = placement.deviceId && getDevice(placement.deviceId);
+  return device
+    ? `${device.source.mpn ?? device.name} · ${placement.footprint.name}`
+    : placement.footprint.name;
 }
 function Hints() {
   const schematic = useStudioStore((s) => s.viewMode === "schematic");

@@ -1,4 +1,5 @@
 import { CONNECTOR_FAMILIES } from "../../shared/footprints/connectors.ts";
+import { getDevice, padMatchesPin } from "../../shared/footprints/index.ts";
 import type { ComponentInstance, EmbeddedFootprint } from "../../types.ts";
 import type { SymbolKind } from "./types.ts";
 
@@ -78,6 +79,24 @@ const usbC = new Map([
 const ap2112 = numbered("VIN GND EN NC VOUT");
 
 export function pinNames(fp: EmbeddedFootprint, component: ComponentInstance) {
+  const device = component.deviceId ? getDevice(component.deviceId) : undefined;
+  if (device) {
+    return new Map(
+      device.pins
+        .filter(
+          (pin) =>
+            pin.number !== pin.name &&
+            fp.pads.some(
+              (pad) => padMatchesPin(pad, pin.number) && padMatchesPin(pad, pin.landNumber),
+            ),
+        )
+        .map((pin) => [pin.number, pin.name]),
+    );
+  }
+  return templatePinNames(fp, component);
+}
+
+function templatePinNames(fp: EmbeddedFootprint, component: ComponentInstance) {
   if (fp.provenance?.source !== "parametric") {
     return undefined;
   }

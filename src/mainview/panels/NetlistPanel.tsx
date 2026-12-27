@@ -8,6 +8,7 @@ import {
   importSpecctraSes,
 } from "../../shared/routing/index.ts";
 import type { ComponentInstance, EmbeddedFootprint, Net } from "../../types.ts";
+import { pinNames } from "../schematic/symbols.ts";
 import { attempt, download, studio, useStudioStore } from "../store.ts";
 import { Choice, Field, TextField } from "./InspectorPanel.tsx";
 import { importNetlistOps, sharedPinNetPatch } from "./netlist-ops.ts";
@@ -35,6 +36,7 @@ function Pins() {
     return null;
   }
   const fp = footprints[part.footprintId];
+  const names = fp && pinNames(fp, part);
   const pins = fp ? footprintPinNumbers(fp) : [];
   return (
     <>
@@ -50,7 +52,7 @@ function Pins() {
         {pins.map((pin) => (
           <Choice
             key={pin}
-            label={`Pin ${pin}`}
+            label={[`Pin ${pin}`, names?.get(pin)].filter(Boolean).join(" · ")}
             value={(fp && resolveLogicalPinNetId(fp, part.pinNets, pin)) ?? ""}
             options={["", ...nets.map((n) => n.id)]}
             names={["NC", ...nets.map((n) => n.name)]}
