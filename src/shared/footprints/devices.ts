@@ -235,13 +235,49 @@ const DEVICES: readonly DeviceDefinition[] = [
   ...POWER_DEVICES,
 ];
 
-const DEVICES_BY_ID = new Map(DEVICES.map((device) => [device.id, device]));
+const VALUE_TOKEN = /[A-Z0-9]+(?:[-/][A-Z0-9]+)*/gu;
+const CODE_TOKEN = /^[A-Z0-9]+(?:[-/][A-Z0-9]+)*$/u;
 
-const DEVICES_BY_MPN = new Map(
-  DEVICES.flatMap(({ source, id }) =>
-    source.kind === "datasheet" ? [[source.mpn.toUpperCase(), id] as const] : [],
-  ),
-);
+function recordAlias(counts: Map<string, string[]>, alias: string, id: string) {
+  const ids = counts.get(alias);
+  if (ids) {
+    ids.push(id);
+    return;
+  }
+  counts.set(alias, [id]);
+}
+
+function recordDeviceCode(
+  codes: Map<string, string>,
+  aliases: Map<string, string[]>,
+  device: DeviceDefinition,
+) {
+  if (device.source.kind !== "datasheet") {
+    return;
+  }
+  codes.set(device.source.mpn.toUpperCase(), device.id);
+  const alias = device.defaultValue.trim().toUpperCase();
+  if (CODE_TOKEN.test(alias)) {
+    recordAlias(aliases, alias, device.id);
+  }
+}
+
+function indexDeviceCodes(devices: readonly DeviceDefinition[]) {
+  const codes = new Map<string, string>();
+  const aliases = new Map<string, string[]>();
+  for (const device of devices) {
+    recordDeviceCode(codes, aliases, device);
+  }
+  for (const [alias, [onlyId, secondId]] of aliases) {
+    if (onlyId && !secondId && !codes.has(alias)) {
+      codes.set(alias, onlyId);
+    }
+  }
+  return codes;
+}
+
+const DEVICES_BY_ID = new Map(DEVICES.map((device) => [device.id, device]));
+const DEVICE_CODES = indexDeviceCodes(DEVICES);
 
 export function listDevices(): readonly DeviceDefinition[] {
   return DEVICES;
@@ -251,28 +287,135 @@ export function getDevice(deviceId: string): DeviceDefinition | undefined {
   return DEVICES_BY_ID.get(deviceId);
 }
 
-function conflictingMpn({ sourcing, value }: ComponentInstance, expected: string) {
+interface CodeMatchContext {
+  deviceId: string;
+  ownCodes: Set<string>;
+  codes: ReadonlyMap<string, string>;
+}
+
+interface SourcingConflict {
+  field: string;
+  value: string;
+  actual: string;
+}
+
+function spanIndicesCovered(covered: Set<number>, start: number, len: number) {
+  for (let i = start; i < start + len; i += 1) {
+    if (covered.has(i)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function markSpanCovered(covered: Set<number>, start: number, len: number) {
+  for (let i = start; i < start + len; i += 1) {
+    covered.add(i);
+  }
+}
+
+function checkSlashSpan(
+  span: string,
+  start: number,
+  len: number,
+  covered: Set<number>,
+  ctx: CodeMatchContext,
+): string | undefined {
+  if (ctx.ownCodes.has(span)) {
+    markSpanCovered(covered, start, len);
+    return undefined;
+  }
+  const target = ctx.codes.get(span);
+  return target && target !== ctx.deviceId ? span : undefined;
+}
+
+function scanSlashLength(
+  parts: string[],
+  len: number,
+  covered: Set<number>,
+  ctx: CodeMatchContext,
+): string | undefined {
+  for (let start = 0; start + len <= parts.length; start += 1) {
+    const found = spanIndicesCovered(covered, start, len)
+      ? undefined
+      : checkSlashSpan(parts.slice(start, start + len).join("/"), start, len, covered, ctx);
+    if (found) {
+      return found;
+    }
+  }
+  return undefined;
+}
+
+function conflictingSlashCode(token: string, ctx: CodeMatchContext): string | undefined {
+  const parts = token.split("/");
+  const covered = new Set<number>();
+  for (let len = parts.length - 1; len >= 1; len -= 1) {
+    const found = scanSlashLength(parts, len, covered, ctx);
+    if (found) {
+      return found;
+    }
+  }
+  return undefined;
+}
+
+function conflictingToken(token: string, ctx: CodeMatchContext): string | undefined {
+  if (ctx.ownCodes.has(token)) {
+    return undefined;
+  }
+  const direct = ctx.codes.get(token);
+  if (direct) {
+    return direct === ctx.deviceId ? undefined : token;
+  }
+  return token.includes("/") ? conflictingSlashCode(token, ctx) : undefined;
+}
+
+function conflictingMpn(
+  { sourcing, value }: ComponentInstance,
+  expected: string,
+  ctx: CodeMatchContext,
+): SourcingConflict | undefined {
   const supplied = sourcing?.mpn?.trim();
   if (supplied && supplied.toUpperCase() !== expected) {
     return { field: "sourcing.mpn", value: supplied, actual: supplied.toUpperCase() };
   }
-  const tokens = value.toUpperCase().match(/[A-Z0-9]+(?:-[A-Z0-9]+)*/gu) ?? [];
-  const actual = tokens.find((code) => code !== expected && DEVICES_BY_MPN.has(code));
-  return actual ? { field: "value", value, actual } : undefined;
+  const tokens = value.toUpperCase().match(VALUE_TOKEN) ?? [];
+  for (const token of tokens) {
+    const actual = conflictingToken(token, ctx);
+    if (actual) {
+      return { field: "value", value, actual };
+    }
+  }
+  return undefined;
 }
 
-export function deviceSourcingIssue(component: ComponentInstance) {
-  const device = component.deviceId ? getDevice(component.deviceId) : undefined;
-  if (device?.source.kind !== "datasheet") {
+function ownDeviceCodes(device: DeviceDefinition, expected: string): Set<string> {
+  const own = new Set([expected]);
+  const alias = device.defaultValue.trim().toUpperCase();
+  if (CODE_TOKEN.test(alias)) {
+    own.add(alias);
+  }
+  return own;
+}
+
+function lookupCatalogDevice(
+  deviceId: string | undefined,
+  catalog: readonly DeviceDefinition[],
+): DeviceDefinition | undefined {
+  if (!deviceId) {
     return undefined;
   }
-  const { mpn } = device.source;
-  const conflict = conflictingMpn(component, mpn.toUpperCase());
-  if (!conflict) {
-    return undefined;
-  }
+  return catalog === DEVICES ? getDevice(deviceId) : catalog.find((item) => item.id === deviceId);
+}
+
+function formatSourcingIssue(
+  device: DeviceDefinition,
+  mpn: string,
+  conflict: SourcingConflict,
+  codes: ReadonlyMap<string, string>,
+) {
   const { field, value, actual } = conflict;
-  const alternative = DEVICES_BY_MPN.get(actual);
+  const candidate = codes.get(actual);
+  const alternative = candidate && candidate !== device.id ? candidate : undefined;
   const correction = alternative
     ? `Select partId ${alternative} for ${actual} or use ${mpn} for ${device.id}.`
     : `Use ${mpn} for ${device.id} or select a device with matching sourcing.`;
@@ -282,6 +425,26 @@ export function deviceSourcingIssue(component: ComponentInstance) {
     value,
     message: `${field} specifies ${actual}. ${correction}`,
   };
+}
+
+export function deviceSourcingIssue(
+  component: ComponentInstance,
+  catalog: readonly DeviceDefinition[] = DEVICES,
+) {
+  const device = lookupCatalogDevice(component.deviceId, catalog);
+  if (device?.source.kind !== "datasheet") {
+    return undefined;
+  }
+  const codes = catalog === DEVICES ? DEVICE_CODES : indexDeviceCodes(catalog);
+  const { mpn } = device.source;
+  const expected = mpn.toUpperCase();
+  const ctx: CodeMatchContext = {
+    deviceId: device.id,
+    ownCodes: ownDeviceCodes(device, expected),
+    codes,
+  };
+  const conflict = conflictingMpn(component, expected, ctx);
+  return conflict ? formatSourcingIssue(device, mpn, conflict, codes) : undefined;
 }
 
 function deviceSearchText(device: DeviceDefinition): string {

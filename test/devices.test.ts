@@ -11,6 +11,7 @@ import { studio } from "../src/mainview/store.ts";
 import { validatePinNets } from "../src/pan/parts.ts";
 import { runDrc } from "../src/shared/drc/index.ts";
 import { emitGerberLayers, parseGerber } from "../src/shared/export/index.ts";
+import { deviceSourcingIssue } from "../src/shared/footprints/devices.ts";
 import {
   checkBoardPinCoverage,
   findPadNetConflicts,
@@ -682,4 +683,73 @@ test("existing value and sourcing conflicts prevent a clean routed board from be
       message: expect.stringContaining("TP4057-42-SOT236"),
     },
   ]);
+});
+
+test("sourcing validation rejects contradictory defaultValue aliases and slash-containing MPNs while preserving free text and shared aliases", async () => {
+  const { tools, stamp } = deviceDraft();
+  for (const [partId, value, expectedHint] of [
+    ["onsemi-2n3906ta", "2N3904", "onsemi-2n3904ta"],
+    ["onsemi-mmbt3904lt1g", "MMBT3906", "onsemi-mmbt3906lt1g"],
+    ["onsemi-1n4007g", "1N5819", "onsemi-1n5819g"],
+    ["mdd-ss34", "SS14-M3/IA", "vishay-ss14-m3-ia"],
+    ["mdd-ss34", "Vishay SS14-M3/IA (D1)", "vishay-ss14-m3-ia"],
+    ["mdd-ss34", "D1/SS14-M3/IA", "vishay-ss14-m3-ia"],
+    ["onsemi-2n3906ta", "NPN/2N3904", "onsemi-2n3904ta"],
+  ] as const) {
+    const rejected = await invoke(
+      tools,
+      "place_components",
+      { ...stamp, components: [{ partId, value }] },
+      true,
+    );
+    expect(rejected.errors[0], `${partId}:${value}`).toMatchObject({
+      code: "sourcing_mismatch",
+      path: "value",
+      value,
+      hint: expect.stringContaining(expectedHint),
+    });
+  }
+
+  const placed = await invoke(tools, "place_components", {
+    ...stamp,
+    components: [
+      { partId: "onsemi-2n3904ta", value: "2N3904/NPN switch" },
+      { partId: "vishay-ss14-m3-ia", value: "D1/SS14-M3/IA input" },
+      { partId: "mdd-ss34", value: "40V/3A Schottky" },
+      { partId: "ti-sn74hc595d", value: "LED driver" },
+      { partId: "led-0603-k1", value: "2N3904 status" },
+      { partId: "chip-resistor", value: "10k 1%" },
+    ],
+  });
+  expect(placed.components).toHaveLength(6);
+
+  const base2n3904 = getDevice("onsemi-2n3904ta")!;
+  if (base2n3904.source.kind !== "datasheet") {
+    throw new Error("Expected datasheet source on onsemi-2n3904ta");
+  }
+  const straightLead = {
+    ...base2n3904,
+    id: "onsemi-2n3904bu",
+    source: { ...base2n3904.source, mpn: "2N3904BU" },
+    sourcing: { ...base2n3904.sourcing, mpn: "2N3904BU" },
+  };
+  const sharedCatalog = [...listDevices(), straightLead];
+  const board = createEmptyBoard();
+  const { component: qTa } = createDeviceComponent(board, "onsemi-2n3904ta");
+  const { component: qPnp } = createDeviceComponent(board, "onsemi-2n3906ta");
+  expect(deviceSourcingIssue({ ...qTa, value: "2N3904" }, sharedCatalog)).toBeUndefined();
+  expect(deviceSourcingIssue({ ...qPnp, value: "2N3904" }, sharedCatalog)).toBeUndefined();
+  expect(deviceSourcingIssue({ ...qTa, value: "2N3904BU" }, sharedCatalog)).toMatchObject({
+    code: "sourcing_mismatch",
+    field: "value",
+    message: expect.stringContaining("onsemi-2n3904bu"),
+  });
+  expect(deviceSourcingIssue({ ...qTa, value: "2N3906" }, sharedCatalog)).toMatchObject({
+    code: "sourcing_mismatch",
+    field: "value",
+    message: expect.stringContaining("onsemi-2n3906ta"),
+  });
+  expect(
+    deviceSourcingIssue({ ...qTa, sourcing: { ...qTa.sourcing, mpn: "2N3904" } })?.message,
+  ).not.toContain("Select partId onsemi-2n3904ta");
 });

@@ -10,7 +10,12 @@ import {
   parseGerber,
   emitGerberLayers,
 } from "../src/shared/export/index.ts";
-import { applyBoardPatch } from "../src/shared/model/index.ts";
+import { generateFootprint } from "../src/shared/footprints/index.ts";
+import {
+  applyBoardPatch,
+  createComponent,
+  createDeviceComponent,
+} from "../src/shared/model/index.ts";
 import type { BoardDocument, EmbeddedFootprint, ComponentInstance, Point2D } from "../src/types.ts";
 
 function p(x: number, y: number): Point2D {
@@ -724,4 +729,85 @@ test("assembly cannot turn a single reference into two BOM designators", () => {
   expect(() => buildFabPackage(doc, { target: "jlcpcb", drcErrors: 0 })).toThrow(/reference/i);
   const { zipBytes } = buildFabPackage(doc, { target: "generic", drcErrors: 0 });
   expect(Object.keys(unzipSync(zipBytes)).some((name) => name.endsWith(".csv"))).toBe(false);
+});
+
+test("JLCPCB BOM keeps canonical manufacturer and exact MPN for known datasheet devices while preserving grouping, LCSC, generic and PCBWay behavior", () => {
+  const doc = dial();
+  doc.components = [];
+  doc.footprints = {};
+  doc.art = [];
+
+  const addDevice = (
+    deviceId: string,
+    opts: {
+      ref: string;
+      value?: string;
+      x: number;
+      y: number;
+      lcsc?: string;
+      dropSourcing?: boolean;
+    },
+  ) => {
+    const { footprint: fp, component: c } = createDeviceComponent(doc, deviceId, {
+      at: p(opts.x, opts.y),
+      value: opts.value,
+    });
+    c.ref = opts.ref;
+    if (opts.dropSourcing) {
+      delete c.sourcing;
+    } else if (opts.lcsc) {
+      c.sourcing = { ...c.sourcing, lcsc: opts.lcsc };
+    }
+    doc.footprints[fp.id] = fp;
+    doc.components.push(c);
+  };
+
+  addDevice("mdd-ss34", { ref: "D1", x: 10, y: 10 });
+  addDevice("mdd-ss34", { ref: "D2", value: "Reverse polarity", x: 18, y: 10, dropSourcing: true });
+  addDevice("mdd-ss34", { ref: "D3", x: 26, y: 10, lcsc: "C8678" });
+  addDevice("vishay-ss14-m3-ia", { ref: "D4", x: 34, y: 10, lcsc: "C2480" });
+  addDevice("onsemi-2n3904ta", { ref: "Q1", x: 10, y: 20 });
+  addDevice("onsemi-2n3904ta", { ref: "Q2", value: "Audio buffer", x: 20, y: 20 });
+  addDevice("gct-usb4125-gf-a", { ref: "J1", value: "USB-C 5V", x: 36, y: 20 });
+  addDevice("gct-usb4125-gf-a-0190", { ref: "J2", value: "USB-C 5V", x: 50, y: 20 });
+  addDevice("chip-resistor", { ref: "R1", value: "10k 1%", x: 10, y: 30, lcsc: "C25804" });
+
+  const genericSma = generateFootprint("diode", { package: "SMA" });
+  doc.footprints[genericSma.id] = genericSma;
+  const genericD = createComponent(doc, genericSma, {
+    prefix: "D",
+    at: p(42, 10),
+    value: "SS34",
+  });
+  genericD.ref = "D5";
+  doc.components.push(genericD);
+
+  const jlc = buildFabPackage(doc, { target: "jlcpcb", drcErrors: 0 });
+  const jlcLines = decoder.decode(unzipSync(jlc.zipBytes)["bom-jlcpcb.csv"]).trim().split("\r\n");
+
+  expect(jlcLines[0]).toBe("Comment,Designator,Footprint,LCSC Part #");
+  expect(jlcLines).toContain('Microdiode Electronics (Shenzhen) SS34,"D1,D2",D_SMA_N,');
+  expect(jlcLines).toContain("Microdiode Electronics (Shenzhen) SS34,D3,D_SMA_N,C8678");
+  expect(jlcLines).toContain("Vishay Semiconductors SS14-M3/IA,D4,D_SMA_N,C2480");
+  expect(jlcLines).toContain('onsemi 2N3904TA,"Q1,Q2",TO-92-Wide_Vertical_N,');
+  expect(jlcLines).toContain(
+    '"Global Connector Technology, Ltd (GCT) USB4125-GF-A",J1,USB_C_Receptacle_GCT_USB4125,',
+  );
+  expect(jlcLines).toContain(
+    '"Global Connector Technology, Ltd (GCT) USB4125-GF-A-0190",J2,USB_C_Receptacle_GCT_USB4125,',
+  );
+  expect(jlcLines).toContain("10k 1%,R1,CHIP_0603_1608Metric_N,C25804");
+  expect(jlcLines).toContain("SS34,D5,D_SMA_N,");
+  expect(jlcLines).toHaveLength(9);
+
+  const pcbway = buildFabPackage(doc, { target: "pcbway", drcErrors: 0 });
+  const pcbwayBom = decoder.decode(unzipSync(pcbway.zipBytes)["bom-pcbway.csv"]);
+  expect(pcbwayBom).toContain("Microdiode Electronics (Shenzhen),SS34,D_SMA_N,SMD,SS34,");
+  expect(pcbwayBom).toContain("onsemi,2N3904TA,TO-92-Wide_Vertical_N,THT,2N3904,");
+  expect(pcbwayBom).toContain("onsemi,2N3904TA,TO-92-Wide_Vertical_N,THT,Audio buffer,");
+
+  const genericPkg = buildFabPackage(doc, { target: "generic", drcErrors: 0 });
+  expect(Object.keys(unzipSync(genericPkg.zipBytes)).some((name) => name.endsWith(".csv"))).toBe(
+    false,
+  );
 });
