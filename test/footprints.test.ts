@@ -761,6 +761,7 @@ const KICAD_VALID = String.raw`(footprint "Jack_Custom_MountingSlot"
   (descr "test \"quoted\" footprint")
   (attr through_hole)
   (fp_text reference "REF**" (at 0 -4) (layer "F.SilkS") (effects (font (size 1 1) (thickness 0.15))))
+  (fp_text user "OUT" (at 2 -4) (layer "F.SilkS") (effects (font (size 1 1) (thickness 0.15))))
   (fp_line (start -4 -2) (end 4 -2) (stroke (width 0.12) (type solid)) (layer "F.SilkS"))
   (fp_line (start -4 2) (end 4 2) (stroke (width 0.1) (type solid)) (layer "F.Fab"))
   (fp_rect (start -5 -3.5) (end 5 4) (stroke (width 0.05) (type solid)) (fill none) (layer "F.CrtYd"))
@@ -832,6 +833,7 @@ describe(".kicad_mod importer", () => {
       ]),
     );
     expect(fp.courtyard).toEqual({ minX: -5, minY: -4, maxX: 5, maxY: 3.5 });
+    expect(fp.graphics.find((g) => g.kind === "text")?.text).toBe("OUT");
     expect(fp.graphics.map((g) => g.kind).toSorted()).toEqual([
       "arc",
       "circle",
