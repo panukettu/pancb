@@ -8,6 +8,7 @@ import type {
   Net,
 } from "../../types.ts";
 import { runDrc } from "../drc/drc.ts";
+import { mechanicalRules } from "../drc/profiles.ts";
 import { padMatchesPin } from "../footprints/pads.ts";
 import {
   clearance,
@@ -372,7 +373,8 @@ function acceptRoute(state: State, pair: Pair, doc: BoardDocument) {
   return true;
 }
 
-function invalidVia({ rules }: BoardDocument, net: Net, options: RouteOptions) {
+function invalidVia(doc: BoardDocument, net: Net, options: RouteOptions) {
+  const { rules } = doc;
   const minDrill = Math.max(rules.minViaDrillMm, net.viaDrillMm ?? 0);
   const drill = options.viaDrillMm ?? minDrill;
   const minDiameter = Math.max(rules.minViaDiameterMm, net.viaDiameterMm ?? 0);
@@ -383,7 +385,7 @@ function invalidVia({ rules }: BoardDocument, net: Net, options: RouteOptions) {
     if (options.viaDiameterMm < minDiameter) {
       return "via-diameter";
     }
-    if (nm((options.viaDiameterMm - drill) / 2) < nm(rules.minAnnularRingMm)) {
+    if (nm((options.viaDiameterMm - drill) / 2) < nm(mechanicalRules(doc).viaRing)) {
       return "annular-ring";
     }
   }

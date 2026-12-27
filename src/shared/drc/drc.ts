@@ -33,8 +33,8 @@ import {
   createHasher,
   mixInt,
   mixStr,
-  distance,
-  drillBounds,
+  drillPaths,
+  segmentToSegmentDist,
   getBoardCopper,
   keepoutCopper,
   netClearanceMap,
@@ -58,7 +58,9 @@ import {
   type ComponentPose,
   type Copper,
   type Hasher,
+  type Drill,
 } from "../routing/connectivity.ts";
+import { mechanicalRules } from "./profiles.ts";
 
 export interface DrcOptions {
   autoClipSilk?: boolean;
@@ -284,50 +286,54 @@ function silkChecks(doc: BoardDocument, items: Copper[], auto: boolean) {
   return violations;
 }
 
-function thinRing(i: Copper, min: number) {
-  if (i.hole) {
-    const { plated, padMm, drillMm } = i.hole;
-    return plated && (padMm === undefined || nm((padMm - drillMm) / 2) < nm(min));
-  }
-  if (i.slot) {
-    return i.slot.plated && nm(SLOT_RING_MM) < nm(min);
-  }
-  return thinCopperRing(i, min);
-}
-
-function thinCopperRing(i: Copper, min: number) {
-  if (i.via) {
-    return nm((i.via.diameterMm - i.via.drillMm) / 2) < nm(min);
-  }
-  if (i.kind !== "pad" || !i.drill) {
+function thinRing(i: Copper, drill: Drill, min: number) {
+  if (drill.kind === "npth") {
     return false;
   }
-  const { pad } = i;
-  if (pad?.shape === "circle" && !pad.slotLengthMm) {
-    return nm((Math.min(pad.widthMm, pad.heightMm) - (pad.drillMm ?? 0)) / 2) < nm(min);
+  if (i.slot) {
+    return nm(SLOT_RING_MM) < nm(min);
   }
-  return difference(offset(i.drill, min), i.paths, rule).length > 0;
+  const diameter = i.via?.diameterMm ?? i.hole?.padMm;
+  if (diameter !== undefined) {
+    return nm((diameter - drill.diameterMm) / 2) < nm(min);
+  }
+  return !i.pad || thinPadRing(i.pad, i.paths, drill, min);
 }
 
-function drillSize(i: Copper) {
-  return i.via?.drillMm ?? i.pad?.drillMm ?? i.hole?.drillMm ?? i.slot?.widthMm;
+function thinPadRing(pad: Pad, paths: Paths64, drill: Drill, min: number) {
+  if (pad.shape === "polygon" || pad.shape === "trapezoid") {
+    return difference(offset(drillPaths(drill), min), paths, rule).length > 0;
+  }
+  const width = Math.min(pad.widthMm, pad.heightMm);
+  const length = pad.shape === "circle" ? width : Math.max(pad.widthMm, pad.heightMm);
+  const side = width - drill.diameterMm;
+  const end = length - (pad.slotLengthMm ?? drill.diameterMm);
+  return nm(Math.min(side, end) / 2) < nm(min);
 }
 
-function drillChecks(scan: Scan, i: Copper) {
-  const { rules } = scan.doc;
+function drillMinimum({ doc, mechanical }: Scan, item: Copper, drill: Drill) {
+  if (drill.end) {
+    return drill.kind === "npth" ? mechanical.nonPlatedSlot : mechanical.platedSlot;
+  }
+  if (drill.kind === "npth") {
+    return mechanical.nonPlatedHole;
+  }
+  return item.via ? doc.rules.minViaDrillMm : doc.rules.minHoleDiameterMm;
+}
+
+function drillChecks(scan: Scan, i: Copper, drill: Drill) {
   const errors: DrcViolation[] = [];
-  const diameter = drillSize(i);
-  if (diameter === undefined) {
-    return errors;
+  const min = drillMinimum(scan, i, drill);
+  if (drill.diameterMm < min) {
+    const feature = drill.end ? "Slot width" : "Drill diameter";
+    errors.push(issue("drill-size", `${feature} below ${min} mm`, i));
   }
-  if (diameter < (i.via ? rules.minViaDrillMm : rules.minHoleDiameterMm)) {
-    errors.push(issue("drill-size", "Drill below minimum diameter", i));
-  }
-  if (i.via && i.via.diameterMm < rules.minViaDiameterMm) {
+  if (i.via && i.via.diameterMm < scan.doc.rules.minViaDiameterMm) {
     errors.push(issue("via-diameter", "Via diameter below minimum", i));
   }
-  if (thinRing(i, rules.minAnnularRingMm)) {
-    errors.push(issue("annular-ring", "Insufficient annular ring", i));
+  const ring = drill.kind === "via" ? scan.mechanical.viaRing : scan.mechanical.pthRing;
+  if (thinRing(i, drill, ring)) {
+    errors.push(issue("annular-ring", `Annular ring below ${ring} mm`, i));
   }
   return errors;
 }
@@ -391,7 +397,7 @@ function edgeViolation(scan: Scan, item: Copper): DrcViolation | undefined {
 }
 
 function itemChecks(scan: Scan, item: Copper) {
-  const violations = drillChecks(scan, item);
+  const violations = item.drill ? drillChecks(scan, item, item.drill) : [];
   if (item.track && item.track.widthMm < minimumWidth(scan, item.netId)) {
     violations.push(issue("track-width", "Track below net minimum width", item));
   }
@@ -529,22 +535,28 @@ function maskChecks(scan: Scan, items: Copper[]) {
   );
 }
 
-function holeTooClose(scan: Scan, a: Copper, b: Copper): boolean {
-  if (!a.drill || !b.drill) {
-    return false;
+function drillGap({ mechanical }: Scan, a: Drill, b: Drill) {
+  if (a.kind === "pth" && b.kind === "pth") {
+    return mechanical.padGap;
   }
-  const gap = scan.doc.rules.minHoleToHoleMm;
-  if (!boxesOverlap(drillBounds(a), drillBounds(b), nm(gap) + GAP_BOX_PAD_NM)) {
-    return false;
+  if (a.kind === "via" && b.kind === "via") {
+    return mechanical.viaGap;
   }
-  if (
-    a.drillRadiusMm !== undefined &&
-    b.drillRadiusMm !== undefined &&
-    distance(a.point, b.point) > a.drillRadiusMm + b.drillRadiusMm + gap + ANALYTICAL_SAFETY_MM
-  ) {
-    return false;
+  return mechanical.holeGap;
+}
+
+function drillSpacing(scan: Scan, a: Copper, b: Copper) {
+  const x = a.drill;
+  const y = b.drill;
+  if (!x || !y) {
+    return undefined;
   }
-  return overlaps(cachedOffset(scan, a.drill, gap), b.drill);
+  const gap = drillGap(scan, x, y);
+  const distance = segmentToSegmentDist(x.start, x.end ?? x.start, y.start, y.end ?? y.start);
+  if (nm(distance - (x.diameterMm + y.diameterMm) / 2) < nm(gap)) {
+    return issue("hole-to-hole", `Hole spacing below ${gap} mm`, a, b);
+  }
+  return undefined;
 }
 
 function clearanceViolation(scan: Scan, a: Copper, b: Copper): DrcViolation[] {
@@ -576,8 +588,9 @@ function pairChecks(scan: Scan, a: Copper, b: Copper) {
     return [];
   }
   const violations = spacing(scan, a, b);
-  if (holeTooClose(scan, a, b)) {
-    violations.push(issue("hole-to-hole", "Holes too close", a, b));
+  const collision = drillSpacing(scan, a, b);
+  if (collision) {
+    violations.push(collision);
   }
   return violations;
 }
@@ -671,6 +684,7 @@ interface Cache {
 }
 interface Scan {
   doc: BoardDocument;
+  mechanical: ReturnType<typeof mechanicalRules>;
   areaIndex: BoardAreaIndex;
   index: SpatialIndex<Copper>;
   rank: Map<Copper, number>;
@@ -712,9 +726,9 @@ function checkLocal(scan: Scan, item: Copper, order: number) {
   return issues;
 }
 
-function searchRadius(doc: BoardDocument) {
+function searchRadius(doc: BoardDocument, mechanical: Scan["mechanical"]) {
   const gaps = doc.nets.map((n) => n.clearanceMm ?? 0);
-  return Math.max(doc.rules.minClearanceMm, doc.rules.minHoleToHoleMm, ...gaps);
+  return Math.max(doc.rules.minClearanceMm, mechanical.padGap, mechanical.viaGap, ...gaps);
 }
 
 function netMinWidthMap(doc: BoardDocument): Map<string, number> {
@@ -728,11 +742,13 @@ function netMinWidthMap(doc: BoardDocument): Map<string, number> {
 }
 
 function buildScan(doc: BoardDocument, objects: Copper[], previous?: Cache, current?: Cache): Scan {
+  const mechanical = mechanicalRules(doc);
   return {
     doc,
+    mechanical,
     areaIndex: boardAreaIndex(doc, doc.rules.minCopperToEdgeMm),
     index: new SpatialIndex(objects),
-    radius: searchRadius(doc),
+    radius: searchRadius(doc, mechanical),
     rank: new Map(objects.map((item, i) => [item, i])),
     netClearance: netClearanceMap(doc),
     netMinWidth: netMinWidthMap(doc),
@@ -755,14 +771,11 @@ function mixPaths(hash: Hasher, paths: Paths64) {
   }
 }
 
-function signature(data: unknown, paths?: Paths64, drill?: Paths64) {
+function signature(data: unknown, paths?: Paths64) {
   const hash = createHasher();
   mixStr(hash, JSON.stringify(data));
   if (paths) {
     mixPaths(hash, paths);
-  }
-  if (drill) {
-    mixPaths(hash, drill);
   }
   return `${hash.h1}:${hash.h2}:${hash.n}`;
 }
@@ -770,7 +783,7 @@ function signature(data: unknown, paths?: Paths64, drill?: Paths64) {
 function localChecks(doc: BoardDocument, items: Copper[], previous?: Cache, current?: Cache) {
   const objects = [...items, ...keepoutCopper(doc)];
   if (current) {
-    current.signatures = objects.map(({ paths, drill, ...item }) => signature(item, paths, drill));
+    current.signatures = objects.map(({ paths, ...item }) => signature(item, paths));
   }
   const scan = buildScan(doc, objects, previous, current);
   return [...items.flatMap((item, i) => checkLocal(scan, item, i)), ...maskChecks(scan, items)];

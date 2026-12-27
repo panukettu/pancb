@@ -49,20 +49,20 @@ For generic LEDs, diodes and polarized axial parts, the cathode stripe and minus
 
 Turning on plating for a mounting hole adds a copper ring of 0.50 mm on each side of the drill, or the board minimum if larger. Editing the drill preserves the pad diameter. Check the ring again after resizing. Turning plating off removes the land and mask openings. NPTH means non-plated through hole.
 
-Plated board slots have a fixed 0.30 mm ring. DRC checks the full drill path, including the rounded ends, against board material, holes and other slots. Each mouse bite in a panel feature counts as a non-plated drill. A missing or undersized plated land fails the annular ring check. See [footprint geometry](footprint-geometry.md) for mask openings and package limits.
+Plated board slots have a fixed 0.30 mm ring. DRC checks the full drill path, including the rounded ends, against board material, holes and other slots. Each mouse bite in a panel feature counts as a non-plated drill. A missing or undersized plated land fails the annular ring check. See [JLCPCB mechanical checks](fabrication.md#jlcpcb-mechanical-checks) for layer and copper limits and [footprint geometry](footprint-geometry.md) for mask openings and package limits.
 
 ## Artwork and fabrication layers
 
 A finish preset changes the board’s appearance. The artwork recipe determines which fabrication layers form a motif or imported graphic. Check the actual supplier order settings for the intended metal finish, mask and silkscreen.
 
-| Recipe       | Fabrication effect                                                                                                                                   |
-| ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| ENIG Gold    | Copper with an opening in the mask. Choose ENIG on the order for the gold finish.                                                                    |
-| Raised Mask  | Copper covered by solder mask.                                                                                                                       |
-| Matte        | Copper clearance on the selected side. DRC reports an error where it cuts a track, pad or via.                                                       |
-| Silk         | Printed silkscreen. Check clearance from pads.                                                                                                       |
-| Light Window | Copper clearance and mask openings on both outer faces. DRC reports an error where it cuts a track, pad or via. Inspect any inner layers separately. |
-| Cutout       | An internal routed profile. DRC applies the board edge clearance to it. Check the minimum router size.                                               |
+| Recipe       | Fabrication effect                                                                                                                                                                     |
+| ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ENIG Gold    | Copper with an opening in the mask. Choose ENIG on the order for the gold finish.                                                                                                      |
+| Raised Mask  | Copper covered by solder mask.                                                                                                                                                         |
+| Matte        | Copper clearance on the selected side. DRC flags cuts into tracks, pads, vias and copper around plated mounting holes and slots.                                                       |
+| Silk         | Printed silkscreen. Check clearance from pads.                                                                                                                                         |
+| Light Window | Copper clearance and mask openings on both outer faces. DRC flags cuts into tracks, pads, vias and copper around plated mounting holes and slots. Inspect any inner layers separately. |
+| Cutout       | An internal routed profile. DRC applies the board edge clearance to it. Check the minimum router size.                                                                                 |
 
 ## Connect and inspect
 

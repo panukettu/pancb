@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { getFabProfile, runDrc, createDrcRunner } from "../src/shared/drc/index.ts";
+import { FAB_PROFILES, runDrc, createDrcRunner } from "../src/shared/drc/index.ts";
 import { emitGerberLayers, emitKicadPcb, parseGerber } from "../src/shared/export/index.ts";
 import { generateFootprint, type FootprintParams } from "../src/shared/footprints/index.ts";
 import { createComponent, createEmptyBoard } from "../src/shared/model/index.ts";
@@ -103,7 +103,9 @@ test("USB-C dual rows are centered and the shield and pegs clear contacts and mi
   for (const pins of ["6", "8", "16", "20", "24"]) {
     for (const mount of ["hybrid", "smd", "tht", "mid-mount"]) {
       const { doc, fp } = placed("usb-c", { pins, mount });
-      expect(errors(doc), fp.name).toEqual([]);
+      const contacts = pins === "16" ? 12 : Number(pins);
+      const issues = mount === "tht" ? Array(contacts).fill("annular-ring") : [];
+      expect(errors(doc), fp.name).toEqual(issues);
       if (Number(pins) >= 20) {
         const b = fp.pads.filter((p) => p.number.startsWith("B"));
         expect(b[0]!.x).toBe(-b.at(-1)!.x);
@@ -112,12 +114,15 @@ test("USB-C dual rows are centered and the shield and pegs clear contacts and mi
   }
 });
 
-test("PicoBlade through headers fit the 53047 and 53048 drill pattern with standard rings", () => {
+test("PicoBlade 53047 and 53048 drill patterns need more ring on two-layer JLCPCB boards", () => {
   for (const style of ["vertical", "right-angle"]) {
     for (const density of densities) {
       const { doc, fp } = placed("molex-picoblade", { style, mount: "tht", pins: "4", density });
-      doc.rules = getFabProfile("jlcpcb-2l-std");
-      expect(errors(doc)).toEqual([]);
+      expect(errors(doc)).toEqual(Array(4).fill("annular-ring"));
+      const fourLayer = createEmptyBoard("PicoBlade", "jlcpcb-4l-std");
+      fourLayer.footprints = doc.footprints;
+      fourLayer.components = doc.components;
+      expect(errors(fourLayer)).toEqual([]);
       expect(fp.pads.map((p) => [p.x, p.drillMm])).toEqual([
         [-1.875, 0.5],
         [-0.625, 0.5],
@@ -133,7 +138,12 @@ test("Kailh MX socket preserves the prescribed bores and flags incompatible hole
   expect(fp.pads.filter((p) => p.mount === "npth").map((p) => p.drillMm)).toEqual([
     4, 1.7, 1.7, 3.05, 3.05,
   ]);
-  expect(errors(doc)).toEqual([]);
+  for (const { profileId } of Object.values(FAB_PROFILES)) {
+    const board = createEmptyBoard("MX", profileId);
+    board.footprints = doc.footprints;
+    board.components = doc.components;
+    expect(errors(board), profileId).toEqual([]);
+  }
   doc.rules.minHoleToHoleMm = 0.5;
   expect(errors(doc)).toEqual(["hole-to-hole"]);
 });

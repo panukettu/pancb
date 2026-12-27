@@ -1,4 +1,5 @@
 import type { BoardDocument, CopperLayer, Point2D, TrackSegment, Via } from "../../types.ts";
+import { mechanicalRules } from "../drc/profiles.ts";
 import type { RouteOptions } from "./autoroute.ts";
 import { copperLayers, distance, nm, toMm, toNm, type Copper } from "./connectivity.ts";
 import { RouteSpace, type Collision, type Dimensions } from "./route-space.ts";
@@ -134,6 +135,7 @@ export class GridSearch {
   private readonly pair: Pair;
   private readonly sizes: Dimensions;
   private readonly viaCost: number;
+  private readonly viaPitch: number;
   private readonly pitch: number;
   private readonly layers: [CopperLayer, CopperLayer];
 
@@ -142,6 +144,7 @@ export class GridSearch {
     this.pair = pair;
     this.sizes = dimensions(doc, pair.from.netId, options);
     this.viaCost = options.viaCost ?? defaultViaCost;
+    this.viaPitch = this.sizes.drillMm + mechanicalRules(doc).viaGap;
     this.pitch = options.gridMm ?? defaultPitch;
     const [front, back] = copperLayers(doc);
     if (!front || !back) {
@@ -223,8 +226,7 @@ export class GridSearch {
     if (!space || cost >= (this.best.get(key(space, point)) ?? Infinity)) {
       return;
     }
-    const min = this.sizes.drillMm + this.doc.rules.minHoleToHoleMm;
-    if (separated(step, min) && step.space.via(point) && space.via(point)) {
+    if (separated(step, this.viaPitch) && step.space.via(point) && space.via(point)) {
       this.enqueue({ space, point, cost, direction: -1, score: 0, prev: step, lastVia: step });
     }
   }

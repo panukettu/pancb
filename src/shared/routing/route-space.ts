@@ -1,8 +1,10 @@
 import { pointInPolygon, PointInPolygonResult, type Paths64, type Path64 } from "clipper2-ts";
 
 import type { BoardDocument, CopperLayer, Point2D } from "../../types.ts";
+import { mechanicalRules } from "../drc/profiles.ts";
 import { boardAreaIndex, isInsideBoardArea, type BoardAreaIndex } from "./board-area.ts";
 import {
+  drillPaths,
   getBoardCopper,
   nm,
   offset,
@@ -70,10 +72,14 @@ function collision(shape: Capsule, paths: Paths64, inside = false) {
 
 function viaObstacles(doc: BoardDocument, netId: string, layer: CopperLayer) {
   const items = getBoardCopper(doc).route.filter((i) => i.layers.includes(layer));
-  const margin = doc.rules.minHoleToHoleMm;
-  const holes = items.flatMap((i) =>
-    i.drill ? [{ id: i.id, paths: offset(i.drill, margin) }] : [],
-  );
+  const { viaGap, holeGap } = mechanicalRules(doc);
+  const holes = items.flatMap(({ id, drill }) => {
+    if (!drill) {
+      return [];
+    }
+    const margin = drill.kind === "via" ? viaGap : holeGap;
+    return [{ id, paths: offset(drillPaths(drill), margin) }];
+  });
   const lands = items.filter((i) => i.netId === netId && i.kind === "pad");
   return { holes: new SpatialIndex(holes), lands: new SpatialIndex(lands) };
 }
