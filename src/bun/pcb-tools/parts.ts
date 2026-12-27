@@ -222,7 +222,7 @@ function move(doc: BoardDocument, moves: z.infer<typeof movement>[]) {
 
 export const partTools = {
   search_parts: tool(
-    "Find devices and footprints. Use the partId matching the exact fixedMpn when specified.",
+    "Find devices and footprints. Match fixedMpn when specified. Use partId and pass suggestedParams as params to inspect or place the matching variant.",
     z.strictObject({ query: z.string(), limit: z.int().min(1).max(50).default(10) }),
     (_, args) => ({ data: { parts: search(args.query, args.limit) } }),
   ),

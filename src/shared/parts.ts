@@ -1,7 +1,8 @@
 import type { BoardDocument, BoardOp, DeviceDefinition } from "../types.ts";
 import {
+  isPackageVariant,
   listFootprintFamilies,
-  searchFootprints,
+  searchPackages,
   type FootprintFamilyInfo,
 } from "./footprints/catalog.ts";
 import { listDevices, searchDevices } from "./footprints/devices.ts";
@@ -43,25 +44,37 @@ export function deviceCatalog() {
   return listDevices().map(deviceMatch);
 }
 
-function sizedDevices(query: string, size: string) {
+function fixedPackage(device: DeviceDefinition) {
+  const value = device.footprintParams["package"];
+  return typeof value === "string" ? value.toLowerCase() : undefined;
+}
+
+function variantDevices(words: string[], variant: string) {
   const matches = [];
-  for (const { device } of searchDevices(query.replace(size, ""))) {
+  const rest = words.filter((word) => word !== variant).join(" ");
+  for (const { device } of searchDevices(rest)) {
     const match = deviceMatch(device);
-    const spec = availableParams(match.family, device).find((p) => p.key === "size");
-    if (spec?.kind === "enum" && spec.options.includes(size)) {
-      matches.push({ ...match, params: { size } });
+    const size = availableParams(match.family, device).find((p) => p.key === "size");
+    if (fixedPackage(device) === variant) {
+      matches.push(match);
+    } else if (size?.kind === "enum" && size.options.includes(variant)) {
+      matches.push({ ...match, params: { size: variant } });
     }
   }
   return matches;
 }
 
 function matchingDevices(query: string) {
-  const size = query.split(/\s+/u).find((token) => /^\d{4,5}$/u.test(token));
+  const words = query.split(" ");
+  const variants = new Set(words.filter(isPackageVariant));
+  if (variants.size > 1) {
+    return [];
+  }
   const matches = new Map(
     searchDevices(query).map(({ device }) => [device.id, deviceMatch(device)]),
   );
-  if (size) {
-    for (const match of sizedDevices(query, size)) {
+  for (const variant of variants) {
+    for (const match of variantDevices(words, variant)) {
       matches.set(match.device.id, match);
     }
   }
@@ -90,8 +103,7 @@ function interleave(first: CatalogMatch[], second: CatalogMatch[]) {
 }
 
 export function searchCatalog(query: string): CatalogMatch[] {
-  const phrase = query.trim().toLowerCase();
-  const hits = searchFootprints(phrase);
+  const { phrase, hits } = searchPackages(query);
   const generic = hits.map(({ familyId, label, params }) => ({
     family: familyInfo(familyId),
     label,

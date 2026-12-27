@@ -132,6 +132,67 @@ const entries = FAMILIES.map((family) => ({
 
 type SearchEntry = (typeof entries)[number];
 
+const packageNames = new Map(
+  entries.flatMap(({ options }) =>
+    options
+      .filter((option) => option.key === "package")
+      .map(({ token, value }) => [token, value.toLowerCase()] as const),
+  ),
+);
+const sizes = new Set(
+  entries.flatMap(({ options }) =>
+    options
+      .filter(({ key, value }) => key === "size" && /^\d{4,5}$/u.test(value))
+      .map(({ value }) => value),
+  ),
+);
+
+export function isPackageVariant(word: string) {
+  return sizes.has(word) || packageNames.has(compact(word));
+}
+
+const pinFamilies = new Set(
+  FAMILIES.filter(
+    (family) =>
+      family.group !== "connectors" &&
+      family.params.some((spec) => spec.key === "pins" && spec.kind === "number"),
+  ).map((family) => family.id),
+);
+
+function numberedPackage(word: string) {
+  return /^(?<id>[a-z]+)(?<count>\d+)(?:p|pin)?$/u.exec(compact(word))?.groups;
+}
+
+function packageName(word: string) {
+  const numbered = numberedPackage(word);
+  if (numbered?.["id"] && pinFamilies.has(numbered["id"])) {
+    return `${numbered["id"]}-${numbered["count"]}`;
+  }
+  return packageNames.get(compact(word));
+}
+
+function packageQuery(query: string) {
+  const phrase = query
+    .trim()
+    .toLowerCase()
+    .replace(/(?<![.\d])(?<count>\d+)\s*-?pins?\b/gu, "$<count>-pin")
+    .replace(/\bdo[-\s]?(?<outline>\d+[a-z]*)\b/gu, "do-$<outline>");
+  const tokens: string[] = [];
+  for (const word of phrase.split(/\s+/u)) {
+    const previous = tokens.at(-1);
+    const joined =
+      previous &&
+      (pinFamilies.has(previous)
+        ? packageName(previous + word)
+        : packageNames.get(compact(previous + word)));
+    if (joined) {
+      tokens.pop();
+    }
+    tokens.push(joined ?? packageName(word) ?? word);
+  }
+  return tokens.join(" ");
+}
+
 function matchToken(
   { family, text, options }: SearchEntry,
   word: string,
@@ -154,13 +215,18 @@ function matchToken(
 }
 
 function textMatch(text: string, word: string) {
-  return text.includes(word) ? {} : undefined;
+  // DO outlines require package dimensions the generic axial defaults cannot supply.
+  return text.includes(word) && !/^do-\d/u.test(word) ? {} : undefined;
 }
 
 function matchWords(entry: SearchEntry, phrase: string) {
   const params: Partial<FootprintParams> = {};
   for (const word of phrase.split(/\s+/u)) {
-    const match = matchToken(entry, word);
+    const numbered = numberedPackage(word);
+    const match: Partial<FootprintParams> | undefined =
+      numbered?.["id"] === entry.family.id
+        ? pinVariant(entry.family, Number(numbered["count"]))
+        : matchToken(entry, word);
     if (
       !match ||
       Object.keys(match).some((key) => params[key] !== undefined && params[key] !== match[key])
@@ -190,7 +256,7 @@ function familyHit(entry: SearchEntry, phrase: string): FootprintSearchHit | und
 
 function matchFamily(entry: SearchEntry, phrase: string, token: string) {
   const { id: familyId, label } = entry.family;
-  const numbered = /^(?<id>[a-z]+)(?<count>\d+)$/u.exec(token)?.groups;
+  const numbered = numberedPackage(token);
   if (numbered?.["id"] === familyId && entry.family.params.some((s) => s.key === "pins")) {
     const pins = pinVariant(entry.family, Number(numbered["count"]));
     return pins && { familyId, label: `${label}-${numbered["count"]}`, params: pins, score: 3 };
@@ -204,15 +270,18 @@ function matchFamily(entry: SearchEntry, phrase: string, token: string) {
   return { familyId, label: [label, ...values].join(" "), params, score };
 }
 
-export function searchFootprints(query: string): FootprintSearchHit[] {
-  const phrase = query
-    .trim()
-    .toLowerCase()
-    .replace(/(?<![.\d])(?<count>\d+)\s*-?pins?\b/gu, "$<count>p");
-  return entries
-    .map((entry) => familyHit(entry, phrase))
+export function searchPackages(query: string) {
+  const phrase = packageQuery(query);
+  const familyQuery = phrase.replace(/(?<count>\d+)-pin\b/gu, "$<count>p");
+  const hits = entries
+    .map((entry) => familyHit(entry, familyQuery))
     .filter((hit) => hit !== undefined)
     .toSorted((a, b) => b.score - a.score);
+  return { phrase, hits };
+}
+
+export function searchFootprints(query: string): FootprintSearchHit[] {
+  return searchPackages(query).hits;
 }
 
 /** Generates an unverified parametric footprint after validating params against the family spec. */

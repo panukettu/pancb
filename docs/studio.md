@@ -31,7 +31,7 @@ Drag a board edge or corner to change the outline. Click a dimension, type a val
 
 In **Parts**, search across categories by part number, function or package. An exact manufacturer part number comes first. **Devices** lets you browse **Datasheets** and **Board maps** separately. A datasheet part keeps its manufacturer and order code. A board map defines a pin convention without choosing a supplier. Generic footprints remain available in the family categories.
 
-A package search such as `TO-92`, `DIP-8` or `1206` presets the matching controls. Check the preview, pin count, pitch, size and pin 1 against your part drawing. Devices expose only adjustable parameters. The **Parametric Wizard** uses the same catalog and **Embed & Place** finds an open spot on the board.
+A package search such as `TO-92`, `DIP-8` or `1206` presets the matching controls. Combine a name with a package, as in `74HC595 SOIC16`, `2N3904 TO-92 wide` or `1206 resistor`. Check the preview, pin count, pitch, size and pin 1 against your part drawing. Devices expose only adjustable parameters. The **Parametric Wizard** uses the same catalog and **Embed & Place** finds an open spot on the board.
 
 Select a card to start placement. Move the preview, press **R** to rotate or **F** to flip sides, then click to place. Right-click or press **Esc** to cancel. To move a placed part, select it and drag its handles. Use **Specs** for precise position, rotation, sourcing identifiers and JLCPCB angle correction. Duplicating a part gives it a new reference. **DNP** leaves the footprint on the board and excludes it from assembly lists. Check its paste openings separately.
 
