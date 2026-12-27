@@ -16,9 +16,11 @@ import {
   box3d,
   cutoutCylinder,
   densityOf,
+  fmt,
   gullWingGoals,
   lineGraphic,
   npthPad,
+  num,
   padBox,
   pick,
   rowPads,
@@ -392,7 +394,7 @@ const TO_PACKAGES: Record<string, ToPackage> = {
   },
   "TO-220": {
     pitch: 2.54,
-    lead: 1.18,
+    lead: 1,
     body: { w: 10, h: 4.5 },
     height: 18.4,
     standoff: 3,
@@ -413,9 +415,13 @@ const TO_PACKAGES: Record<string, ToPackage> = {
 
 const TO_BEND = 3.8;
 
-function toPads(pkg: ToPackage, density: IpcDensity): Pad[] {
-  const land = thtLand(pkg.lead, density, pkg.pitch - 0.25);
-  const height = Math.max(land.pad, thtLand(pkg.lead, density).pad);
+function toPads(pkg: ToPackage, density: IpcDensity, leadOverride: number): Pad[] {
+  const lead = leadOverride > 0 ? leadOverride : pkg.lead;
+  const land = thtLand(lead, density, pkg.pitch - 0.25);
+  if (leadOverride > 0 && land.pad - land.drill < 0.2) {
+    throw new Error("TO lead diameter does not fit package pitch");
+  }
+  const height = Math.max(land.pad, thtLand(lead, density).pad);
   return ["1", "2", "3"].map((number, index) =>
     thtPad({
       number,
@@ -487,16 +493,18 @@ function generateTo(params: FootprintParams): EmbeddedFootprint {
   const name = text(params, "package");
   const pkg = pick(TO_PACKAGES, name);
   const horizontal = text(params, "orientation") === "horizontal";
+  const leadOverride = num(params, "leadDiameter");
+  const leadSuffix = leadOverride > 0 ? `_Lead${fmt(leadOverride)}mm` : "";
   const density = densityOf(params);
   const { extraPads, ...layout } = horizontal ? toHorizontal(pkg) : toVertical(pkg);
   return assembleFootprint({
     ...layout,
-    name: `${name}_${horizontal ? "Horizontal" : "Vertical"}_${density}`,
+    name: `${name}_${horizontal ? "Horizontal" : "Vertical"}${leadSuffix}_${density}`,
     family: "to-tht",
     packageKey: name,
     mount: "tht",
     density,
-    pads: [...toPads(pkg, density), ...extraPads],
+    pads: [...toPads(pkg, density, leadOverride), ...extraPads],
     graphics: horizontal ? [] : toVerticalSilk(pkg),
     courtyardExcess: IPC_THT[density].courtyard,
     pin1Mark: true,
@@ -571,6 +579,7 @@ export const DISCRETE_FAMILIES: FootprintFamily[] = [
         default: "vertical",
         options: ["vertical", "horizontal"],
       },
+      { key: "leadDiameter", kind: "number", default: 0, min: 0, max: 2 },
       DENSITY_PARAM,
     ],
     generate: generateTo,
