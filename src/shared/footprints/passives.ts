@@ -566,17 +566,19 @@ function generateAxial(params: FootprintParams): EmbeddedFootprint {
   const vertical = text(params, "orientation") === "vertical";
   const density = densityOf(params);
   const polarized = flag(params, "polarized");
+  const lead = num(params, "leadDiameter");
+  const kind = polarized ? `Axial_Diode_Lead${fmt(lead)}mm` : "Axial";
   const bodyAt: Point2D = vertical ? { x: -shape.pitch / 2, y: 0 } : { x: 0, y: 0 };
   const top: Size = vertical
     ? { w: shape.diameter, h: shape.diameter }
     : { w: shape.length, h: shape.diameter };
   return assembleFootprint({
-    name: `Axial_L${fmt(shape.length)}mm_D${fmt(shape.diameter)}mm_P${fmt(shape.pitch)}mm_${vertical ? "Vertical" : "Horizontal"}_${density}`,
+    name: `${kind}_L${fmt(shape.length)}mm_D${fmt(shape.diameter)}mm_P${fmt(shape.pitch)}mm_${vertical ? "Vertical" : "Horizontal"}_${density}`,
     family: "axial",
     packageKey: polarized ? "axial-diode" : "axial",
     mount: "tht",
     density,
-    pads: thtPair(shape.pitch, num(params, "leadDiameter"), density, polarized),
+    pads: thtPair(shape.pitch, lead, density, polarized),
     body: {
       size: top,
       height: vertical ? shape.length : shape.diameter,
