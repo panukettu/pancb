@@ -15,6 +15,7 @@ import {
   applyBoardPatch,
   polygonArea,
   createComponent,
+  createEmptyBoard,
   createDeviceComponent,
 } from "../src/shared/model/index.ts";
 import type { BoardDocument, EmbeddedFootprint, ComponentInstance, Point2D } from "../src/types.ts";
@@ -903,3 +904,45 @@ test("SVG view box includes the extrema along a major arc in either direction", 
     expect(emitSvg(doc)).toContain('viewBox="-5 -5 10 10"');
   }
 });
+
+test.each(["pcbway", "jlcpcb"] as const)(
+  "%s refuses a contradictory fixed order code despite a clean supplied DRC count",
+  (target) => {
+    const doc = createEmptyBoard();
+    const { component: register, footprint: soic } = createDeviceComponent(doc, "ti-sn74hc595dr", {
+      at: p(30, 10),
+    });
+    doc.footprints[soic.id] = soic;
+    doc.components = [register];
+    register.value = "SN74HC164DR";
+    expect(() => buildFabPackage(doc, { target, drcErrors: 0 })).toThrow(
+      /SN74HC164DR.*SN74HC595DR/,
+    );
+    register.value = "LED driver";
+    register.sourcing = { mpn: "OTHER" };
+    expect(() => buildFabPackage(doc, { target, drcErrors: 0 })).toThrow(/OTHER.*SN74HC595DR/);
+    delete register.sourcing;
+    const { files } = buildFabPackage(doc, { target, drcErrors: 0 });
+    expect(decoder.decode(files[`bom-${target}.csv`])).toContain("SN74HC595DR");
+  },
+);
+
+test.each(["pcbway", "jlcpcb"] as const)(
+  "%s groups cleared and unset LCSC codes while preserving specified choices",
+  (target) => {
+    const doc = createEmptyBoard();
+    for (const id of ["ti-sn74hc595dr", "chip-resistor"]) {
+      for (const lcsc of [undefined, "", "C123"]) {
+        const { component: c, footprint: fp } = createDeviceComponent(doc, id, { at: p(30, 10) });
+        if (lcsc !== undefined) c.sourcing = { ...c.sourcing, lcsc };
+        doc.footprints[fp.id] = fp;
+        doc.components.push(c);
+      }
+    }
+    const { files, report } = buildFabPackage(doc, { target, drcErrors: 0 });
+    const bom = decoder.decode(files[`bom-${target}.csv`]);
+    expect(report.bomRows).toBe(4);
+    expect(bom).toContain('"U1,U2"');
+    expect(bom).toContain('"R1,R2"');
+  },
+);

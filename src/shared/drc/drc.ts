@@ -14,6 +14,7 @@ import type {
 import { edgeCuts } from "../art/edge-cuts.ts";
 import { resolveAnchoredArt } from "../art/motifs.ts";
 import { artShapePaths, compileAllArt } from "../art/recipes.ts";
+import { deviceSourcingIssue } from "../footprints/devices.ts";
 import { findPadNetConflicts } from "../footprints/pads.ts";
 import { boardAreaIndex, isInsideBoardArea, type BoardAreaIndex } from "../routing/board-area.ts";
 import {
@@ -722,8 +723,21 @@ function componentPadConflicts(doc: BoardDocument, component: ComponentInstance)
   });
 }
 
-function sharedPadConflictChecks(doc: BoardDocument): DrcViolation[] {
-  return doc.components.flatMap((component) => componentPadConflicts(doc, component));
+function componentChecks(doc: BoardDocument): DrcViolation[] {
+  return doc.components.flatMap((part) => {
+    const errors = componentPadConflicts(doc, part);
+    const conflict = deviceSourcingIssue(part);
+    if (conflict) {
+      errors.push(
+        issue(conflict.code, `${part.ref} ${conflict.message}`, {
+          id: part.id,
+          point: part,
+          layers: [part.side === "top" ? "F.Cu" : "B.Cu"],
+        }),
+      );
+    }
+    return errors;
+  });
 }
 
 function check(
@@ -737,7 +751,7 @@ function check(
   const items = [...board.route, ...board.zone, ...artCopper(doc)];
   const { violations, unroutedCount } = electrical(board);
   violations.push(
-    ...sharedPadConflictChecks(doc),
+    ...componentChecks(doc),
     ...localChecks(doc, items, previous, current),
     ...clearingChecks(doc, board.route),
     ...courtyardChecks(doc),

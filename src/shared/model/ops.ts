@@ -17,6 +17,7 @@ import type {
   PatchResult,
   Point2D,
 } from "../../types.ts";
+import { deviceSourcingIssue } from "../footprints/devices.ts";
 import {
   boardDocumentSchema,
   boardItems,
@@ -478,6 +479,26 @@ function replay(doc: BoardDocument, ops: BoardOp[], step: HistoryStep): PatchRes
   return { ok: true, document, summary, inverseOps: step.inverseOps };
 }
 
+function sourcingChanged(old: ComponentInstance | undefined, part: ComponentInstance) {
+  return (
+    !old ||
+    old.deviceId !== part.deviceId ||
+    old.value !== part.value ||
+    old.sourcing?.mpn !== part.sourcing?.mpn
+  );
+}
+
+function checkSourcing(before: BoardDocument, after: BoardDocument) {
+  const previous = new Map(before.components.map((c) => [c.id, c]));
+  for (const part of after.components) {
+    const changed = sourcingChanged(previous.get(part.id), part);
+    const conflict = changed && deviceSourcingIssue(part);
+    if (conflict) {
+      throw new PatchError("validation", `${part.ref} ${conflict.message}`);
+    }
+  }
+}
+
 function transact(doc: BoardDocument, patch: BoardPatch): PatchResult {
   const document = draft(doc);
   const undo = patch.ops.map((op) => dispatch(document, op));
@@ -490,6 +511,7 @@ function transact(doc: BoardDocument, patch: BoardPatch): PatchResult {
       : "validation";
     return { ok: false, code, error: validation.error.message };
   }
+  checkSourcing(doc, document);
   const { addedIds, movedIds, removedIds } = boardChanges(doc, document);
   const affectedIds = [...addedIds, ...movedIds, ...removedIds];
   const summary = {

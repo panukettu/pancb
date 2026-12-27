@@ -710,7 +710,7 @@ test("a conflicting order code rejects the entire placement with a usable part I
   expect(fixed.components[0].sourcing.mpn).toBe(value);
 });
 
-test("existing value and sourcing conflicts prevent a clean routed board from being marked ready", async () => {
+test("existing value and sourcing conflicts block DRC and submission on a fully routed board", async () => {
   const base = deviceDraft();
   await driveTp4057Charger(base.tools);
   const board = structuredClone(base.drafts.getReview()!.proposal.previewDoc);
@@ -726,7 +726,7 @@ test("existing value and sourcing conflicts prevent a clean routed board from be
   });
   const current = { ...stamp, version: update.version };
   const checks = await invoke(tools, "validate_board", current);
-  expect(checks.drc.errors).toBe(0);
+  expect(checks.drc.errors).toBe(2);
   expect(checks.connectivity.airwires).toEqual([]);
   const review = await invoke(tools, "submit_proposal", current);
   expect(review.completion).toBe("incomplete");
@@ -810,4 +810,34 @@ test("sourcing validation rejects contradictory defaultValue aliases and slash-c
   expect(
     deviceSourcingIssue({ ...qTa, sourcing: { ...qTa.sourcing, mpn: "2N3904" } })?.message,
   ).not.toContain("Select partId onsemi-2n3904ta");
+});
+
+test("board edits reject contradictory device identity and allow correcting a loaded mismatch", () => {
+  const doc = createEmptyBoard();
+  const { component, footprint } = createDeviceComponent(doc, "ti-sn74hc595dr");
+  doc.footprints[footprint.id] = footprint;
+  const conflict = { ...component, value: "SN74HC164DR" };
+  const invalid = applyBoardPatch(doc, {
+    baseRevision: doc.revision,
+    ops: [{ op: "add-component", component: conflict }],
+  });
+  expect(invalid).toMatchObject({
+    ok: false,
+    code: "validation",
+    error: expect.stringContaining("SN74HC164DR"),
+  });
+  doc.components = [conflict];
+  expect(runDrc(doc).violations).toContainEqual(
+    expect.objectContaining({
+      severity: "error",
+      code: "sourcing_mismatch",
+      itemIds: [component.id],
+    }),
+  );
+  const correction = applyBoardPatch(doc, {
+    baseRevision: doc.revision,
+    ops: [{ op: "update-component", id: component.id, patch: { value: "LED driver" } }],
+  });
+  if (!correction.ok) throw new Error(correction.error);
+  expect(runDrc(correction.document).errors).toBe(0);
 });

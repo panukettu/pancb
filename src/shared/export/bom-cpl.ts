@@ -4,7 +4,7 @@ import type {
   EmbeddedFootprint,
   FabTarget,
 } from "../../types.ts";
-import { getDevice } from "../footprints/devices.ts";
+import { deviceSourcingIssue, getDevice } from "../footprints/devices.ts";
 
 const jlcRefsPerRow = 200;
 
@@ -45,6 +45,20 @@ interface Group {
 function datasheetSource(c: ComponentInstance) {
   const device = c.deviceId ? getDevice(c.deviceId) : undefined;
   return device?.source.kind === "datasheet" ? device.source : undefined;
+}
+
+function assemblyPart(c: ComponentInstance): ComponentInstance {
+  const conflict = deviceSourcingIssue(c);
+  if (conflict) {
+    throw new Error(`${c.ref} ${conflict.message}`);
+  }
+  const source = datasheetSource(c);
+  const sourcing = { ...c.sourcing, lcsc: c.sourcing?.lcsc?.trim() ?? "" };
+  if (source) {
+    sourcing.manufacturer = source.manufacturer;
+    sourcing.mpn = source.mpn;
+  }
+  return { ...c, sourcing };
 }
 
 function jlcComment(c: ComponentInstance) {
@@ -113,7 +127,7 @@ function groupParts(doc: BoardDocument, jlc: boolean) {
     }
     seen.add(ref);
     if (!c.dnp && c.mount !== "mechanical") {
-      addGroup(groups, c, jlc, doc.footprints[c.footprintId]);
+      addGroup(groups, assemblyPart(c), jlc, doc.footprints[c.footprintId]);
     }
   }
   return [...groups.values()];
