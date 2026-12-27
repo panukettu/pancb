@@ -20,6 +20,8 @@ import {
   padPinNumbers,
   resolveLogicalPinNetId,
 } from "./pads.ts";
+import { POWER_DEVICES } from "./power-devices.ts";
+import { TI_DEVICES } from "./ti-devices.ts";
 
 const TP4057_42_SOT236: DeviceDefinition = {
   id: "toppwr-tp4057-42-sot236",
@@ -227,6 +229,8 @@ const DEVICES: readonly DeviceDefinition[] = [
   usb4125("USB4125-GF-A", 1),
   usb4125("USB4125-GF-A-0190", 1.9),
   ...BOARD_PIN_MAPS,
+  ...TI_DEVICES,
+  ...POWER_DEVICES,
 ];
 
 const DEVICES_BY_ID = new Map(DEVICES.map((device) => [device.id, device]));
@@ -354,8 +358,8 @@ export function generateDeviceFootprint(
   }
   assertCompatibleOverrides(device, paramOverrides);
   return generateFootprint(device.footprintFamily, {
-    ...device.footprintParams,
     ...paramOverrides,
+    ...device.footprintParams,
   });
 }
 

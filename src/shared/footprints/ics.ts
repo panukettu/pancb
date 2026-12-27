@@ -298,6 +298,8 @@ function inlinePads(points: Point2D[], density: IpcDensity): Pad[] {
 function generateDip(params: FootprintParams): EmbeddedFootprint {
   const pins = num(params, "pins");
   const row = enumNumber(params, "rowSpacing");
+  const length = num(params, "bodyLength");
+  const suffix = length ? `_L${fmt(length)}mm` : "";
   const density = densityOf(params);
   const half = pins / 2;
   const points = [
@@ -305,14 +307,14 @@ function generateDip(params: FootprintParams): EmbeddedFootprint {
     ...rowPoints("right", half, DIP_PITCH, row / 2),
   ];
   return assembleFootprint({
-    name: `DIP-${pins}_W${fmt(row)}mm_${density}`,
+    name: `DIP-${pins}_W${fmt(row)}mm${suffix}_${density}`,
     family: "dip",
     packageKey: `dip-${pins}`,
     mount: "tht",
     density,
     pads: inlinePads(points, density),
     body: {
-      size: { w: row - 1.27, h: half * DIP_PITCH },
+      size: { w: row - 1.27, h: length || half * DIP_PITCH },
       height: 4.2,
       standoff: 0.5,
       color: COLORS.body,
@@ -657,6 +659,7 @@ const inlineFamily = (id: "dip" | "sip"): FootprintFamily => ({
             default: "7.62",
             options: ["7.62", "10.16", "15.24"],
           } satisfies ParamSpec,
+          { key: "bodyLength", kind: "number", default: 0, min: 0, max: 60 } satisfies ParamSpec,
         ]
       : []),
     DENSITY_PARAM,
