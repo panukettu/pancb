@@ -61,17 +61,42 @@ Set `minWidthMm` when creating a net to keep its width constraint across routing
 
 Search alternates device and family hits so a limited result can include both. For an exact package query such as `TO-92` or `DIP-16`, the generic preset comes first. A size such as `0805` also presets compatible board maps. The `params` list describes adjustable fields. A device’s fixed footprint parameters are already applied.
 
-`search_parts` and `inspect_part` distinguish verified pin mappings from unknown generic footprints. Inspect `source.kind` on a search result or `device.source.kind` on an inspected part to identify the evidence. A `datasheet` source identifies the manufacturer, part number, document revision and URL, and exposes `fixedMpn` (for example distinguishing `gct-usb4125-gf-a` with `USB4125-GF-A` 1.00 mm shell stakes from `gct-usb4125-gf-a-0190` with `USB4125-GF-A-0190` 1.90 mm shell stakes). A conflicting catalog or sourcing MPN returns `sourcing_mismatch` on placement or validation and prevents `ready` status. A `board-convention` source identifies a repository path, the pin numbering convention and its limitations. The latter supplies no manufacturer or orderable part number.
+`search_parts` and `inspect_part` distinguish verified pin mappings from unknown generic footprints. Inspect `source.kind` on a search result or `device.source.kind` on an inspected part to identify the evidence. A `datasheet` source identifies the manufacturer, part number, document revision and URL, and exposes `fixedMpn` (for example distinguishing `gct-usb4125-gf-a` with `USB4125-GF-A` 1.00 mm shell stakes from `gct-usb4125-gf-a-0190` with `USB4125-GF-A-0190` 1.90 mm shell stakes). A conflicting catalog or sourcing MPN returns `sourcing_mismatch` on placement or validation and prevents `ready` status.
 
-| Explicit part ID                  | Pin map                                                                                                                                              |
-| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `chip-resistor`, `chip-capacitor` | Two interchangeable terminals of a nonpolar device. Select a `size` such as `0603` or `0805`.                                                        |
-| `led-0603-k1`                     | Top-emitting 0603 LED. Pad 1 is the cathode (K) and pad 2 the anode (A), as wired in [the supply template](../src/shared/model/templates-supply.ts). |
-| `header-1x2-2.54`                 | Straight through-hole header with two numbered contacts on 2.54 mm pitch.                                                                            |
-| `jst-ph-2-vertical`               | Two numbered through-hole contacts. The rectangular land is contact 1.                                                                               |
-| `test-pad`                        | One exposed probe contact on land 1.                                                                                                                 |
+### Board conventions and package search
 
-The [explicit definitions](../src/shared/footprints/board-pin-maps.ts) establish logical pin functions for the selected board convention. Verify the actual LED package markings, component ratings, and mating cable and battery polarity separately. A generic `chip`, `smd-led` or `sot` stays unknown regardless of its reference or value.
+A [board convention](../src/shared/footprints/board-pin-maps.ts) records a repository path, pin numbering and limitations. It supplies no manufacturer, MPN or electrical rating. A result with `mapping: "verified"` and `source.kind: "board-convention"` confirms the board's pin convention only. Raw footprint families such as `chip`, `diode`, `axial` and `header` retain unknown pin functions even when their lands, reference or value match a mapped part.
+
+Search by function and size, for example `1206 resistor` or `0805 MLCC`. For `1206 resistor`, both `chip-resistor` and the raw `chip` return `suggestedParams` of `{"size":"1206"}`. Pass the selected result’s `partId` and suggestions to `inspect_part` and `place_components`, for example `{"partId":"chip-resistor","params":{"size":"1206"}}`. Omitting the size uses the chip default of `0603`. Other maps below fix the package and contact count.
+
+| Example part ID                          | Available board conventions                                                                                                                                                                |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `chip-resistor`, `chip-capacitor`        | Two interchangeable nonpolar terminals. Sizes are 01005, 0201, 0402, 0603, 0805, 1206, 1210, 2010 and 2512. The 01005 pad gap of 0.13 mm triggers the default 0.15 mm clearance check.     |
+| `led-0805-k1`                            | Top-emitting 0603, 0805 and 1206 LEDs follow [D1 in the supply template](../src/shared/model/templates-supply.ts).                                                                         |
+| `diode-sod-123-k1`, `diode-do-41-k1`     | Polarized SOD-123, SOD-323, SOD-523, SMA, SMB, SMC and the horizontal axial packages below.                                                                                                |
+| `header-1x2-2.54`, `socket-2x3-2.54`     | Straight 2.54 mm through-hole pin and socket headers in 1x2, 1x3, 1x4, 1x6, 1x8 and 2x3. Count across from upper left, then down.                                                          |
+| `screw-terminal-2-5.08`                  | Two or three contacts on 2.54, 3.5 or 5.08 mm pitch. Color is a parameter.                                                                                                                 |
+| `jst-ph-2-vertical`, `jst-xh-4-vertical` | Vertical through-hole [PH](https://www.jst-mfg.com/product/pdf/eng/ePH.pdf) at 2.00 mm and [XH](https://www.jst-mfg.com/product/pdf/eng/eXH.pdf) at 2.50 mm. Choose 2, 3, 4 or 6 contacts. |
+| `test-pad`                               | One exposed probe contact on land 1.                                                                                                                                                       |
+
+In the unrotated top view, the LED and diode maps put cathode K on left pad 1 and anode A on right pad 2. Check the actual polarity markings before assembly. The SOD-523 map fixes density at `N` because `M` leaves only 0.021 mm between pads and fails the default clearance and mask checks.
+
+Screw terminals and JST contacts count left to right from rectangular pad 1. The numbered connector maps use passive contacts. Check mating orientation and assign each net explicitly, including any power and ground connections.
+
+### Horizontal axial diode presets
+
+A search for `DO-35` or `DO-41` can also return [manufacturer devices](device-catalog.md#common-bjts-and-diodes) and the raw `axial` family. Select the board map by `partId`, for example `diode-do-41-k1`, for the polarized preset without a fixed MPN. The raw family defaults to an unpolarized footprint. Check pitch when comparing results. The DO-35 board map uses 10.16 mm and the 1N4148-TAP device uses 7.62 mm.
+
+The body and lead limits below come from the linked package drawings. Pitch is a board choice on a 2.54 mm grid. The nominal drill uses the existing through-hole density rules. All dimensions are in millimeters.
+
+| Package and drawing                                                                                                                 | Body length × diameter | Max lead diameter | Pitch | N drill |
+| ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------- | ----------------- | ----- | ------- |
+| DO-35 · [84001](https://www.vishay.com/docs/84001/do35.pdf#page=1) and [81857](https://www.vishay.com/docs/81857/1n4148.pdf#page=3) | 3.90 × 1.75            | 0.55              | 10.16 | 0.75    |
+| DO-41 · [88503](https://www.vishay.com/docs/88503/1n4001.pdf#page=4)                                                                | 5.20 × 2.70            | 0.86              | 10.16 | 1.10    |
+| DO-15 · [88642](https://www.vishay.com/docs/88642/gpp20a.pdf#page=4)                                                                | 7.60 × 3.60            | 0.86              | 12.70 | 1.10    |
+| DO-201AD · [88516](https://www.vishay.com/docs/88516/1n5400.pdf#page=4)                                                             | 9.50 × 5.30            | 1.32              | 15.24 | 1.55    |
+
+DO-35 uses the longer body from 84001 and the larger diameter from 81857. Check the specific diode's dimensions, finished hole size and lead forming process. The distance from the body to the hole center includes the bend radius. Vishay's [glass diode forming note](https://www.vishay.com/doc/?86158=#page=2) calls for more than 1.5 mm between the glass body and the start of the bend.
 
 ## Interpreting checks
 

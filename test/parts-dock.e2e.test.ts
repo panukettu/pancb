@@ -264,6 +264,22 @@ test("Devices includes board maps and applies an unlocked size from search", asy
   });
 });
 
+test("Parts places the polarized DO-41 board map alongside manufacturer and raw search hits", async () => {
+  await search("DO-41");
+  const card = '.part[aria-label^="DO-41 axial diode"] .part-card';
+  expect(await text(card)).toContain("Board map");
+  await view.evaluate(`document.querySelector('${card}').scrollIntoView({block:"center"})`);
+  await view.click(card, { timeout: 2000 });
+  const diode = await place();
+  expect(diode).toMatchObject({ deviceId: "diode-do-41-k1", ref: "D1" });
+  expect(diode.sourcing).toBeUndefined();
+  const fp = app.getProject().document.footprints[diode.footprintId]!;
+  expect(fp.pads).toMatchObject([
+    { number: "1", shape: "rect", x: -5.08, drillMm: 1.1 },
+    { number: "2", shape: "circle", x: 5.08, drillMm: 1.1 },
+  ]);
+});
+
 test("the wizard previews and embeds a device with fixed lands", async () => {
   await view.evaluate(
     '[...document.querySelectorAll(".sheet button")].find(b=>b.innerText.includes("Wizard")).click()',
