@@ -374,7 +374,7 @@ interface RouteAttempt {
 
 test.each([
   ["the ground pour would split", "route()", /disconnect.*GND.*switch layers/i],
-  ["a via violates drill spacing", "route(24.5, 40)", /holes too close.*X .*Y .*mm/i],
+  ["a via violates drill spacing", "route(24.5, 40)", /hole spacing below 0\.25 mm.*X .*Y .*mm/i],
 ] as const)("drag routing reports when %s and lets the user retry", async (_, drag, reason) => {
   const board = routeBoard();
   await using server = Bun.serve({
