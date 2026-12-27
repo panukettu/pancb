@@ -613,9 +613,12 @@ export function oledHandheld(doc: BoardDocument) {
 }
 
 function powerHubInputs(doc: BoardDocument) {
-  place(doc, part("amass-xt30u"), {
+  const input = generateFootprint("amass-xt30u", { style: "vertical", gender: "male" });
+  const sourcing = { manufacturer: "Amass", mpn: "XT30UPB-M30.G.Y" };
+  place(doc, input, {
     ref: "J1",
-    value: "XT30 5V DC IN",
+    value: `${sourcing.manufacturer} ${sourcing.mpn} 5V DC IN`,
+    sourcing,
     x: 11,
     y: 22,
     rotDeg: 90,
@@ -741,14 +744,42 @@ function routePowerHubFrontGround(doc: BoardDocument) {
   trace(doc, "GND", "F.Cu", 0.4, d1g, [38.8, 34], [54, 34], pinXY(doc, "J2", "2"));
 }
 
+function hubPinLabels(doc: BoardDocument, ref: string, signOffset: number, railOffset: number) {
+  const part = doc.components.find((c) => c.ref === ref);
+  const fp = part && doc.footprints[part.footprintId];
+  if (!part || !fp) {
+    throw new Error(`Missing power connector ${ref}`);
+  }
+  const sign = { anchorComponentId: ref, rotDeg: -part.rotDeg };
+  const caption = { anchorComponentId: ref, rotDeg: ref === "J4" ? 90 : -part.rotDeg };
+  for (const { number, x } of fp.pads) {
+    const rail = part.pinNets[number];
+    if (rail) {
+      label(doc, rail === "GND" ? "-" : "+", x, signOffset, 2.4, sign);
+      label(doc, rail, x, railOffset, 1.15, caption);
+    }
+  }
+}
+
+function hubLabels(doc: BoardDocument) {
+  label(doc, "XT30 DUAL-RAIL POWER HUB", 32, 39.2, 1.05);
+  const input = { anchorComponentId: "J1", rotDeg: -90 };
+  label(doc, "5V DC ONLY", 8, 0, 1.3, input);
+  label(doc, "J1", -7.5, 0, 1, input);
+  label(doc, "J2  5V SW", 4.5, 0, 1, { anchorComponentId: "J2", rotDeg: -90 });
+  label(doc, "J3  3V3", 4.5, 0, 1, { anchorComponentId: "J3", rotDeg: -90 });
+  label(doc, "J4", 0, -4.8, 1, { anchorComponentId: "J4", rotDeg: 0 });
+  hubPinLabels(doc, "J1", 4.1, 6.6);
+  hubPinLabels(doc, "J2", 4.5, 7.5);
+  hubPinLabels(doc, "J3", 4.5, 7.5);
+  hubPinLabels(doc, "J4", 4, 6.7);
+}
+
 export function powerHub(doc: BoardDocument) {
   powerHubInputs(doc);
   powerHubOutputs(doc);
   routePowerHubSupply(doc);
   routePowerHubBackGround(doc);
   routePowerHubFrontGround(doc);
-  label(doc, "XT30 DUAL-RAIL POWER HUB", 32, 39.2, 1.05);
-  label(doc, "5V DC ONLY", 11, 30, 1.3);
-  label(doc, "VSW", 47.5, 29, 0.85);
-  label(doc, "3V3", 47.5, 15, 0.85);
+  hubLabels(doc);
 }

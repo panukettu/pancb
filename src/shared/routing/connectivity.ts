@@ -31,7 +31,7 @@ import type {
   Via,
 } from "../../types.ts";
 import { resolvePadNetId } from "../footprints/pads.ts";
-import { boardDrills, SLOT_RING_MM } from "../model/geometry.ts";
+import { boardDrills, holeDiameter, SLOT_RING_MM } from "../model/geometry.ts";
 
 export const MM_TO_NM = 1_000_000;
 export const rule = FillRule.NonZero;
@@ -511,7 +511,7 @@ function viaCopperItem(doc: BoardDocument, v: Via): Copper {
 }
 
 function holeCopperItem(layers: CopperLayer[], h: MountingHole): Copper {
-  const radiusMm = (h.plated ? Math.max(h.padMm ?? 0, h.drillMm) : h.drillMm) / 2;
+  const radiusMm = holeDiameter(h) / 2;
   return {
     kind: "hole",
     hole: h,

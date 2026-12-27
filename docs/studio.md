@@ -45,9 +45,11 @@ A datasheet device keeps its order code. You can give it a descriptive value. If
 
 With nothing selected, the floating bar starts placement previews for parts, mounting holes, slots and silkscreen labels (press **R** to rotate, **F** to flip sides, click to place, **Esc** or right-click to cancel). Selecting a component offers its default silkscreen mark (such as a reference label, Pin 1 pointer, polarity `+`, dial scale or fader scale) plus a **Marks** menu with all available marks, attached so they move, rotate and flip with the part. Flipping transfers each attached mark to the opposite face and preserves its lock. Drag any attached mark directly on the board to reposition it relative to its component, or select it to rotate, **Detach**, or edit its offset, snap side and **Specs**.
 
-For generic LEDs, diodes and polarized axial parts, the cathode stripe and minus sign follow pad 1. The plus sign follows pad 2. On the CR2032 holder both clips are positive, so the minus sign aligns with the center contact. Named devices use their pin maps.
+For generic LEDs, diodes and polarized axial parts, the default action is **+ Cathode**. The cathode stripe and minus sign follow pad 1. The plus sign follows pad 2. On the CR2032 holder both clips are positive, so the minus sign aligns with the center contact. Named devices use their pin maps.
 
 Turning on plating for a mounting hole adds a copper ring of 0.50 mm on each side of the drill, or the board minimum if larger. Editing the drill preserves the pad diameter. Check the ring again after resizing. Turning plating off removes the land and mask openings. NPTH means non-plated through hole.
+
+**Hanger Tab** extends the top edge at its center. The SDK’s `addHangerTab` projects `x, y` onto the outer edge in the tab’s direction. At 0° it keeps X and extends upward. At −90° it keeps Y and extends right. The full tab width must fit on one straight edge. The two slots flank a row of individual non-plated holes. The default pitch and the space left at each slot account for the active hole clearance. Run DRC after changing the pitch or profile.
 
 Plated board slots have a fixed 0.30 mm ring. DRC checks the full drill path, including the rounded ends, against board material, holes and other slots. Each mouse bite in a panel feature counts as a non-plated drill. A missing or undersized plated land fails the annular ring check. See [footprint geometry](footprint-geometry.md) for mask openings and package limits.
 

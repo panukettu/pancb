@@ -909,6 +909,11 @@ export function envelopeOf(primitives: BodyPrimitive3D[]): BodyPrimitive3D {
   });
 }
 
+interface ThtLead {
+  lengthMm: number;
+  diameterMm?: number;
+}
+
 export interface BodySpec {
   size: Size;
   height: number;
@@ -925,6 +930,7 @@ export type FootprintDraft = {
   mount: MountType;
   density?: IpcDensity;
   pads: Pad[];
+  thtLead?: ThtLead;
   vias?: Pad[];
   body?: BodySpec;
   silk?: boolean;
@@ -960,7 +966,7 @@ function bodyPrimitive(body: BodySpec): BodyPrimitive3D {
   });
 }
 
-function terminalPrimitive(pad: Pad): BodyPrimitive3D[] {
+function terminalPrimitive(pad: Pad, lead?: ThtLead): BodyPrimitive3D[] {
   if (pad.mount === "smd") {
     return [
       box3d({
@@ -977,12 +983,14 @@ function terminalPrimitive(pad: Pad): BodyPrimitive3D[] {
   if (pad.mount === "npth") {
     return [];
   }
+  const length = lead?.lengthMm ?? THT_PROTRUSION;
+  const diameter = lead?.diameterMm ?? (pad.drillMm ?? 0.6) * 0.7;
   return [
     cylinder3d({
       at: pad,
-      z: -THT_PROTRUSION,
-      radius: (pad.drillMm ?? 0.6) * 0.35,
-      height: THT_PROTRUSION + 1,
+      z: -length,
+      radius: diameter / 2,
+      height: length + 1,
       axis: "z",
       color: COLORS.metal,
       name: `lead-${pad.number}`,
@@ -992,7 +1000,10 @@ function terminalPrimitive(pad: Pad): BodyPrimitive3D[] {
 
 function buildModel(draft: FootprintDraft): Footprint3DSpec {
   const bodies = draft.detailed ?? (draft.body ? [bodyPrimitive(draft.body)] : []);
-  const detailed = bodies.length > 0 ? [...bodies, ...draft.pads.flatMap(terminalPrimitive)] : [];
+  const detailed =
+    bodies.length > 0
+      ? [...bodies, ...draft.pads.flatMap((p) => terminalPrimitive(p, draft.thtLead))]
+      : [];
   const envelopes = detailed.length > 0 ? [envelopeOf(detailed)] : [];
   const top = envelopes.length > 0 ? unionBounds3D(envelopes).maxZ : 0;
   return { bodyHeightMm: mm(top), envelopes, detailed, cutoutTools: draft.cutoutTools ?? [] };
