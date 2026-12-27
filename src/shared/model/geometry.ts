@@ -36,6 +36,10 @@ export function mouseBites(feature: PanelFeature): MountingHole[] {
   }));
 }
 
+export function holeDiameter(h: MountingHole) {
+  return h.plated ? Math.max(h.padMm ?? 0, h.drillMm) : h.drillMm;
+}
+
 export function boardDrills(board: BoardDocument["board"]) {
   return [...board.mountingHoles, ...board.panelFeatures.flatMap(mouseBites)];
 }

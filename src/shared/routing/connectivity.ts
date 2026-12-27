@@ -5,6 +5,7 @@ import {
   JoinType,
   PolyTree64,
   booleanOpWithPolyTree,
+  difference,
   getBoundsPaths,
   inflatePaths,
   intersect,
@@ -31,7 +32,7 @@ import type {
   Via,
 } from "../../types.ts";
 import { resolvePadNetId } from "../footprints/pads.ts";
-import { boardDrills, SLOT_RING_MM } from "../model/geometry.ts";
+import { boardDrills, holeDiameter, SLOT_RING_MM } from "../model/geometry.ts";
 
 export const MM_TO_NM = 1_000_000;
 export const rule = FillRule.NonZero;
@@ -374,6 +375,13 @@ export function splitIslands(paths: Paths64) {
   return children(tree).flatMap(islands);
 }
 
+export interface Drill {
+  kind: "via" | "pth" | "npth";
+  diameterMm: number;
+  start: Point2D;
+  end?: Point2D;
+}
+
 export interface Copper {
   id: string;
   netId: string;
@@ -388,30 +396,35 @@ export interface Copper {
   via?: Via;
   hole?: MountingHole;
   slot?: BoardSlot;
-  drill?: Paths64;
+  drill?: Drill;
   radiusMm?: number;
-  drillRadiusMm?: number;
 }
 
 export function copperBounds(item: Copper): Box64 {
   return pathsBounds(item.paths);
 }
 
-export function drillBounds(item: Copper): Box64 {
-  return pathsBounds(item.drill ?? []);
+export function drillPaths({ start, end, diameterMm }: Drill) {
+  return end ? stroke([start, end], diameterMm) : circle(start, diameterMm / 2);
 }
 
-function padDrill(pad: Pad, point: Point2D, angle: number) {
-  const hole = pad.drillMm ?? 0;
-  if (!hole) {
+function padDrill(pad: Pad, point: Point2D, angle: number): Drill | undefined {
+  const diameterMm = pad.drillMm;
+  if (!diameterMm) {
     return undefined;
   }
-  const reach = Math.max(0, ((pad.slotLengthMm ?? hole) - hole) / 2);
-  const vertical = pad.heightMm > pad.widthMm;
-  const ends = [-reach, reach].map((d) =>
-    transform(point, vertical ? { x: 0, y: d } : { x: d, y: 0 }, angle),
-  );
-  return reach ? stroke(ends, hole) : circle(point, hole / 2);
+  const kind = pad.mount === "npth" ? "npth" : "pth";
+  const reach = ((pad.slotLengthMm ?? diameterMm) - diameterMm) / 2;
+  if (reach <= 0) {
+    return { kind, diameterMm, start: point };
+  }
+  const rotation = angle + (pad.heightMm > pad.widthMm ? 90 : 0);
+  return {
+    kind,
+    diameterMm,
+    start: transform(point, { x: -reach, y: 0 }, rotation),
+    end: transform(point, { x: reach, y: 0 }, rotation),
+  };
 }
 
 function translatePath(path: Path64, dx: number, dy: number): Path64 {
@@ -452,10 +465,6 @@ function padCircleRadius(pad: Pad, npth: boolean): number | undefined {
   return pad.shape === "circle" ? Math.min(pad.widthMm, pad.heightMm) / 2 : undefined;
 }
 
-function padDrillRadius(pad: Pad): number | undefined {
-  return pad.drillMm && !pad.slotLengthMm ? pad.drillMm / 2 : undefined;
-}
-
 export function padGeometry(doc: BoardDocument, c: ComponentPose, pad: Pad) {
   const point = resolvePadPosition(c, pad);
   const bottom = c.side === "bottom";
@@ -476,10 +485,9 @@ function padCopper(doc: BoardDocument, c: ComponentInstance, pad: Pad): Copper {
     point,
     pad,
     layers,
-    paths: npth && drill ? drill : paths,
+    paths: npth && drill ? drillPaths(drill) : paths,
     drill,
     radiusMm: padCircleRadius(pad, npth),
-    drillRadiusMm: padDrillRadius(pad),
   };
 }
 
@@ -504,14 +512,13 @@ function viaCopperItem(doc: BoardDocument, v: Via): Copper {
     point: { x: v.x, y: v.y },
     paths: circle(v, v.diameterMm / 2),
     via: v,
-    drill: circle(v, v.drillMm / 2),
+    drill: { kind: "via", diameterMm: v.drillMm, start: v },
     radiusMm: v.diameterMm / 2,
-    drillRadiusMm: v.drillMm / 2,
   };
 }
 
 function holeCopperItem(layers: CopperLayer[], h: MountingHole): Copper {
-  const radiusMm = (h.plated ? Math.max(h.padMm ?? 0, h.drillMm) : h.drillMm) / 2;
+  const radiusMm = holeDiameter(h) / 2;
   return {
     kind: "hole",
     hole: h,
@@ -520,15 +527,14 @@ function holeCopperItem(layers: CopperLayer[], h: MountingHole): Copper {
     layers,
     point: h,
     paths: circle(h, radiusMm),
-    drill: circle(h, h.drillMm / 2),
+    drill: { kind: h.plated ? "pth" : "npth", diameterMm: h.drillMm, start: h },
     radiusMm,
-    drillRadiusMm: h.drillMm / 2,
   };
 }
 
 function slotCopperItem(layers: CopperLayer[], slot: BoardSlot): Copper {
   const { id, start, end, widthMm, plated } = slot;
-  const drill = stroke([start, end], widthMm);
+  const drill: Drill = { kind: plated ? "pth" : "npth", diameterMm: widthMm, start, end };
   return {
     id,
     kind: "hole",
@@ -536,7 +542,7 @@ function slotCopperItem(layers: CopperLayer[], slot: BoardSlot): Copper {
     netId: "",
     layers,
     point: { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 },
-    paths: plated ? stroke([start, end], widthMm + 2 * SLOT_RING_MM) : drill,
+    paths: plated ? stroke([start, end], widthMm + 2 * SLOT_RING_MM) : drillPaths(drill),
     drill,
   };
 }
@@ -550,11 +556,39 @@ export function trackAndViaCopper(doc: BoardDocument) {
   return [...tracks, ...vias];
 }
 
+function embeddedVia(item: Copper, pads: Copper[]) {
+  const { pad, drill } = item;
+  if (
+    !pad?.number ||
+    pad.shape !== "circle" ||
+    drill?.kind !== "pth" ||
+    drill.end ||
+    !pad.layers.every((layer) => layer.endsWith(".Cu"))
+  ) {
+    return false;
+  }
+  return pads.some(
+    (land) =>
+      land.kind === "pad" &&
+      land.pad?.number === pad.number &&
+      land.pad.layers.some((layer) => layer.endsWith(".Mask")) &&
+      difference(drillPaths(drill), land.paths, rule).length === 0,
+  );
+}
+
+function componentCopper(doc: BoardDocument, c: ComponentInstance) {
+  const pads = doc.footprints[c.footprintId]?.pads.map((pad) => padCopper(doc, c, pad)) ?? [];
+  for (const item of pads) {
+    if (item.drill && embeddedVia(item, pads)) {
+      item.drill.kind = "via";
+    }
+  }
+  return pads;
+}
+
 export function routeCopper(doc: BoardDocument): Copper[] {
   const layers = copperLayers(doc);
-  const pads = doc.components.flatMap(
-    (c) => doc.footprints[c.footprintId]?.pads.map((pad) => padCopper(doc, c, pad)) ?? [],
-  );
+  const pads = doc.components.flatMap((c) => componentCopper(doc, c));
   const holes = boardDrills(doc.board).map((h) => holeCopperItem(layers, h));
   const slots = doc.board.slots.map((s) => slotCopperItem(layers, s));
   return [...pads, ...trackAndViaCopper(doc), ...holes, ...slots];

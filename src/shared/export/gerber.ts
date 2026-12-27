@@ -13,6 +13,7 @@ import { fromPaths64, offsetPaths, polygonsWithHoles, toPaths64 } from "../art/g
 import { compileAllArt } from "../art/recipes.ts";
 import { textGeometryPolygons } from "../art/typography.ts";
 import { pointInPolygon, polygonArea, signedArea, slotLands } from "../model/geometry.ts";
+import { stackupConflict } from "../model/stackup.ts";
 import { getBoardCopper, padShape } from "../routing/connectivity.ts";
 import { circleThrough, closedEdges, transform } from "./dxf-svg.ts";
 import { padsOf, placedLayer } from "./excellon.ts";
@@ -603,10 +604,11 @@ function emitLayer(doc: BoardDocument, { fn, layer }: Layer, art: ArtLayer[]) {
   return plot.file(fn);
 }
 
-export function emitGerberLayers(
-  doc: BoardDocument,
-  options: GerberOptions = {},
-): Record<string, string> {
+function checkedStack(doc: BoardDocument) {
+  const conflict = stackupConflict(doc);
+  if (conflict) {
+    throw new Error(`${conflict.id} uses ${conflict.layer} outside the board stackup`);
+  }
   const stack = layers(doc.stackup.layers);
   for (const route of [...doc.routes.tracks, ...doc.routes.zones]) {
     if (!stack.some(({ layer }) => layer === route.layer)) {
@@ -618,6 +620,14 @@ export function emitGerberLayers(
       throw new Error(`Unsupported via ${via.id}: only through vias can be exported`);
     }
   }
+  return stack;
+}
+
+export function emitGerberLayers(
+  doc: BoardDocument,
+  options: GerberOptions = {},
+): Record<string, string> {
+  const stack = checkedStack(doc);
   const art = options.artLayers ?? compiledLayers(doc);
   return Object.fromEntries(
     stack.map((l) => [`${boardName(doc)}.${l.ext}`, emitLayer(doc, l, art)]),

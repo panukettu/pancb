@@ -507,6 +507,19 @@ test("two-layer export cannot discard routed inner copper", () => {
   expect(() => buildFabPackage(doc, { target: "jlcpcb", drcErrors: 0 })).toThrow(/In2.Cu/);
 });
 
+test("DRC override cannot drop an inner footprint graphic on a two-layer board", () => {
+  const doc = dial();
+  const fp = doc.footprints[doc.components[0]!.footprintId]!;
+  fp.graphics.push({ kind: "line", layer: "In1.Cu", widthMm: 0.2, points: [p(0, 0), p(1, 0)] });
+  expect(() =>
+    buildFabPackage(doc, {
+      target: "generic",
+      drcErrors: 1,
+      allowDrcOverride: true,
+    }),
+  ).toThrow(/In1.Cu/);
+});
+
 test("a blind via cannot silently become a plated through drill", () => {
   const doc = voidBoard();
   mixedDrills(doc);

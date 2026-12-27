@@ -1,4 +1,4 @@
-import type { BoardOp, DesignRules, FabProfileId } from "../../types.ts";
+import type { BoardDocument, BoardOp, DesignRules, FabProfileId } from "../../types.ts";
 
 const standard: Omit<DesignRules, "profileId"> = {
   qualified: "experimental",
@@ -64,10 +64,42 @@ export function getFabProfile(id: FabProfileId): DesignRules {
   return { ...FAB_PROFILES[id] };
 }
 
+export function fabProfileLayers(id: FabProfileId) {
+  return id.includes("-4l-") ? 4 : 2;
+}
+
 export function fabProfileOps(fabProfileId: FabProfileId): BoardOp[] {
   return [
     { op: "set-meta", meta: { fabProfileId } },
     { op: "set-rules", rules: getFabProfile(fabProfileId) },
-    { op: "set-stackup", stackup: { layers: fabProfileId.includes("-4l-") ? 4 : 2 } },
+    { op: "set-stackup", stackup: { layers: fabProfileLayers(fabProfileId) } },
   ];
+}
+
+export function mechanicalRules({ rules, stackup }: BoardDocument) {
+  const { minAnnularRingMm: ring, minHoleToHoleMm: gap, minHoleDiameterMm: hole } = rules;
+  if (!rules.profileId.startsWith("jlcpcb-") || stackup.substrate !== "fr4") {
+    return {
+      pthRing: ring,
+      viaRing: ring,
+      padGap: gap,
+      viaGap: gap,
+      holeGap: gap,
+      platedSlot: hole,
+      nonPlatedSlot: hole,
+      nonPlatedHole: hole,
+    };
+  }
+  const twoLayer = stackup.layers === 2;
+  const oneOzRing = twoLayer ? 0.18 : 0.15;
+  return {
+    pthRing: Math.max(ring, stackup.copperOz === 2 ? 0.254 : oneOzRing),
+    viaRing: Math.max(ring, 0.05),
+    padGap: Math.max(gap, 0.45),
+    viaGap: Math.max(gap, 0.2),
+    holeGap: gap,
+    platedSlot: Math.max(hole, twoLayer ? 0.5 : 0.35),
+    nonPlatedSlot: Math.max(hole, 1),
+    nonPlatedHole: Math.max(hole, 0.5),
+  };
 }

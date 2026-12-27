@@ -13,6 +13,7 @@ import {
   IPC_THT,
   SILK_BODY_OFFSET,
   SILK_PAD_CLEARANCE,
+  SMD_LAYERS,
   type FilletGoals,
   type FootprintFamily,
   type FootprintParams,
@@ -45,7 +46,7 @@ import {
   twoTerminalPads,
 } from "./ipc7351.ts";
 
-export interface TwoTerminalPackage {
+interface TwoTerminalPackage {
   span: Range;
   lead: Range;
   width: Range;
@@ -53,15 +54,23 @@ export interface TwoTerminalPackage {
   height: number;
 }
 
-type PassivePackage =
+interface LandPattern extends Land {
+  courtyard?: Size;
+}
+
+export type PassivePackage =
   | TwoTerminalPackage
   | {
       body: Size;
       height: number;
-      pattern: Land | Record<IpcDensity, Land>;
+      pattern: LandPattern | Record<IpcDensity, LandPattern>;
     };
 
-function passiveLand(pkg: PassivePackage, goals: FilletGoals, density: IpcDensity): Land {
+export function passiveLand(
+  pkg: PassivePackage,
+  goals: FilletGoals,
+  density: IpcDensity,
+): LandPattern {
   if ("pattern" in pkg) {
     return "rowSpan" in pkg.pattern ? pkg.pattern : pkg.pattern[density];
   }
@@ -180,7 +189,9 @@ export function twoTerminalFootprint(spec: TwoTerminalSpec): EmbeddedFootprint {
     density: spec.density,
     pads: twoTerminalPads(land, "pattern" in spec.pkg ? "rect" : "roundrect"),
     body: { size: spec.pkg.body, height: spec.pkg.height, color: spec.color },
-    courtyardExcess: spec.goals.courtyard,
+    ...(land.courtyard
+      ? { courtyardSize: land.courtyard }
+      : { courtyardExcess: spec.goals.courtyard }),
     pin1Mark: spec.polarized,
   });
 }
@@ -201,9 +212,30 @@ function generateChip(params: FootprintParams): EmbeddedFootprint {
   });
 }
 
-interface ChipArray extends TwoTerminalPackage {
-  perSide: number;
+type ChipArray = {
   pitch: number;
+  body: Size;
+  height: number;
+} & ((TwoTerminalPackage & { perSide: number }) | { pattern: () => Pad[] });
+
+function exb28vPads(): Pad[] {
+  const row = [
+    [0.8875, 0.525],
+    [0.25, 0.25],
+    [-0.25, 0.25],
+    [-0.8875, 0.525],
+  ] as const;
+  return [...row, ...row.toReversed()].map(([y, heightMm], index) => ({
+    number: String(index + 1),
+    x: index < row.length ? -0.45 : 0.45,
+    y,
+    widthMm: 0.5,
+    heightMm,
+    rotDeg: 0,
+    mount: "smd",
+    shape: "rect",
+    layers: SMD_LAYERS,
+  }));
 }
 
 const CHIP_ARRAYS: Record<string, ChipArray> = {
@@ -217,11 +249,8 @@ const CHIP_ARRAYS: Record<string, ChipArray> = {
     height: 0.35,
   },
   "0402x4": {
-    perSide: 4,
     pitch: 0.5,
-    span: tol(1, 0.1),
-    lead: tol(0.2, 0.1),
-    width: tol(0.25, 0.05),
+    pattern: exb28vPads,
     body: { w: 1, h: 2 },
     height: 0.35,
   },
@@ -256,24 +285,36 @@ function generateChipArray(params: FootprintParams): EmbeddedFootprint {
     packageKey: `chip-array-${size}`,
     mount: "smd",
     density,
-    pads: dualRowPads(pkg.perSide * 2, pkg.pitch, solveLand(pkg, goals)),
+    pads:
+      "pattern" in pkg
+        ? pkg.pattern()
+        : dualRowPads(pkg.perSide * 2, pkg.pitch, solveLand(pkg, goals)),
     body: { size: pkg.body, height: pkg.height, color: COLORS.body },
     courtyardExcess: goals.courtyard,
     pin1Mark: true,
   });
 }
 
-type TantalumCase = PassivePackage & {
+interface TantalumCase {
   eia: string;
+  body: Size;
+  height: number;
+  pattern: Record<IpcDensity, LandPattern>;
+}
+
+const T491_7343: Record<IpcDensity, LandPattern> = {
+  L: { length: 1.99, width: 2.33, rowSpan: 6.02, courtyard: { w: 8.26, h: 4.84 } },
+  N: { length: 2.37, width: 2.43, rowSpan: 6.24, courtyard: { w: 9.12, h: 5.1 } },
+  M: { length: 2.77, width: 2.55, rowSpan: 6.44, courtyard: { w: 10.22, h: 5.6 } },
 };
 
 const TANTALUM_CASES: Record<string, TantalumCase> = {
   A: {
     eia: "3216-18",
     pattern: {
-      L: { length: 1.42, width: 1.13, rowSpan: 2.4 },
-      N: { length: 1.8, width: 1.23, rowSpan: 2.62 },
-      M: { length: 2.2, width: 1.35, rowSpan: 2.82 },
+      L: { length: 1.42, width: 1.13, rowSpan: 2.4, courtyard: { w: 4.06, h: 2.04 } },
+      N: { length: 1.8, width: 1.23, rowSpan: 2.62, courtyard: { w: 4.92, h: 2.3 } },
+      M: { length: 2.2, width: 1.35, rowSpan: 2.82, courtyard: { w: 6.02, h: 2.8 } },
     },
     body: { w: 3.2, h: 1.6 },
     height: 1.8,
@@ -281,34 +322,32 @@ const TANTALUM_CASES: Record<string, TantalumCase> = {
   B: {
     eia: "3528-21",
     pattern: {
-      L: { length: 1.42, width: 2.13, rowSpan: 2.7 },
-      N: { length: 1.8, width: 2.23, rowSpan: 2.92 },
-      M: { length: 2.21, width: 2.35, rowSpan: 3.13 },
+      L: { length: 1.42, width: 2.13, rowSpan: 2.7, courtyard: { w: 4.36, h: 3.24 } },
+      N: { length: 1.8, width: 2.23, rowSpan: 2.92, courtyard: { w: 5.22, h: 3.5 } },
+      M: { length: 2.21, width: 2.35, rowSpan: 3.13, courtyard: { w: 6.32, h: 4 } },
     },
     body: { w: 3.5, h: 2.8 },
     height: 2.1,
   },
   C: {
     eia: "6032-28",
-    span: tol(6, 0.3),
-    lead: tol(1.3, 0.15),
-    width: tol(2.2, 0.1),
+    pattern: {
+      L: { length: 1.99, width: 2.13, rowSpan: 4.72, courtyard: { w: 6.96, h: 3.74 } },
+      N: { length: 2.37, width: 2.23, rowSpan: 4.94, courtyard: { w: 7.82, h: 4 } },
+      M: { length: 2.77, width: 2.35, rowSpan: 5.14, courtyard: { w: 8.92, h: 4.5 } },
+    },
     body: { w: 6, h: 3.2 },
     height: 2.8,
   },
   D: {
     eia: "7343-31",
-    span: tol(7.3, 0.3),
-    lead: tol(1.3, 0.15),
-    width: tol(2.4, 0.1),
+    pattern: T491_7343,
     body: { w: 7.3, h: 4.3 },
     height: 3.1,
   },
   E: {
     eia: "7343-43",
-    span: tol(7.3, 0.3),
-    lead: tol(1.3, 0.15),
-    width: tol(2.4, 0.1),
+    pattern: T491_7343,
     body: { w: 7.3, h: 4.3 },
     height: 4.3,
   },
@@ -775,6 +814,7 @@ function generateThtLed(params: FootprintParams): EmbeddedFootprint {
     mount: "tht",
     density,
     pads: thtPair(2.54, 0.5, density, true),
+    pin1Mark: true,
     body: rightAngle
       ? raBody
       : {

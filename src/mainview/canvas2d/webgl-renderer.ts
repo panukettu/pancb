@@ -10,7 +10,7 @@ import {
 } from "../../shared/art/geometry.ts";
 import { textGeometryPolygons } from "../../shared/art/typography.ts";
 import { placedLayer, placePad } from "../../shared/export/excellon.ts";
-import { slotLands, sampleContour } from "../../shared/model/geometry.ts";
+import { boardDrills, slotLands, sampleContour } from "../../shared/model/geometry.ts";
 import { localToBoard } from "../../shared/model/units.ts";
 import { arcPoints, trackPoints, transform } from "../../shared/routing/connectivity.ts";
 import { DEFAULT_SETTINGS, THEME_PALETTES, type ThemePalette } from "../../shared/settings.ts";
@@ -117,11 +117,11 @@ export function padDrill(p: Pad) {
   };
 }
 export function boardVoids(doc: BoardDocument, art: CanvasArt) {
-  const { cutouts, slots, mountingHoles } = doc.board;
+  const { cutouts, slots } = doc.board;
   return [
     ...cutouts.map((c) => sampleContour(c)),
     ...slots.flatMap((s) => fromPaths64(strokePaths([[s.start, s.end]], s.widthMm))),
-    ...mountingHoles.map((h) => circlePolygon(h, h.drillMm / 2)),
+    ...boardDrills(doc.board).map((h) => circlePolygon(h, h.drillMm / 2)),
     ...art.filter((l) => l.layer === "Edge.Cuts").flatMap((l) => l.polygons),
   ];
 }
@@ -453,7 +453,7 @@ function drills(scene: Scene, holes: Pad[]) {
       scene.circle(pad, diameter, bg);
     }
   }
-  for (const h of [...scene.doc.routes.vias, ...scene.doc.board.mountingHoles]) {
+  for (const h of [...scene.doc.routes.vias, ...boardDrills(scene.doc.board)]) {
     scene.circle(h, h.drillMm, bg);
   }
   for (const s of scene.doc.board.slots) {

@@ -12,6 +12,7 @@ import type {
 import { findPadNetConflicts } from "../footprints/pads.ts";
 import { APP_ICON_IDS, THEME_IDS } from "../settings.ts";
 import { polygonArea, sampleContourNm } from "./geometry.ts";
+import { INNER_LAYER_ERROR, stackupConflict } from "./stackup.ts";
 import { MM_TO_NM } from "./units.ts";
 
 export const CURRENT_SCHEMA_VERSION = 1;
@@ -482,32 +483,7 @@ function hasNoSharedPadNetConflicts(doc: BoardDocument) {
   });
 }
 
-function innerLayer(name: string) {
-  return name === "In1.Cu" || name === "In2.Cu";
-}
-
-function usesInnerLayer(doc: BoardDocument) {
-  const { tracks, vias, zones } = doc.routes;
-  return (
-    tracks.some((t) => innerLayer(t.layer)) ||
-    vias.some((v) => v.layers.some(innerLayer)) ||
-    zones.some((z) => innerLayer(z.layer)) ||
-    doc.keepouts.some((k) => innerLayer(k.layer)) ||
-    doc.components.some((c) => {
-      const fp = doc.footprints[c.footprintId];
-      return (
-        fp?.pads.some((p) => p.mount === "smd" && p.layers.some(innerLayer)) ||
-        fp?.graphics.some((g) => innerLayer(g.layer))
-      );
-    })
-  );
-}
-
-export const boardDocumentSchema = documentShape
-  .refine(
-    (doc) => doc.stackup.layers === 4 || !usesInnerLayer(doc),
-    "Inner copper or keepouts require a four-layer stackup",
-  )
+const readableBoard = documentShape
   .refine((doc) => {
     const ids = boardItems(doc).map((item) => item.id);
     return new Set(ids).size === ids.length;
@@ -520,6 +496,11 @@ export const boardDocumentSchema = documentShape
     hasNoSharedPadNetConflicts,
     "Conflicting nets assigned to shared physical pad",
   ) satisfies z.ZodType<BoardDocument>;
+
+export const boardDocumentSchema = readableBoard.refine(
+  (doc) => !stackupConflict(doc),
+  INNER_LAYER_ERROR,
+);
 
 export const boardOpSchema = z.discriminatedUnion("op", [
   z.strictObject({ op: z.literal("set-meta"), meta: meta.partial() }),
@@ -603,9 +584,12 @@ export function parseBoardDocument(raw: unknown): BoardParseResult {
   if (schemaVersion > CURRENT_SCHEMA_VERSION) {
     return parseFuture(version.data);
   }
-  const parsed = boardDocumentSchema.safeParse(schemaVersion === 0 ? migrateV0(version.data) : raw);
+  const parsed = readableBoard.safeParse(schemaVersion === 0 ? migrateV0(version.data) : raw);
   if (!parsed.success) {
     return { ok: false, error: parsed.error.message };
+  }
+  if (stackupConflict(parsed.data)) {
+    return { ok: true, document: parsed.data, readOnly: true, readOnlyReason: INNER_LAYER_ERROR };
   }
   return { ok: true, document: parsed.data, readOnly: false };
 }

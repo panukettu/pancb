@@ -3,7 +3,7 @@ import { crc32, deflateSync } from "node:zlib";
 import { fromPaths64, polygonsWithHoles } from "../shared/art/geometry.ts";
 import { resolveAnchoredArt } from "../shared/art/motifs.ts";
 import { artShapePaths } from "../shared/art/recipes.ts";
-import { slotLands } from "../shared/model/geometry.ts";
+import { boardDrills, slotLands } from "../shared/model/geometry.ts";
 import type {
   BBox2D,
   FootprintGraphic,
@@ -437,7 +437,7 @@ function drill(r: Raster, doc: BoardDocument, metal: string) {
   for (const v of doc.routes.vias) {
     r.fill(disk(v, v.drillMm / 2), bg);
   }
-  for (const h of doc.board.mountingHoles) {
+  for (const h of boardDrills(doc.board)) {
     if (h.plated && h.padMm) {
       r.fill(disk(h, h.padMm / 2), metal);
     }

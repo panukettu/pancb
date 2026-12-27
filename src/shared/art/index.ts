@@ -44,4 +44,5 @@ export {
   type MouseBiteInput,
   generateHangerTabFeature,
   generateMouseBiteDrills,
+  hangerTabOps,
 } from "./panel.ts";

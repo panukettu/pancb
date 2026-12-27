@@ -33,7 +33,7 @@ import { barPosition, emptyDrc, footprintThumbnail } from "../src/mainview/studi
 import { PartCard } from "../src/mainview/studio/VisualPartsDock.tsx";
 import type { UnifiedViewportProps } from "../src/mainview/viewport/types.ts";
 import { compileAllArt } from "../src/shared/art/index.ts";
-import { runDrc } from "../src/shared/drc/index.ts";
+import { getFabProfile, runDrc } from "../src/shared/drc/index.ts";
 import { generateFootprint } from "../src/shared/footprints/index.ts";
 import {
   STARTER_TEMPLATES,
@@ -372,6 +372,23 @@ test("template picker previews every starter board and loads it into a fitted vi
   }
   expect(studio.getState()).toMatchObject({ templatePicker: null, undoStack: null, selection: [] });
   expect(render()).not.toContain("Starter templates");
+});
+
+test("standalone Blank Board uses the preferred profile while templates keep theirs", async () => {
+  const saved = studio.getState();
+  try {
+    studio.update({ settings: { ...saved.settings, defaultFabProfile: "jlcpcb-4l-adv" } });
+    await openStarter("empty");
+    expect(studio.doc).toMatchObject({
+      meta: { fabProfileId: "jlcpcb-4l-adv" },
+      stackup: { layers: 4 },
+      rules: getFabProfile("jlcpcb-4l-adv"),
+    });
+    await openStarter("proto-4x6");
+    expect(studio.doc.rules).toEqual(getFabProfile("jlcpcb-2l-std"));
+  } finally {
+    studio.update(saved);
+  }
 });
 
 test("a cursor drop uses the exact point while automatic placement clears the breadboard", () => {
@@ -739,7 +756,8 @@ test("silkscreen marks pick sensible per-part defaults and compile cleanly", () 
   };
   expect(byRef("SW_ENC1")).toContain("+ Dial Scale");
   expect(byRef("J1")).toContain("+ Pin 1");
-  expect(byRef("D1")).toContain("+ Polarity +");
+  expect(byRef("D1")).toContain("+ Cathode");
+  expect(byRef("D1")).not.toContain("+ Polarity +");
   expect(byRef("R_DNP")).toContain("+ Ref Label");
   expect(byRef("SW1")).toContain("+ Ref Label");
 
@@ -749,7 +767,8 @@ test("silkscreen marks pick sensible per-part defaults and compile cleanly", () 
   expect(defaultMarkForPart(generateFootprint("soic"))).toBe("pin1");
   expect(defaultMarkForPart(generateFootprint("ec11"))).toBe("dial-300");
   expect(defaultMarkForPart(generateFootprint("chip"))).toBe("label");
-  expect(defaultMarkForPart(generateFootprint("smd-led"))).toBe("polarity");
+  expect(defaultMarkForPart(generateFootprint("axial", { polarized: false }))).toBe("label");
+  expect(defaultMarkForPart(generateFootprint("tantalum"))).toBe("polarity");
 
   const { footprint: verifiedLedFp, component: verifiedLed } = createDeviceComponent(
     doc,

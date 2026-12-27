@@ -12,6 +12,7 @@ import type {
 } from "../../types.ts";
 import { resolveAnchoredArt } from "../art/motifs.ts";
 import { artShapePaths, compileAllArt, type CompiledArtLayer } from "../art/recipes.ts";
+import { mechanicalRules } from "../drc/profiles.ts";
 import { boardAreaIndex, isInsideBoardArea, type BoardAreaIndex } from "./board-area.ts";
 import {
   SpatialIndex,
@@ -287,7 +288,7 @@ export function viaSize(doc: BoardDocument, netId: string, requestedDrill?: numb
   const diameterMm = Math.max(
     doc.rules.minViaDiameterMm,
     net?.viaDiameterMm ?? 0,
-    drillMm + 2 * doc.rules.minAnnularRingMm,
+    drillMm + 2 * mechanicalRules(doc).viaRing,
   );
   return { drillMm, diameterMm };
 }

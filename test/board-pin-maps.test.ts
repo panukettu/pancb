@@ -102,7 +102,9 @@ test("top LEDs and polarized SMD diodes place K on the left and reject package s
       generateDeviceFootprint(device.id, { package: pkg === "SMA" ? "SMB" : "SMA" }),
     ).toThrow(/fixed/);
   }
-  expect(() => generateDeviceFootprint("diode-sod-523-k1", { density: "M" })).toThrow(/fixed/);
+  const sod = generateDeviceFootprint("diode-sod-523-k1", { density: "M" });
+  expect(sod.name).toBe("D_SOD-523_M");
+  expect(sod.pads).toEqual(generateDeviceFootprint("diode-sod-523-k1").pads);
   expect(searchDevices("reverse 0805 led")).toEqual([]);
 });
 

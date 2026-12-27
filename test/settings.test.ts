@@ -5,6 +5,14 @@ import { join } from "node:path";
 
 import { createAppController } from "../src/bun/app-controller.ts";
 import { loadProject, loadUserSettings, saveUserSettings } from "../src/bun/project.ts";
+import { getFabProfile } from "../src/shared/drc/index.ts";
+import { createEmptyBoard, createEsp32ReferenceBoard } from "../src/shared/model/index.ts";
+
+test("blank and reference boards start with the profile selected in Manufacturing", () => {
+  for (const board of [createEmptyBoard(), createEsp32ReferenceBoard()]) {
+    expect(board.rules).toEqual(getFabProfile(board.meta.fabProfileId));
+  }
+});
 
 test("app icon defaults to primary, persists alternate choices and rejects unknown icons", () => {
   const dir = mkdtempSync(join(tmpdir(), "pancb-icon-"));
@@ -34,7 +42,11 @@ test("workspace preferences survive reopening and leave existing boards alone", 
       showTips: true,
     });
     const project = app.newProject({ dir, name: "Original" });
-    const before = structuredClone(project);
+    expect(project.document.rules).toEqual(createEmptyBoard().rules);
+    const rules = { minAnnularRingMm: 0.13, minHoleToHoleMm: 0.5, autoClipSilk: true };
+    expect(app.applyPatch({ baseRevision: 0, ops: [{ op: "set-rules", rules }] }).ok).toBeTrue();
+    expect(app.saveProject().ok).toBeTrue();
+    const before = structuredClone(app.getProject());
     const visibility = { showToolLabels: false, showShortcuts: false, showTips: false };
     app.saveSettings(visibility);
     app.saveSettings({ defaultFabProfile: "pcbway-4l-std", gridMm: 0.254 });
@@ -47,7 +59,11 @@ test("workspace preferences survive reopening and leave existing boards alone", 
         units: "mil",
         gridMm: 0.254,
       });
-      expect(next.newProject({ name: "New" }).document.rules.profileId).toBe("pcbway-4l-std");
+      expect(next.newProject({ name: "New" }).document).toMatchObject({
+        stackup: { layers: 4 },
+        rules: getFabProfile("pcbway-4l-std"),
+      });
+      expect(next.openProject(dir).document.rules).toMatchObject(rules);
     } finally {
       next.close();
     }

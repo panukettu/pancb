@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test";
 
+import { difference, FillRule, intersect } from "clipper2-ts";
+
+import { toPaths64 } from "../src/shared/art/geometry.ts";
+import { resolveAnchoredArt, textGeometryPolygons } from "../src/shared/art/index.ts";
 import { getFabProfile, runDrc } from "../src/shared/drc/index.ts";
 import { buildFabPackage, inspectFabZip, type GerberLayer } from "../src/shared/export/index.ts";
 import {
@@ -128,6 +132,7 @@ function checkMounts(doc: BoardDocument, id: StarterTemplateId, width: number, h
 }
 
 function checkFabrication(doc: BoardDocument) {
+  expect(doc.rules).toEqual(getFabProfile(doc.meta.fabProfileId));
   const parsed = parseBoardDocument(JSON.parse(serializeBoardDocument(doc)));
   expect(parsed).toMatchObject({ ok: true, readOnly: false });
   const drc = runDrc(doc);
@@ -265,14 +270,98 @@ test("XT30 hub advertises 5V DC only beside J1 and switches that input to the re
   expect(parts["SW1"]?.pinNets).toEqual({ 1: "VIN", 2: "VSW" });
   expect(parts["U1"]?.pinNets).toEqual({ 1: "VSW", 2: "GND", 3: "VSW", 5: "3V3" });
   expect(parts["J4"]?.pinNets).toEqual({ 1: "VSW", 2: "3V3", 3: "GND", 4: "GND" });
-  const label = doc.art.find((a) => a.geometry.kind === "text" && a.geometry.text === "5V DC ONLY");
-  expect(label).toMatchObject({ side: "top", finishRecipe: "silkscreen" });
-  const { layers } = inspectFabZip(
-    buildFabPackage(doc, { target: "jlcpcb", drcErrors: runDrc(doc).errors }).zipBytes,
-  );
-  const silk = Object.values(layers).find((l) => l.fileFunction === "Legend,Top");
-  const ink = silk?.regions.flatMap((r) => r.contours.flat()) ?? [];
-  expect(ink.some((p) => Math.abs(p.x - 11) < 3 && Math.abs(p.y - 30) < 1)).toBe(true);
+});
+
+test.each(["jlcpcb", "pcbway"] as const)(
+  "XT30 hub %s package identifies and orients J1 on the drilled board",
+  (target) => {
+    const doc = createStarterTemplate("power-hub-xt30");
+    doc.meta.fabProfileId = target === "jlcpcb" ? "jlcpcb-2l-std" : "pcbway-2l-std";
+    doc.rules = getFabProfile(doc.meta.fabProfileId);
+    const drc = runDrc(doc, { autoClipSilk: false });
+    expect(drc).toMatchObject({ violations: [], unroutedCount: 0 });
+    const pkg = buildFabPackage(doc, { target, drcErrors: drc.errors });
+    const bom = new TextDecoder().decode(pkg.files[`bom-${target}.csv`]);
+    const row = bom.split("\n").find((l) => l.includes(",J1,"));
+    expect(row).toContain("Amass_XT30UPB-M_Vertical");
+    expect(row).toContain(
+      target === "jlcpcb" ? "Amass XT30UPB-M30.G.Y" : ",J1,Amass,XT30UPB-M30.G.Y,",
+    );
+    const file = target === "jlcpcb" ? "cpl-jlcpcb.csv" : "tht-pcbway.csv";
+    expect(new TextDecoder().decode(pkg.files[file])).toContain("J1,11.000mm,22.000mm,Top,90");
+    const { drills, layers } = inspectFabZip(pkg.zipBytes);
+    const holes = Object.entries(drills).find(([name]) => name.endsWith("-PTH.drl"))![1].holes;
+    expect(holes.filter((h) => h.x === 11)).toEqual([
+      { x: 11, y: 19.5, diameterMm: 1.8 },
+      { x: 11, y: 24.5, diameterMm: 1.8 },
+    ]);
+    const copper = Object.values(layers).find((l) => l.fileFunction === "Copper,L1,Top")!;
+    expect(copper.flashes.filter((p) => p.x === 11).map((p) => p.y)).toEqual([19.5, 24.5]);
+    const silk = Object.values(layers).find((l) => l.fileFunction === "Legend,Top")!;
+    expect(silk.flashes.some((p) => p.x === 11 && p.y < 17 && p.y > 16)).toBe(true);
+    const bevels = silk.draws.filter(
+      ({ start: a, end: b }) => a.x !== b.x && a.y !== b.y && a.x < 15,
+    );
+    expect(bevels).toHaveLength(2);
+    expect(bevels.every((d) => Math.min(d.start.y, d.end.y) > 24.5)).toBe(true);
+  },
+);
+
+function checkHubLabel(doc: BoardDocument, silk: GerberLayer, text: string, x: number, y: number) {
+  const label = doc.art
+    .map((item) => resolveAnchoredArt(doc, item))
+    .find(
+      ({ geometry: g }) =>
+        g.kind === "text" && g.text === text && Math.hypot(g.x - x, g.y - y) < 0.001,
+    );
+  expect(label, `${text} at ${x},${y}`).toMatchObject({ side: "top", finishRecipe: "silkscreen" });
+  if (label?.geometry.kind !== "text") {
+    throw new Error(text);
+  }
+  const glyphs = toPaths64(textGeometryPolygons(label.geometry).polygons);
+  expect(glyphs.length, text).toBeGreaterThan(0);
+  const missing = difference(glyphs, filmPaths(silk, "dark"), FillRule.NonZero);
+  expect(missing, text).toEqual([]);
+  expect(intersect(glyphs, filmPaths(silk, "clear"), FillRule.NonZero), text).toEqual([]);
+}
+
+function filmPaths(silk: GerberLayer, polarity: "dark" | "clear") {
+  return toPaths64(silk.regions.filter((r) => r.polarity === polarity).flatMap((r) => r.contours));
+}
+
+test("actual top Gerber labels every input and output pin with its rail and unclipped sign", () => {
+  const doc = createStarterTemplate("power-hub-xt30");
+  const drc = runDrc(doc, { autoClipSilk: false });
+  expect(drc.violations).toEqual([]);
+  const pkg = buildFabPackage(doc, { target: "jlcpcb", drcErrors: drc.errors });
+  const { layers } = inspectFabZip(pkg.zipBytes);
+  const silk = Object.values(layers).find((l) => l.fileFunction === "Legend,Top")!;
+  checkHubLabel(doc, silk, "5V DC ONLY", 11, 30);
+  for (const [ref, nets] of [
+    ["J1", ["VIN", "GND"]],
+    ["J2", ["VSW", "GND"]],
+    ["J3", ["3V3", "GND"]],
+    ["J4", ["VSW", "3V3", "GND", "GND"]],
+  ] as const) {
+    const part = doc.components.find((c) => c.ref === ref)!;
+    for (const [i, net] of nets.entries()) {
+      const pin = String(i + 1);
+      expect(part.pinNets[pin]).toBe(net);
+      const pad = doc.footprints[part.footprintId]!.pads.find((p) => p.number === pin)!;
+      const { x, y } = resolvePadPosition(part, pad);
+      if (ref === "J1") {
+        expect([x, y]).toEqual([11, net === "VIN" ? 19.5 : 24.5]);
+      }
+      const sign = net === "GND" ? "-" : "+";
+      if (ref === "J4") {
+        checkHubLabel(doc, silk, net, x, 13.2);
+        checkHubLabel(doc, silk, sign, x, 10.5);
+      } else {
+        checkHubLabel(doc, silk, net, ref === "J1" ? 4.4 : 46.5, y);
+        checkHubLabel(doc, silk, sign, ref === "J1" ? 6.9 : 49.5, y);
+      }
+    }
+  }
 });
 
 test("INMP441 left channel drives SD with CHIPEN high and a local supply bypass", () => {

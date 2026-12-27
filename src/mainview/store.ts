@@ -1010,7 +1010,10 @@ async function starterProject(id: StarterChoice) {
   if (rpc) {
     return rpc.request.newProject({ name: "Untitled", templateId: id });
   }
-  return localProject(id === "empty" ? createEmptyBoard() : createStarterTemplate(id));
+  if (id === "empty") {
+    return localProject(createEmptyBoard("Untitled", studio.getState().settings.defaultFabProfile));
+  }
+  return localProject(createStarterTemplate(id));
 }
 export async function loadStarterTemplate(id: StarterChoice) {
   const { project, templatePicker } = studio.getState();

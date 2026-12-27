@@ -26,6 +26,26 @@ Regions with holes use [Gerber cut-ins](https://www.ucamco.com/files/downloads/f
 
 Check plated drills against their lands and verify slot ends, non-plated holes and mouse bites. Check mask clearance, legible silk, paste coverage, zone voids and any artwork that removes copper from a pour. Auto-clipping applies to silk around pads when enabled. Light windows clear the two outer copper layers. Keep inner copper away from the window on four-layer boards. Confirm annular copper on plated board slots and mounting holes. Arrange special processes separately. PanCB does not generate a drill map, via-fill instructions, stitching from a count alone or V-score lines from panel metadata.
 
+## JLCPCB mechanical checks
+
+PanCB uses the **Drilling** and **Traces** tables in [JLCPCB’s rigid PCB capabilities](https://jlcpcb.com/capabilities/pcb-capabilities), checked 2026-12-27. The standard and advanced JLCPCB profiles use the board’s actual FR-4 layer count and copper weight. DRC takes the larger of the saved board rule and the applicable limit below. Opening a board leaves the saved values intact. Rerun DRC on older layouts.
+
+| Feature                                     | Two layers                           | Four layers                          |
+| ------------------------------------------- | ------------------------------------ | ------------------------------------ |
+| Plated through-hole (PTH) radial ring, 1 oz | 0.18 mm minimum, 0.25 mm recommended | 0.15 mm minimum, 0.20 mm recommended |
+| PTH radial ring, 2 oz                       | 0.254 mm                             | 0.254 mm                             |
+| Plated slot width                           | 0.50 mm                              | 0.35 mm                              |
+| Non-plated slot width                       | 1.00 mm                              | 1.00 mm                              |
+| Round non-plated hole diameter              | 0.50 mm                              | 0.50 mm                              |
+| Pad hole to pad hole                        | 0.45 mm                              | 0.45 mm                              |
+| Via hole to via hole                        | 0.20 mm                              | 0.20 mm                              |
+
+The layer-specific PTH values take precedence over the table’s general heading. They cover plated pads, mounting lands and plated slots. DRC measures the narrowest ring, including slot ends, and the distance between drill edges along the complete tool paths, even on a shared terminal. PanCB uses the pad spacing for pairs of plated lands. Mixed pairs and pairs involving non-plated holes keep the board gap because these rows give no separate minimum for them.
+
+JLCPCB specifies a 0.10 mm difference between via land and drill diameters and prefers 0.15 mm. PanCB uses a 0.05 mm radial floor. Standard JLCPCB profiles already require a 0.15 mm via ring and 0.25 mm gap. Advanced profiles require 0.10 mm and 0.20 mm respectively. Routing uses the same via limits. For ring and spacing checks, round copper-only thermal and stitching drills inside a land with a mask opening on the same terminal count as vias. A standalone plated pad still gets the PTH check even if tented.
+
+The recommended 0.50 mm PTH diameter, 0.45 mm annular ring for NPTH pads, preferred 0.20 mm via drill and guidance to make plated slots at least twice as long as wide are design advice. The [checks](../test/jlcpcb-drc.test.ts) enforce the stated minima and board settings. See [generic footprint limits](footprint-geometry.md#through-hole-profile-limits) for affected parts. Check the supplier’s other process conditions separately, including mask color, copper weight, special drills and via filling.
+
 ## Electrical test
 
 The optional `.ipc` file targets [IPC-D-356A](https://webstore.ansi.org/standards/ipc/ipc356a1998) with 80-column records in 0.0001 inch units. Surface contacts get a separate `327` record for each copper layer. On a four-layer board a two-sided SMD pad has both `A01` and `A04` records with the same reference, pin and net. Plated through pads, through vias, plated mounting holes and plated board slots use `317` with `A00`.
@@ -57,8 +77,9 @@ Both vendor BOMs use the catalog manufacturer and order code for datasheet devic
 ## Preflight and limits
 
 - The UI waits for DRC and blocks export during Pan review, on errors or with unrouted connections. The inspector can preview boards with DRC errors. The desktop reruns DRC before writing the ZIP and counts airwires as errors.
-- Export stops for unfilled zones, routes outside the stackup, blind or buried vias, missing footprints and missing through-pad drills. Vendor exports also reject case-insensitive reference collisions and ambiguous assembly references. A stored fill can still be stale. Refill after edits.
-- The target selects file formats. It does not change board rules or layer count. The export report warns about a vendor or layer-count mismatch. Built-in profiles are experimental. The desktop and browser show the warning alongside the ZIP path. Select the matching profile in Manufacturing and rerun DRC before ordering. The default profile applies to new blank desktop boards. Templates supply their own rules.
+- Export stops for unfilled zones, copper or keepouts outside the stackup, blind or buried vias, missing footprints and missing through-pad drills. [Recover older two-layer projects on a copy](saving.md#recovering-inner-copper-on-a-two-layer-board). Live DRC flags case-insensitive reference collisions. Vendor exports also reject those collisions and ambiguous assembly references. A stored fill can still be stale. Refill after edits.
+- The target selects file formats. It does not change board rules or layer count. The export report warns about a vendor or layer-count mismatch. Built-in profiles are experimental. The desktop and browser show the warning alongside the ZIP path. Select the matching profile in Manufacturing and rerun DRC before ordering.
+- New blank boards in Studio use the profile selected in Settings. Starter templates use the two-layer JLCPCB standard profile regardless of that preference. Its defaults include a 0.15 mm base ring, 0.25 mm base hole spacing and silk auto-clipping off. Opening a project preserves its saved rules, including custom limits and clipping.
 - The inspector shows the outer surfaces and reads placement arrows from the selected ZIP’s CPL. The PCBWay overlay shows only SMD placements. Generic ZIPs have no CPL. Inspect inner layers and actual CSVs independently. Gerbonara 1.6.3 may require manual assignment of GKO as the outline. Local parsing and DRC cannot confirm vendor acceptance, sourcing or assembly orientation.
 
-Vendor guidance checked on 2026-12-17.
+Export file guidance checked on 2026-12-17.

@@ -10,7 +10,19 @@ Choose a 3.3 V OLED module with pins GND, VCC, SCL, SDA in order. J2 follows the
 
 ## XT30 Power Hub
 
-Supply **regulated 5 V DC only** (4.75–5.25 V) at J1. Check pin 1 for VIN and pin 2 for ground. Never connect a multi-cell pack directly. SW1 passes the input through to J2 and J4 pin 1 as VSW. U1 feeds J3 and J4 pin 2 at 3.3 V. J4 pins 3 and 4 are ground.
+Supply **regulated 5 V DC only** (4.75–5.25 V) at J1. Never connect a multi-cell pack directly. The hub has no reverse-polarity protection.
+
+Fit **Amass XT30UPB-M30.G.Y** from the top. With the board title upright, align the two bevels in the mating opening with the upper end of the silk outline. The square end with the molded `+` faces the lower pin-one dot. The two holes allow the part to be soldered either way. Check the key and cable polarity before applying power. The [Amass drawing and PCB layout](footprint-geometry.md#amass-xt30) show how to identify the contacts.
+
+| Connector | Position in top view         | Connection                     |
+| --------- | ---------------------------- | ------------------------------ |
+| J1        | Lower pin 1 at (11, 19.5) mm | VIN +                          |
+| J1        | Upper pin 2 at (11, 24.5) mm | GND −                          |
+| J2        | Lower pin 1, upper pin 2     | VSW + (5 V through SW1), GND − |
+| J3        | Lower pin 1, upper pin 2     | 3V3 + (U1 output), GND −       |
+| J4        | Pins 1–4 from left to right  | VSW +, 3V3 +, GND −, GND −     |
+
+The hub's placement file rotates J1 by 90° about (11, 22) mm. Compare the top legend and copper with the plated drill file before ordering. Existing projects keep their embedded footprints. Recheck saved designs that list XT30U-M or have 2.2 mm holes.
 
 Budget 100 mA total on 3.3 V including the indicator at room temperature. At 5.25 V in and 3.3 V out, the regulator dissipates about 0.20 W at this load. Check temperature in the intended enclosure. Size the switched load for the switch, traces and terminals.
 

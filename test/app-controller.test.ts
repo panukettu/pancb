@@ -228,6 +228,48 @@ test("patches commit once, reject stale revisions and preserve future schemas", 
   expect(loadProject(dir).document.schemaVersion).toBe(99);
 });
 
+test("a two-layer board with saved inner copper opens read-only without replaying a stale journal", async () => {
+  const { document } = app.newProject({ dir, name: "Original" });
+  const board = join(dir, "board.pancb.json");
+  const journal = join(dir, ".pancb-journal.json");
+  const old = JSON.stringify(document);
+  const saved = structuredClone(document);
+  saved.revision = 8;
+  saved.nets.push({ id: "GND", name: "GND", netClass: "power" });
+  saved.routes.tracks.push({
+    id: "inner",
+    netId: "GND",
+    layer: "In1.Cu",
+    widthMm: 0.3,
+    kind: "line",
+    start: { x: 10, y: 10 },
+    end: { x: 20, y: 10 },
+  });
+  const raw = JSON.stringify(saved);
+  writeFileSync(board, raw);
+  writeFileSync(journal, old);
+  const inspected = app.openProject(dir);
+  expect(inspected.readOnly).toBeTrue();
+  expect(inspected.readOnlyReason).toMatch(/inner.*four-layer/i);
+  expect(inspected.document).toEqual(saved);
+  expect(app.runDrc().violations).toContainEqual(
+    expect.objectContaining({
+      code: "invalid-stackup",
+      severity: "error",
+      itemIds: ["inner"],
+      layer: "In1.Cu",
+    }),
+  );
+  expect(app.applyPatch({ ...rename, baseRevision: 8 })).toMatchObject({ code: "read-only" });
+  expect(app.saveProject().ok).toBeFalse();
+  expect(() => saveBoardAtomic(dir, document)).toThrow(/read-only/i);
+  await expect(app.exportFab({ target: "generic", allowDrcOverride: true })).rejects.toThrow(
+    /In1.Cu/,
+  );
+  expect(readFileSync(board, "utf8")).toBe(raw);
+  expect(readFileSync(journal, "utf8")).toBe(old);
+});
+
 test("external board replacement publishes the new project and fresh DRC", async () => {
   const { document } = app.newProject({ name: "Local", dir });
   writeFileSync(join(dir, "board.pancb.json"), JSON.stringify({ ...document, revision: 5 }));
@@ -337,6 +379,29 @@ test("board-only Dial export writes a round-trippable STEP", async () => {
   expect(report.roundtripOk).toBe(true);
   expect(readFileSync(outputPath, "utf8")).toContain("Board_FR4");
 }, 15_000);
+
+test("live DRC locates case-insensitive duplicate references and clears after repair on reopen", async () => {
+  const { document } = app.newProject({ dir, name: "Refs", templateId: "half-breadboard-usbc" });
+  const first = document.components.find((c) => c.ref === "R1")!;
+  const second = document.components.find((c) => c.ref === "R2")!;
+  const change = {
+    op: "update-component" as const,
+    id: second.id,
+    patch: { ref: "r1", dnp: true },
+  };
+  expect(app.applyPatch({ baseRevision: 0, ops: [change] }).ok).toBeTrue();
+  const report = await drcFor(1);
+  expect(report?.violations).toMatchObject([
+    { code: "duplicate-reference", severity: "error", x: second.x, y: second.y },
+  ]);
+  expect(report?.violations[0]?.itemIds.toSorted()).toEqual([first.id, second.id].toSorted());
+  expect(app.openProject(dir).readOnly).toBeFalse();
+  await expect(app.exportFab({ target: "jlcpcb" })).rejects.toThrow("DRC blocked");
+  const repair = { ...change, patch: { ref: "R2" } };
+  expect(app.applyPatch({ baseRevision: 1, ops: [repair] }).ok).toBeTrue();
+  expect((await drcFor(2))?.violations).toEqual([]);
+  expect((await app.exportFab({ target: "jlcpcb" })).drcErrors).toBe(0);
+});
 
 test("Dial fab preflight blocks errors until overridden and writes each ZIP member", async () => {
   createProject(dir, createDialReferenceBoard());

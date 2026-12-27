@@ -1,9 +1,16 @@
-import type { BodyPrimitive3D, EmbeddedFootprint, IpcDensity } from "../../types.ts";
+import type {
+  BodyPrimitive3D,
+  EmbeddedFootprint,
+  FootprintGraphic,
+  IpcDensity,
+} from "../../types.ts";
 import { type Shroud, mouthCutout, shroudModel } from "./connector-shroud.ts";
 import {
   COLORS,
   DENSITY_PARAM,
   IPC_THT,
+  SILK_BODY_OFFSET,
+  SILK_WIDTH,
   type FootprintFamily,
   type FootprintParams,
   type Size,
@@ -16,8 +23,10 @@ import {
   densityOf,
   enumNumber,
   fmt,
+  npthPad,
   num,
   pick,
+  pin1Dot,
   text,
   thtLand,
   thtPad,
@@ -25,65 +34,99 @@ import {
 
 const XT30_YELLOW = "#f2c229";
 const XT30_PITCH = 5;
-const XT30_DRILL = 2.2;
-const XT30_PAD = 3.8;
-const XT30_BODY: Size = { w: 10.2, h: 5.2 };
-const XT30_TALL = 8;
-const XT30_LONG = 10.5;
-const XT30_WALL = 0.8;
-const BULLET: Record<string, number> = { male: 2, female: 3 };
+const XT30_DRILL = 1.8;
+const XT30_PAD: Size = { w: 3.8, h: 3.8 };
+const UPB_BODY: Size = { w: 10.2, h: 5.6 };
 
-function xt30Shroud(vertical: boolean): Shroud {
-  const base = { wall: XT30_WALL, color: XT30_YELLOW };
+function xt30Shroud(vertical: boolean, male: boolean): Shroud {
+  const base = { wall: 0.8, color: XT30_YELLOW };
   if (vertical) {
-    return { ...base, at: { x: 0, y: 0 }, size: XT30_BODY, height: XT30_TALL, mouth: "top" };
+    return { ...base, at: { x: 0, y: 0 }, size: UPB_BODY, height: male ? 10.7 : 9.4, mouth: "top" };
   }
-  const back = XT30_PAD / 2 + 0.6;
+  const length = male ? 13.95 : 14.9;
+  const front = male ? 13.05 : 14;
   return {
     ...base,
-    at: { x: 0, y: back - XT30_LONG / 2 },
-    size: { w: XT30_BODY.w, h: XT30_LONG },
-    height: XT30_BODY.h,
+    at: { x: 0, y: length / 2 - front },
+    size: { w: 13.3, h: length },
+    height: 5.15,
     mouth: "front",
   };
 }
 
-/** Bevelled corner fillers turn the rectangular cavity into the polarising D profile. */
-function xt30Keys(s: Shroud): BodyPrimitive3D[] {
-  const inset = s.size.w / 2 - s.wall - 0.5;
+function xt30Keys(s: Shroud, keySide: number): BodyPrimitive3D[] {
+  const x = keySide * (s.size.w / 2 - s.wall - 0.5);
   return [-1, 1].map((sign, i) => {
     const name = `d-key-${i + 1}`;
     if (s.mouth === "top") {
-      const at = { x: sign * inset, y: s.at.y - s.size.h / 2 + s.wall + 0.5 };
+      const at = { x, y: sign * (s.size.h / 2 - s.wall - 0.5) };
       const size = { w: 1.6, h: 0.9 };
-      return box3d({ at, z: 0, size, dz: s.height, rotDeg: sign * 45, color: s.color, name });
+      return box3d({ at, z: 0, size, dz: s.height, rotDeg: -sign * 45, color: s.color, name });
     }
-    const at = { x: sign * inset, y: s.at.y };
+    const at = { x, y: s.at.y };
     const size = { w: 1, h: s.size.h - s.wall };
-    return box3d({ at, z: s.height - s.wall - 1, size, dz: 1, color: s.color, name });
+    const z = sign < 0 ? s.wall : s.height - s.wall - 1;
+    return box3d({ at, z, size, dz: 1, color: s.color, name });
   });
+}
+
+function xt30Legend(shroud: Shroud, keySide: number): FootprintGraphic[] {
+  const x = shroud.size.w / 2 + SILK_BODY_OFFSET;
+  const dot = pin1Dot({ x: -keySide * (x + 0.3), y: 0 });
+  if (shroud.mouth === "front") {
+    return [dot];
+  }
+  const y = UPB_BODY.h / 2 + SILK_BODY_OFFSET;
+  const bevel = UPB_BODY.h / 4;
+  const points = [
+    { x: -x, y: -y },
+    { x: x - bevel, y: -y },
+    { x, y: bevel - y },
+    { x, y: y - bevel },
+    { x: x - bevel, y },
+    { x: -x, y },
+  ];
+  return [{ layer: "F.SilkS", kind: "polygon", points, widthMm: SILK_WIDTH }, dot];
+}
+
+function xt30Pads(xs: number[], vertical: boolean, male: boolean) {
+  const pads = xs.map((x, i) =>
+    thtPad({ number: String(i + 1), at: { x, y: 0 }, size: XT30_PAD, drill: XT30_DRILL }),
+  );
+  if (vertical) {
+    return pads;
+  }
+  const y = male ? -10 : -5;
+  return [...pads, ...centered(2, 11).map((x) => npthPad({ at: { x, y }, drill: 1.1 }))];
+}
+
+function xt30Name(vertical: boolean, male: boolean) {
+  const series = vertical ? "XT30UPB" : "XT30PW";
+  return `${series}-${male ? "M" : "F"}`;
 }
 
 function generateXt30(params: FootprintParams): EmbeddedFootprint {
   const vertical = text(params, "style") === "vertical";
-  const gender = text(params, "gender");
-  const shroud = xt30Shroud(vertical);
-  const xs = centered(2, XT30_PITCH);
-  const size = { w: XT30_PAD, h: XT30_PAD };
-  const part = `${vertical ? "XT30U" : "XT30PW"}-${gender === "male" ? "M" : "F"}`;
-  const shell = { pin: pick(BULLET, gender), pinColor: COLORS.gold, round: true, latch: false };
+  const male = text(params, "gender") === "male";
+  const shroud = xt30Shroud(vertical, male);
+  const keySide = !vertical && male ? -1 : 1;
+  const xs = centered(2, XT30_PITCH).map((x) => keySide * x);
+  const part = xt30Name(vertical, male);
+  const malePin = vertical ? 2.15 : 2;
+  const pin = male ? malePin : 3;
+  const shell = { pin, pinColor: COLORS.gold, round: true, latch: false };
   return assembleFootprint({
     name: `Amass_${part}_${vertical ? "Vertical" : "Horizontal"}`,
     family: "amass-xt30u",
     packageKey: `amass-${part.toLowerCase()}`,
     mount: "tht",
-    pads: xs.map((x, i) =>
-      thtPad({ number: String(i + 1), at: { x, y: 0 }, size, drill: XT30_DRILL }),
-    ),
+    pads: xt30Pads(xs, vertical, male),
     body: { size: shroud.size, at: shroud.at, height: shroud.height, color: XT30_YELLOW },
-    detailed: [...shroudModel({ ...shell, shroud, xs }), ...xt30Keys(shroud)],
+    detailed: [...shroudModel({ ...shell, shroud, xs }), ...xt30Keys(shroud, keySide)],
+    thtLead: { lengthMm: 3, diameterMm: vertical && !male ? undefined : 1.6 },
     courtyardExcess: 0.25,
-    pin1Mark: true,
+    silk: !vertical,
+    graphics: xt30Legend(shroud, keySide),
     cutoutTools: [mouthCutout(shroud, "xt30-plug")],
   });
 }
@@ -305,7 +348,18 @@ export const POWER_FAMILIES: FootprintFamily[] = [
     label: "Amass XT30 power connector",
     group: "connectors",
     mount: "tht",
-    keywords: ["amass", "xt30", "xt30u", "xt30pw", "battery", "lipo", "power", "5.00", "5mm"],
+    keywords: [
+      "amass",
+      "xt30",
+      "xt30u",
+      "xt30upb",
+      "xt30pw",
+      "battery",
+      "lipo",
+      "power",
+      "5.00",
+      "5mm",
+    ],
     params: [
       { key: "style", kind: "enum", default: "vertical", options: ["vertical", "right-angle"] },
       { key: "gender", kind: "enum", default: "male", options: ["male", "female"] },

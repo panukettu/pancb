@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 
+import { boardVoids } from "../src/mainview/canvas2d/webgl-renderer.ts";
 import { contextActions, hangerOps, holeOps, slotOps } from "../src/mainview/studio/actions.ts";
 import { runDrc } from "../src/shared/drc/index.ts";
 import {
@@ -7,6 +8,7 @@ import {
   emitGerberLayers,
   emitIpc356,
   emitKicadPcb,
+  emitSvg,
   parseExcellon,
   parseGerber,
 } from "../src/shared/export/index.ts";
@@ -107,13 +109,56 @@ test("slot width, outline, crossing slots and nearby holes are checked over the 
   const first = apply(doc, slotOps(doc, center));
   expect(errors(first)).toEqual([]);
   expect(errors(apply(first, slotOps(first, center, 90)))).toContain("hole-to-hole");
-  expect(errors(apply(first, holeOps(first, { x: 20, y: 21.4 }, 1)))).toContain("hole-to-hole");
-  expect(errors(apply(first, holeOps(first, { x: 20, y: 21.5 }, 1)))).toEqual([]);
+  expect(errors(apply(first, holeOps(first, { x: 20, y: 21.24 }, 1)))).toContain("hole-to-hole");
+  expect(errors(apply(first, holeOps(first, { x: 20, y: 21.25 }, 1)))).toEqual([]);
 });
 
 test("the hanger's breakaway slots reach the outline without overcutting it", () => {
   const doc = createEmptyBoard();
-  expect(errors(apply(doc, hangerOps(doc)))).toEqual([]);
+  const hanger = apply(doc, hangerOps(doc));
+  expect(errors(hanger)).toEqual([]);
+  const { holes, slots } = parseExcellon(emitExcellonFiles(hanger).npth);
+  expect(boardVoids(hanger, [])).toHaveLength(holes.length + slots.length);
+  expect(emitSvg(hanger).match(/<circle /gu)).toHaveLength(holes.length);
+  expect(exportSpecctraDsn(hanger)).toContain("(circle F.Cu 800 32000 40000)");
+});
+
+test("DSN reserves each rotated perforation separately, including edge clearance on every layer", () => {
+  const doc = createEmptyBoard();
+  doc.stackup.layers = 4;
+  doc.rules.minCopperToEdgeMm = 0.55;
+  doc.board.panelFeatures.push({
+    id: "bridge",
+    kind: "mouse-bite",
+    x: 8,
+    y: 10,
+    widthMm: 4,
+    heightMm: 1,
+    rotDeg: 90,
+    holeCount: 3,
+    holePitchMm: 1,
+    holeDiameterMm: 0.4,
+  });
+  const dsn = exportSpecctraDsn(doc);
+  for (const layer of ["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"]) {
+    const circles = [
+      ...dsn.matchAll(/\(keepout "([^"]+)" \(circle (\S+) (\d+) (\d+) (\d+)\)\)/gu),
+    ].filter((m) => m[2] === layer);
+    expect(new Set(circles.map((m) => m[1])).size).toBe(3);
+    expect(circles.map((m) => m.slice(3).map(Number))).toEqual([
+      [1200, 8000, 9000],
+      [1200, 8000, 10000],
+      [1200, 8000, 11000],
+    ]);
+  }
+  doc.rules.minClearanceMm = 0.6;
+  expect(exportSpecctraDsn(doc)).toContain("(circle F.Cu 400 8000 9000)");
+});
+
+test("DSN ignores a stale land diameter on an unplated mounting hole", () => {
+  const doc = createEmptyBoard();
+  doc.board.mountingHoles.push({ id: "H1", ...center, drillMm: 2, padMm: 4, plated: false });
+  expect(exportSpecctraDsn(doc)).toContain('(keepout "H1" (circle F.Cu 2000 20000 20000))');
 });
 
 test("plated slots keep a ring on copper and mask and a single oval plated drill", () => {
@@ -178,11 +223,11 @@ test("each panel perforation is a non-plated drill for DRC and export", () => {
     rotDeg: 90,
     holeCount: 3,
     holePitchMm: 1,
-    holeDiameterMm: 0.4,
+    holeDiameterMm: 0.5,
   };
   doc.board.panelFeatures = [bites];
   expect(errors(doc)).toEqual([]);
-  expect(errors(apply(doc, holeOps(doc, { x: 20, y: 21.75 }, 0.4)))).toContain("hole-to-hole");
+  expect(errors(apply(doc, holeOps(doc, { x: 20, y: 21.74 }, 0.5)))).toContain("hole-to-hole");
   expect(parseExcellon(emitExcellonFiles(doc).npth).holes.map((h) => h.y)).toEqual([19, 20, 21]);
   expect(emitKicadPcb(doc).match(/np_thru_hole circle/g)).toHaveLength(3);
   bites.y = 1.1;

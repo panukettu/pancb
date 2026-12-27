@@ -11,7 +11,7 @@ import type {
 } from "../../types.ts";
 import { edgeCuts } from "../art/edge-cuts.ts";
 import { resolvePadNetId } from "../footprints/pads.ts";
-import { boardDrills, SLOT_RING_MM } from "../model/geometry.ts";
+import { holeDiameter, mouseBites, SLOT_RING_MM } from "../model/geometry.ts";
 import {
   clearance,
   contourPoints,
@@ -129,13 +129,29 @@ function boundaries(doc: BoardDocument) {
   return [bounds, ...rings];
 }
 
+function drillKeepouts(doc: BoardDocument, edge: number) {
+  const holes = doc.board.mountingHoles;
+  const ids = new Set([...holes, ...doc.board.slots, ...doc.keepouts].map((item) => item.id));
+  const bites = doc.board.panelFeatures.flatMap((feature) =>
+    mouseBites(feature).map((hole, index) => {
+      let id = `${feature.id}-${index + 1}`;
+      while (ids.has(id)) {
+        id += "_";
+      }
+      ids.add(id);
+      return { id, point: hole, diameter: hole.drillMm + 2 * edge };
+    }),
+  );
+  const layers = copperLayers(doc);
+  const mounts = holes.map((h) => ({ id: h.id, point: h, diameter: holeDiameter(h) }));
+  return [...mounts, ...bites].flatMap(({ id, point, diameter }) =>
+    layers.map((l) => `(keepout ${quote(id)} (circle ${l} ${um(diameter)} ${xy(point)}))`),
+  );
+}
+
 function mechanicalKeepouts(doc: BoardDocument) {
   const layers = copperLayers(doc);
-  const holes = boardDrills(doc.board).flatMap((h) => {
-    const diameter = um(Math.max(h.padMm ?? 0, h.drillMm));
-    return layers.map((l) => `(keepout ${quote(h.id)} (circle ${l} ${diameter} ${xy(h)}))`);
-  });
-  const edge = doc.rules.minCopperToEdgeMm - doc.rules.minClearanceMm;
+  const edge = Math.max(0, doc.rules.minCopperToEdgeMm - doc.rules.minClearanceMm);
   const slots = doc.board.slots.flatMap((slot) => {
     const extra = Math.max(edge, slot.plated ? SLOT_RING_MM : 0);
     const paths = stroke([slot.start, slot.end], slot.widthMm + 2 * extra);
@@ -143,7 +159,7 @@ function mechanicalKeepouts(doc: BoardDocument) {
       layers.map((l) => `(keepout ${quote(slot.id)} (polygon ${l} 0 ${coords(ring)}))`),
     );
   });
-  return [...holes, ...slots];
+  return [...drillKeepouts(doc, edge), ...slots];
 }
 
 function structure(doc: BoardDocument, vias: Map<string, Via>) {

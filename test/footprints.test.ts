@@ -568,23 +568,57 @@ describe("connector families", () => {
     }
   });
 
-  test("Amass XT30 has two heavy PTH pads 5.00 mm apart under a yellow housing", () => {
-    for (const style of ["vertical", "right-angle"]) {
-      for (const gender of ["male", "female"]) {
-        const fp = generateFootprint("amass-xt30u", { style, gender });
-        expect(errorsOf(fp)).toEqual([]);
-        expect(fp.pads.map((pad) => [pad.mount, pad.drillMm, pad.widthMm])).toEqual([
-          ["tht", 2.2, 3.8],
-          ["tht", 2.2, 3.8],
-        ]);
-        expect(fp.pads[1]!.x - fp.pads[0]!.x).toBeCloseTo(5, 6);
-        expect(colorsOf(fp).has("#f2c229")).toBe(true);
-        expect(
-          fp.model3d.detailed.filter((part) => part.name?.startsWith("contact-")),
-        ).toHaveLength(2);
-      }
+  test.each(["male", "female"])("Amass XT30UPB %s uses the vertical keyed PCB layout", (gender) => {
+    const fp = generateFootprint("amass-xt30u", { style: "vertical", gender });
+    const male = gender === "male";
+    expect(errorsOf(fp)).toEqual([]);
+    expect(fp.name).toBe(male ? "Amass_XT30UPB-M_Vertical" : "Amass_XT30UPB-F_Vertical");
+    expect(
+      fp.pads.map((pad) => [pad.number, pad.x, pad.y, pad.mount, pad.drillMm, pad.widthMm]),
+    ).toEqual([
+      ["1", -2.5, 0, "tht", 1.8, 3.8],
+      ["2", 2.5, 0, "tht", 1.8, 3.8],
+    ]);
+    expect(colorsOf(fp).has("#f2c229")).toBe(true);
+    const { detailed, envelopes } = fp.model3d;
+    expect(detailed.filter((part) => part.name?.startsWith("contact-"))).toHaveLength(2);
+    if (male) {
+      expect(detailed.find((p) => p.name === "lead-1")).toMatchObject({ radiusMm: 0.8, z: -3 });
+      expect(detailed.find((p) => p.name === "contact-1")).toMatchObject({ radiusMm: 1.075 });
     }
+    expect(envelopes[0]).toMatchObject({ dx: 10.2, dy: 5.6, z: -3 });
+    expect(fp.model3d.bodyHeightMm).toBe(male ? 10.7 : 9.4);
+    const keys = detailed.filter((part) => part.name?.startsWith("d-key-"));
+    expect(keys.map((k) => [Math.sign(k.x), Math.sign(k.y)])).toEqual([
+      [1, -1],
+      [1, 1],
+    ]);
   });
+
+  test.each(["male", "female"])(
+    "Amass XT30PW %s has separate support holes and polarized contacts",
+    (gender) => {
+      const fp = generateFootprint("amass-xt30u", { style: "right-angle", gender });
+      const male = gender === "male";
+      const y = male ? -10 : -5;
+      const positive = male ? 2.5 : -2.5;
+      expect(errorsOf(fp)).toEqual([]);
+      expect(fp.pads.map((p) => [p.mount, p.number, p.x, p.y, p.drillMm])).toEqual([
+        ["tht", "1", positive, 0, 1.8],
+        ["tht", "2", -positive, 0, 1.8],
+        ["npth", "", -5.5, y, 1.1],
+        ["npth", "", 5.5, y, 1.1],
+      ]);
+      expect(fp.model3d.detailed.filter((part) => part.name?.startsWith("contact-"))).toHaveLength(
+        2,
+      );
+      const envelope = fp.model3d.envelopes[0]!;
+      expect(envelope).toMatchObject({ dx: 13.3, dy: male ? 13.95 : 14.9, z: -3 });
+      expect(primitiveBounds(envelope).minY).toBeCloseTo(male ? -13.05 : -14, 5);
+      expect(fp.model3d.detailed.find((p) => p.name === "lead-1")).toMatchObject({ radiusMm: 0.8 });
+      expect(colorsOf(fp).has("#f2c229")).toBe(true);
+    },
+  );
 
   const USB_C_CONTACTS: [string, number, number][] = [
     ["6", 6, 10],

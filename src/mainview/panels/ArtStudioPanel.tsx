@@ -1,18 +1,11 @@
 import { useState } from "react";
 
 import { bboxCenter } from "../../shared/art/geometry.ts";
-import { generateHangerTabFeature, importSanitizedSvg } from "../../shared/art/index.ts";
+import { importSanitizedSvg } from "../../shared/art/index.ts";
 import { contourBBox } from "../../shared/model/index.ts";
-import type {
-  ArtGeometry,
-  ArtItem,
-  BoardOp,
-  BoardSide,
-  ClosedContour,
-  FinishRecipe,
-  Point2D,
-} from "../../types.ts";
+import type { ArtGeometry, ArtItem, BoardSide, FinishRecipe, Point2D } from "../../types.ts";
 import { attempt, recipes, studio, useStudioStore } from "../store.ts";
+import { hangerOps } from "../studio/actions.ts";
 import { Choice, Field, Position, Toggle } from "./InspectorPanel.tsx";
 
 interface Style {
@@ -147,47 +140,8 @@ function Svg(style: Style) {
     </>
   );
 }
-function tabOutline(shape: ClosedContour, tab: Point2D[], y: number) {
-  const { edges, start } = shape;
-  const index = edges.findIndex(
-    (e, i) => e.kind === "line" && e.to.y === y && (edges[i - 1]?.to ?? start).y === y,
-  );
-  const from = edges[index - 1]?.to ?? start;
-  const to = edges[index]?.to;
-  const { x } = bboxCenter(contourBBox(shape));
-  if (!to || Math.min(from.x, to.x) > x - 7 || Math.max(from.x, to.x) < x + 7) {
-    throw new Error("Hanger requires a 14 mm straight top edge");
-  }
-  const path = [...tab.slice(1), ...tab.slice(0, 1)];
-  const points = from.x > to.x ? path : path.toReversed();
-  const insert = points.map((p) => ({ kind: "line" as const, to: p }));
-  return { start, edges: edges.toSpliced(index, 0, ...insert) };
-}
 function hanger() {
-  const { outline } = studio.doc.board;
-  const bounds = contourBBox(outline);
-  const { x } = bboxCenter(bounds);
-  const y = bounds.maxY;
-  const tab = generateHangerTabFeature({
-    id: crypto.randomUUID(),
-    x,
-    y,
-    rotDeg: 0,
-    widthMm: 14,
-    heightMm: 9,
-    bitePitchMm: Math.max(0.8, studio.doc.rules.minHoleToHoleMm + 0.55),
-  });
-  const ops: BoardOp[] = [
-    { op: "set-outline", outline: tabOutline(outline, tab.outline, y) },
-    { op: "add-panel-feature", feature: tab.tab },
-  ];
-  for (const hole of tab.drills) {
-    ops.push({ op: "add-mounting-hole", hole });
-  }
-  for (const slot of tab.slots) {
-    ops.push({ op: "add-slot", slot });
-  }
-  studio.edit(ops);
+  studio.edit(hangerOps(studio.doc));
 }
 export function ArtStudioPanel() {
   const { selection } = useStudioStore();

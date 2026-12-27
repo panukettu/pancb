@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { getFabProfile, runDrc, createDrcRunner } from "../src/shared/drc/index.ts";
+import { FAB_PROFILES, runDrc, createDrcRunner } from "../src/shared/drc/index.ts";
 import { emitGerberLayers, emitKicadPcb, parseGerber } from "../src/shared/export/index.ts";
 import { generateFootprint, type FootprintParams } from "../src/shared/footprints/index.ts";
 import { createComponent, createEmptyBoard } from "../src/shared/model/index.ts";
@@ -62,7 +62,8 @@ test("mask dams use the actual opening sides and margins even when pads share a 
   const b = fp.pads[1]!;
   component.pinNets = { "1": "A", "2": "A" };
   component.side = "bottom";
-  b.x = a.x + a.widthMm + 0.07;
+  b.x = a.x;
+  b.y = a.y + a.heightMm + 0.07;
   b.layers = ["F.Cu", "B.Mask"];
   const runner = createDrcRunner();
   expect((await runner.run(doc))?.errors).toBe(0);
@@ -77,7 +78,7 @@ test("mask dams use the actual opening sides and margins even when pads share a 
   b.maskExpandMm = 0;
   b.number = a.number;
   expect(errors(doc)).toEqual(["mask-sliver"]);
-  b.x = a.x;
+  b.y = a.y;
   expect(errors(doc)).toEqual([]);
   b.number = "2";
   expect(errors(doc)).toEqual(["mask-sliver"]);
@@ -103,6 +104,13 @@ test("USB-C dual rows are centered and the shield and pegs clear contacts and mi
     for (const mount of ["hybrid", "smd", "tht", "mid-mount"]) {
       const { doc, fp } = placed("usb-c", { pins, mount });
       expect(errors(doc), fp.name).toEqual([]);
+      if (mount === "tht") {
+        const contacts = fp.pads.filter((p) => p.mount === "tht" && !p.slotLengthMm);
+        expect(contacts).toHaveLength(pins === "16" ? 12 : Number(pins));
+        for (const pad of contacts) {
+          expect(pad).toMatchObject({ widthMm: 0.76, heightMm: 0.76, drillMm: 0.4 });
+        }
+      }
       if (Number(pins) >= 20) {
         const b = fp.pads.filter((p) => p.number.startsWith("B"));
         expect(b[0]!.x).toBe(-b.at(-1)!.x);
@@ -111,17 +119,22 @@ test("USB-C dual rows are centered and the shield and pegs clear contacts and mi
   }
 });
 
-test("PicoBlade through headers fit the 53047 and 53048 drill pattern with standard rings", () => {
+test("PicoBlade 53047 and 53048 meet both 1 oz JLCPCB ring limits and fall short at 2 oz", () => {
   for (const style of ["vertical", "right-angle"]) {
     for (const density of densities) {
       const { doc, fp } = placed("molex-picoblade", { style, mount: "tht", pins: "4", density });
-      doc.rules = getFabProfile("jlcpcb-2l-std");
       expect(errors(doc)).toEqual([]);
-      expect(fp.pads.map((p) => [p.x, p.drillMm])).toEqual([
-        [-1.875, 0.5],
-        [-0.625, 0.5],
-        [0.625, 0.5],
-        [1.875, 0.5],
+      const fourLayer = createEmptyBoard("PicoBlade", "jlcpcb-4l-std");
+      fourLayer.footprints = doc.footprints;
+      fourLayer.components = doc.components;
+      expect(errors(fourLayer)).toEqual([]);
+      fourLayer.stackup.copperOz = 2;
+      expect(errors(fourLayer)).toEqual(Array(4).fill("annular-ring"));
+      expect(fp.pads.map((p) => [p.x, p.widthMm, p.heightMm, p.drillMm])).toEqual([
+        [-1.875, 1, 1.3, 0.5],
+        [-0.625, 1, 1.3, 0.5],
+        [0.625, 1, 1.3, 0.5],
+        [1.875, 1, 1.3, 0.5],
       ]);
     }
   }
@@ -132,9 +145,14 @@ test("Kailh MX socket preserves the prescribed bores and flags incompatible hole
   expect(fp.pads.filter((p) => p.mount === "npth").map((p) => p.drillMm)).toEqual([
     4, 1.7, 1.7, 3.05, 3.05,
   ]);
+  for (const { profileId } of Object.values(FAB_PROFILES)) {
+    const board = createEmptyBoard("MX", profileId);
+    board.footprints = doc.footprints;
+    board.components = doc.components;
+    expect(errors(board), profileId).toEqual([]);
+  }
+  doc.rules.minHoleToHoleMm = 0.5;
   expect(errors(doc)).toEqual(["hole-to-hole"]);
-  doc.rules = getFabProfile("jlcpcb-2l-std");
-  expect(errors(doc)).toEqual([]);
 });
 
 test("a wide NPTH mask opening can violate the dam even when the bores are far apart", () => {
