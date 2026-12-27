@@ -83,6 +83,10 @@ In the unrotated top view, the LED and diode maps put cathode K on left pad 1 an
 
 Screw terminals and JST contacts count left to right from rectangular pad 1. The numbered connector maps use passive contacts. Check mating orientation and assign each net explicitly, including any power and ground connections.
 
+Both `jst` with series `XH` and `jst-xh` use 2.50 mm pitch. The [JST drawing](https://www.jst.com/wp-content/uploads/2021/01/eXH.pdf#page=3) shows the vertical `B*B-XH-A` and side-entry `S*B-XH-A` without locating bosses. The side-entry face is 9.2 mm from the pin row. The shorter -1 variant (7.6 mm) needs a different outline. Check the finished hole tolerance with your fabricator.
+
+The castellated module family excludes the [ESP32-C3-MINI-1](https://documentation.espressif.com/esp32-c3-mini-1_datasheet_en.pdf#page=38). It needs the Espressif land pattern with underside grounds and an antenna keepout.
+
 ### Horizontal axial diode presets
 
 Searches for `DO-35` and `DO-41` return matching [manufacturer devices](device-catalog.md#common-bjts-and-diodes) and board maps. Search for `axial` separately to customize the dimensions of a raw footprint. Select the board map by `partId`, for example `diode-do-41-k1`, for the polarized preset without a fixed MPN. The raw family defaults to an unpolarized footprint. Check pitch when comparing results. The DO-35 board map uses 10.16 mm and the 1N4148-TAP device uses 7.62 mm.
