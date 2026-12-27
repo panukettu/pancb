@@ -79,7 +79,7 @@ Search by function and size, for example `1206 resistor` or `0805 MLCC`. For `12
 | `jst-ph-2-vertical`, `jst-xh-4-vertical` | Vertical through-hole [PH](https://www.jst-mfg.com/product/pdf/eng/ePH.pdf) at 2.00 mm and [XH](https://www.jst-mfg.com/product/pdf/eng/eXH.pdf) at 2.50 mm. Choose 2, 3, 4 or 6 contacts. |
 | `test-pad`                               | One exposed probe contact on land 1.                                                                                                                                                       |
 
-In the unrotated top view, the LED and diode maps put cathode K on left pad 1 and anode A on right pad 2. Check the actual polarity markings before assembly. The SOD-523 map fixes density at `N` because `M` leaves only 0.021 mm between pads and fails the default clearance and mask checks.
+In the unrotated top view, the LED and diode maps put cathode K on left pad 1 and anode A on right pad 2. Check the actual polarity markings before assembly. The `diode-sod-523-k1` map accepts `L`, `N` and `M`. Density changes the courtyard while the default [onsemi Case 502 lands](footprint-geometry.md#lands-and-mask-openings) retain a 0.84 mm gap. The map specifies polarity only. Check the selected diode's mounting pattern before overriding the lands.
 
 Screw terminals and JST contacts count left to right from rectangular pad 1. The numbered connector maps use passive contacts. Check mating orientation and assign each net explicitly, including any power and ground connections.
 
