@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 
+import { devicePlacementOps } from "../src/mainview/device-placement.ts";
 import { placePartOps } from "../src/mainview/studio/actions.ts";
 import { runDrc } from "../src/shared/drc/index.ts";
 import { generateFootprint } from "../src/shared/footprints/index.ts";
@@ -11,6 +12,23 @@ import {
   sampleContour,
 } from "../src/shared/model/index.ts";
 import { openSpot } from "../src/shared/model/placement.ts";
+
+test.each([0, 180])(
+  "automatic placement keeps adjacent SOIC pin-1 marks clear of pads at %i°",
+  (rotDeg) => {
+    let doc = createEmptyBoard();
+    for (const id of ["ti-sn74hc595dr", "ti-sn74hc595d"]) {
+      const ops = devicePlacementOps(doc, id, { rotDeg });
+      const result = applyBoardPatch(doc, { baseRevision: doc.revision, ops });
+      if (!result.ok) {
+        throw new Error(result.error);
+      }
+      doc = result.document;
+    }
+    expect(doc.components).toHaveLength(2);
+    expect(runDrc(doc).violations).toEqual([]);
+  },
+);
 
 test("adding two JST SH connectors to Pico Proto clears the antenna without new DRC violations", () => {
   let doc = createStarterTemplate("pico-proto");

@@ -79,7 +79,7 @@ function matchingDevices(query: string) {
     }
   }
   const devices = [...matches.values()];
-  const exact = devices.find((hit) => hit.device.source.mpn?.toLowerCase() === query);
+  const exact = devices.find(({ device }) => words.some((word) => exactDevice(device, word)));
   return exact ? [exact, ...devices.filter((hit) => hit !== exact)] : devices;
 }
 

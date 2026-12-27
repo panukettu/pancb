@@ -59,7 +59,7 @@ Set `minWidthMm` when creating a net to keep its width constraint across routing
 
 ## Pin evidence
 
-Search alternates device and family hits so a limited result can include both. For an exact package query such as `TO-92` or `DIP-16`, the generic preset comes first. A size such as `0805` also presets compatible board maps. The `params` list describes adjustable fields. A device’s fixed footprint parameters are already applied.
+Search alternates device and family hits so a limited result can include both. An exact package such as `TO-92` or `DIP-16`, or a family with a pitch such as `header 2.00mm`, puts the adjustable generic preset first. A size such as `0805` also presets compatible board maps. The `params` list describes adjustable fields. A device’s fixed footprint parameters are already applied.
 
 `search_parts` and `inspect_part` distinguish verified pin mappings from unknown generic footprints. Inspect `source.kind` on a search result or `device.source.kind` on an inspected part to identify the evidence. A `datasheet` source identifies the manufacturer, part number, document revision and URL, and exposes `fixedMpn` (for example distinguishing `gct-usb4125-gf-a` with `USB4125-GF-A` 1.00 mm shell stakes from `gct-usb4125-gf-a-0190` with `USB4125-GF-A-0190` 1.90 mm shell stakes). A conflicting catalog or sourcing MPN returns `sourcing_mismatch` on placement or validation and prevents `ready` status.
 
@@ -85,7 +85,7 @@ Screw terminals and JST contacts count left to right from rectangular pad 1. The
 
 ### Horizontal axial diode presets
 
-A search for `DO-35` or `DO-41` can also return [manufacturer devices](device-catalog.md#common-bjts-and-diodes) and the raw `axial` family. Select the board map by `partId`, for example `diode-do-41-k1`, for the polarized preset without a fixed MPN. The raw family defaults to an unpolarized footprint. Check pitch when comparing results. The DO-35 board map uses 10.16 mm and the 1N4148-TAP device uses 7.62 mm.
+Searches for `DO-35` and `DO-41` return matching [manufacturer devices](device-catalog.md#common-bjts-and-diodes) and board maps. Search for `axial` separately to customize the dimensions of a raw footprint. Select the board map by `partId`, for example `diode-do-41-k1`, for the polarized preset without a fixed MPN. The raw family defaults to an unpolarized footprint. Check pitch when comparing results. The DO-35 board map uses 10.16 mm and the 1N4148-TAP device uses 7.62 mm.
 
 The body and lead limits below come from the linked package drawings. Pitch is a board choice on a 2.54 mm grid. The nominal drill uses the existing through-hole density rules. All dimensions are in millimeters.
 

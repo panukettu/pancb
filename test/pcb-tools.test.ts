@@ -4,6 +4,7 @@ import { createDesignDraftManager, type DraftBlocker } from "../src/bun/design-d
 import { createPcbTools } from "../src/bun/pcb-tools.ts";
 import type { FieldError } from "../src/bun/pcb-tools/contract.ts";
 import { runDrc } from "../src/shared/drc/index.ts";
+import { generateDeviceFootprint } from "../src/shared/footprints/index.ts";
 import {
   applyBoardPatch,
   createEmptyBoard,
@@ -1126,6 +1127,14 @@ test("package searches keep generic presets alongside matching pin maps", async 
   );
 });
 
+test("a header pitch keeps the adjustable family ahead of fixed connector maps", async () => {
+  const { tools } = setup();
+  const { parts } = await call(tools, "search_parts", { query: "2.00mm header", limit: 2 });
+  expect(parts[0].partId).toBe("header");
+  expect(parts[0].suggestedParams).toEqual({ pitch: "2.0" });
+  expect(parts[1].source.kind).toBe("board-convention");
+});
+
 test("package pin counts exclude unrelated digits in manufacturer codes", async () => {
   const { tools } = setup();
   const { parts } = await call(tools, "search_parts", { query: "SOIC 16" });
@@ -1136,8 +1145,14 @@ test("package pin counts exclude unrelated digits in manufacturer codes", async 
   }
 });
 
-test("chip searches carry the selected size into placement and reject conflicting sizes", async () => {
+test("a package qualifier preserves an exact MPN when a reel code shares its prefix", async () => {
   const { tools } = setup();
+  const { parts } = await call(tools, "search_parts", { query: "SOIC-14 sn74hc14d", limit: 1 });
+  expect(parts[0]).toMatchObject({ partId: "ti-sn74hc14d", fixedMpn: "SN74HC14D" });
+});
+
+test("chip searches carry the selected size into placement and reject conflicting sizes", async () => {
+  const { tools, drafts } = setup();
   const board = await call(tools, "inspect_board", {});
   const { parts } = await call(tools, "search_parts", { query: "01005 capacitor" });
   const [{ partId, suggestedParams }] = parts;
@@ -1145,19 +1160,26 @@ test("chip searches carry the selected size into placement and reject conflictin
     ...token(board),
     components: [{ partId, params: suggestedParams, at: { x: 12, y: 14 } }],
   });
-  expect(placed.components[0]).toMatchObject({
-    deviceId: "chip-capacitor",
-    footprintId: "chip-01005-0402metric-n",
-  });
+  const expected = generateDeviceFootprint("chip-capacitor", { size: "01005" });
+  const [capacitor] = placed.components;
+  expect(capacitor).toMatchObject({ deviceId: "chip-capacitor", footprintId: expected.id });
+  const embedded = drafts.getSnapshot()?.document.footprints[capacitor.footprintId];
+  expect(embedded?.pads).toEqual(expected.pads);
   const conflicting = await call(tools, "search_parts", { query: "resistor 0805 0603" });
   expect(conflicting.parts).toEqual([]);
 });
 
-test("spaced axial outlines exclude other diodes and the unsized axial family", async () => {
+test.each([
+  ["DO-35", "1N4148-TAP"],
+  ["DO-41", "1N4007G"],
+])("%s searches exclude other diodes and the unsized axial family", async (pkg, fixedMpn) => {
   const { tools } = setup();
-  const { parts } = await call(tools, "search_parts", { query: "DO 41" });
-  expect(parts).toContainEqual(expect.objectContaining({ fixedMpn: "1N4007G" }));
+  const { parts } = await call(tools, "search_parts", { query: pkg.replace("-", " ") });
+  expect(parts).toContainEqual(expect.objectContaining({ fixedMpn }));
+  expect(parts).toContainEqual(
+    expect.objectContaining({ partId: `diode-${pkg.toLowerCase()}-k1` }),
+  );
   for (const part of parts) {
-    expect(part.packageName, part.partId).toStartWith("DO-41");
+    expect(part.packageName, part.partId).toStartWith(pkg);
   }
 });

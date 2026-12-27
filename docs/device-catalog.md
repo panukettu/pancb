@@ -4,12 +4,22 @@ Use the exact manufacturer part number with [`search_parts`](pcb-tools.md#pin-ev
 
 ## TI narrow SOIC
 
-| Package | Manufacturer datasheets                                                                                                                                                                                                                                                                                           |
-| ------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| SOIC-14 | [SN74HC00D](https://www.ti.com/lit/ds/symlink/sn74hc00.pdf), [SN74HC04D](https://www.ti.com/lit/ds/symlink/sn74hc04.pdf), [SN74HC08D](https://www.ti.com/lit/ds/symlink/sn74hc08.pdf), [SN74HC14D](https://www.ti.com/lit/ds/symlink/sn74hc14.pdf), [SN74HC164D](https://www.ti.com/lit/ds/symlink/sn74hc164.pdf) |
-| SOIC-16 | [SN74HC138D](https://www.ti.com/lit/ds/symlink/sn74hc138.pdf), [SN74HC165D](https://www.ti.com/lit/ds/symlink/sn74hc165.pdf), [SN74HC595D](https://www.ti.com/lit/ds/symlink/sn74hc595.pdf)                                                                                                                       |
+Search a base number such as `SN74HC595` to see the active reel code first. Search the full MPN to select a specific code. Each pair shares a pin table and narrow D footprint. Each code has its own device ID, default value and fixed MPN, including the historical codes.
 
-TI lists the five SOIC-14 codes and SN74HC138D as obsolete in the package option addenda reviewed on 2026-12-27. The current addenda omit two historical codes. TI's Logic Cross-Reference identifies [SN74HC165D on page 58](https://www.ti.com/pdfs/logic/logiccrossref.pdf#page=58) and [SN74HC595D on page 105](https://www.ti.com/pdfs/logic/logiccrossref.pdf#page=105) in the TI Orderable Part # column.
+TI's package option addenda list each linked `DR` code as active in SOIC (D), with 2,500 units per reel. The table records the addendum dates and status as checked on 2026-12-27.
+
+| Active MPN and TI ordering table                                       | Addendum   | Package | Earlier MPN                                                            | Earlier status |
+| ---------------------------------------------------------------------- | ---------- | ------- | ---------------------------------------------------------------------- | -------------- |
+| [SN74HC00DR](https://www.ti.com/lit/ds/symlink/sn74hc00.pdf#page=17)   | 2026-12-05 | SOIC-14 | SN74HC00D                                                              | Obsolete       |
+| [SN74HC04DR](https://www.ti.com/lit/ds/symlink/sn74hc04.pdf#page=16)   | 2026-12-22 | SOIC-14 | SN74HC04D                                                              | Obsolete       |
+| [SN74HC08DR](https://www.ti.com/lit/ds/symlink/sn74hc08.pdf#page=16)   | 2026-12-22 | SOIC-14 | SN74HC08D                                                              | Obsolete       |
+| [SN74HC14DR](https://www.ti.com/lit/ds/symlink/sn74hc14.pdf#page=16)   | 2026-12-22 | SOIC-14 | SN74HC14D                                                              | Obsolete       |
+| [SN74HC164DR](https://www.ti.com/lit/ds/symlink/sn74hc164.pdf#page=19) | 2026-12-22 | SOIC-14 | SN74HC164D                                                             | Obsolete       |
+| [SN74HC138DR](https://www.ti.com/lit/ds/symlink/sn74hc138.pdf#page=15) | 2026-12-22 | SOIC-16 | SN74HC138D                                                             | Obsolete       |
+| [SN74HC165DR](https://www.ti.com/lit/ds/symlink/sn74hc165.pdf#page=17) | 2026-12-05 | SOIC-16 | [SN74HC165D](https://www.ti.com/pdfs/logic/logiccrossref.pdf#page=58)  | Historical     |
+| [SN74HC595DR](https://www.ti.com/lit/ds/symlink/sn74hc595.pdf#page=17) | 2026-09-18 | SOIC-16 | [SN74HC595D](https://www.ti.com/pdfs/logic/logiccrossref.pdf#page=105) | Historical     |
+
+TI's Logic Cross-Reference identifies SN74HC165D and SN74HC595D in the TI Orderable Part # column. Their current package option addenda omit those two codes, so their current status is unconfirmed.
 
 The D drawings specify 1.27 mm pitch, a 3.8–4.0 mm body width and a 5.8–6.2 mm span across the leads. The [SN74HC165 mechanical drawing](https://www.ti.com/lit/ds/symlink/sn74hc165.pdf#page=33) resolves the 6.20 mm dimension on the first page. The generator uses a 3.9 mm body and IPC lands. SN74HC595DW has a different, wider body.
 

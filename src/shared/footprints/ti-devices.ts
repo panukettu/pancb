@@ -123,19 +123,41 @@ function inverters(input: string): Terminal[] {
 const narrowD =
   "Narrow D package with 3.9 mm body and 1.27 mm pitch. Lands use IPC gull-wing goals. Tie unused CMOS inputs to a defined logic level.";
 const obsolete = "TI lists this exact D code as obsolete in the package option addendum.";
-const logic = {
-  category: "logic",
-  footprintFamily: "soic",
-  limitations: [narrowD, obsolete],
-} as const satisfies Pick<TiPart, "category" | "footprintFamily" | "limitations">;
+
+interface LogicPair extends Omit<TiPart, "category" | "footprintFamily" | "limitations" | "mpn"> {
+  reelMpn: string;
+  historicalMpn: string;
+  addendum: string;
+  historicalStatus?: string;
+  packageNote?: string;
+}
+
+function logicPair(pair: LogicPair): DeviceDefinition[] {
+  const {
+    reelMpn,
+    historicalMpn,
+    addendum,
+    historicalStatus = obsolete,
+    packageNote,
+    ...part
+  } = pair;
+  const logic = { ...part, category: "logic", footprintFamily: "soic" } as const;
+  const notes = packageNote ? [narrowD, packageNote] : [narrowD];
+  const active = `TI's package option addendum (${addendum}) lists ${reelMpn} as active in SOIC (D), 2,500 units per reel.`;
+  return [
+    tiDevice({ ...logic, mpn: reelMpn, limitations: [...notes, active] }),
+    tiDevice({ ...logic, mpn: historicalMpn, limitations: [...notes, historicalStatus] }),
+  ];
+}
 
 const pdipN =
   "N package with 2.54 mm pitch and 7.62 mm rows. Allow for lead forming and a body up to 19.69 × 6.60 mm and 5.08 mm high. The generic DIP model approximates the body.";
 
 export const TI_DEVICES: DeviceDefinition[] = [
-  tiDevice({
-    ...logic,
-    mpn: "SN74HC00D",
+  ...logicPair({
+    reelMpn: "SN74HC00DR",
+    historicalMpn: "SN74HC00D",
+    addendum: "5-Dec-2026",
     description: "Quad two-input NAND gate",
     keywords: ["nand", "2-input"],
     sheet: "sn74hc00",
@@ -143,9 +165,10 @@ export const TI_DEVICES: DeviceDefinition[] = [
     date: "August 2021",
     terminals: quadGates("NAND"),
   }),
-  tiDevice({
-    ...logic,
-    mpn: "SN74HC04D",
+  ...logicPair({
+    reelMpn: "SN74HC04DR",
+    historicalMpn: "SN74HC04D",
+    addendum: "22-Dec-2026",
     description: "Hex inverter",
     keywords: ["inverter", "not"],
     sheet: "sn74hc04",
@@ -153,9 +176,10 @@ export const TI_DEVICES: DeviceDefinition[] = [
     date: "April 2021",
     terminals: inverters("Inverter input"),
   }),
-  tiDevice({
-    ...logic,
-    mpn: "SN74HC08D",
+  ...logicPair({
+    reelMpn: "SN74HC08DR",
+    historicalMpn: "SN74HC08D",
+    addendum: "22-Dec-2026",
     description: "Quad two-input AND gate",
     keywords: ["and", "2-input"],
     sheet: "sn74hc08",
@@ -163,9 +187,10 @@ export const TI_DEVICES: DeviceDefinition[] = [
     date: "February 2025",
     terminals: quadGates("AND"),
   }),
-  tiDevice({
-    ...logic,
-    mpn: "SN74HC14D",
+  ...logicPair({
+    reelMpn: "SN74HC14DR",
+    historicalMpn: "SN74HC14D",
+    addendum: "22-Dec-2026",
     description: "Hex Schmitt-trigger inverter",
     keywords: ["schmitt", "inverter", "not"],
     sheet: "sn74hc14",
@@ -173,9 +198,10 @@ export const TI_DEVICES: DeviceDefinition[] = [
     date: "February 2025",
     terminals: inverters("Schmitt-trigger input"),
   }),
-  tiDevice({
-    ...logic,
-    mpn: "SN74HC164D",
+  ...logicPair({
+    reelMpn: "SN74HC164DR",
+    historicalMpn: "SN74HC164D",
+    addendum: "22-Dec-2026",
     description: "8-bit serial-in parallel-out shift register",
     keywords: ["sipo", "shift register"],
     sheet: "sn74hc164",
@@ -198,9 +224,10 @@ export const TI_DEVICES: DeviceDefinition[] = [
       supply,
     ],
   }),
-  tiDevice({
-    ...logic,
-    mpn: "SN74HC138D",
+  ...logicPair({
+    reelMpn: "SN74HC138DR",
+    historicalMpn: "SN74HC138D",
+    addendum: "22-Dec-2026",
     description: "3-to-8 decoder and demultiplexer",
     keywords: ["decoder", "demux"],
     sheet: "sn74hc138",
@@ -225,19 +252,19 @@ export const TI_DEVICES: DeviceDefinition[] = [
       supply,
     ],
   }),
-  tiDevice({
-    ...logic,
-    mpn: "SN74HC165D",
+  ...logicPair({
+    reelMpn: "SN74HC165DR",
+    historicalMpn: "SN74HC165D",
+    addendum: "5-Dec-2026",
     description: "8-bit parallel-load serial-out shift register",
     keywords: ["piso", "shift register"],
     sheet: "sn74hc165",
     revision: "SCLS116H",
     date: "December 2015",
-    limitations: [
-      narrowD,
+    packageNote:
       "Drawing 4040047-6/M gives a 3.8–4.0 mm body. The 6.20 mm dimension on page 1 includes leads.",
+    historicalStatus:
       "Historical TI code listed at https://www.ti.com/pdfs/logic/logiccrossref.pdf#page=58 and absent from the current package option addendum.",
-    ],
     terminals: [
       ["SH/LD", "input", "High selects shift, low loads parallel data"],
       ["CLK", "input", "Rising-edge shift clock"],
@@ -257,18 +284,18 @@ export const TI_DEVICES: DeviceDefinition[] = [
       supply,
     ],
   }),
-  tiDevice({
-    ...logic,
-    mpn: "SN74HC595D",
+  ...logicPair({
+    reelMpn: "SN74HC595DR",
+    historicalMpn: "SN74HC595D",
+    addendum: "18-Sep-2026",
     description: "8-bit serial-in shift register with three-state output register",
     keywords: ["sipo", "shift register", "latch"],
     sheet: "sn74hc595",
     revision: "SCLS041J",
     date: "October 2021",
-    limitations: [
-      narrowD,
-      "Historical TI code listed at https://www.ti.com/pdfs/logic/logiccrossref.pdf#page=105 and absent from the current package option addendum. The DW package has a wider body.",
-    ],
+    packageNote: "The DW package has a wider body.",
+    historicalStatus:
+      "Historical TI code listed at https://www.ti.com/pdfs/logic/logiccrossref.pdf#page=105 and absent from the current package option addendum.",
     terminals: [
       output("QB", "Three-state parallel output B"),
       output("QC", "Three-state parallel output C"),
