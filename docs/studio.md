@@ -17,7 +17,7 @@ Dragging across the canvas or choosing Select All on the board leaves the worksp
 | Undo and Redo       | Step through board edits. While reviewing a Pan proposal, accept or discard it first.                                                                                                                          |
 | Board and Schematic | Switch between the physical layout and logical circuit. Select a symbol, pad or net to follow it between views.                                                                                                |
 | Items               | Filter the board by kind, reference or value. Select an item to locate it, or use its lock control to protect it during layout.                                                                                |
-| Parts               | Search for a footprint. Check pin count, pitch, size and pin 1 against the part drawing before placement.                                                                                                      |
+| Parts               | Search for a part number or package. Browse **Devices** for manufacturer parts and board pin maps.                                                                                                             |
 | Finish              | Pick the board colours and metal finish. Apply an artwork recipe to silkscreen marks or imported SVGs.                                                                                                         |
 | Gerber              | Preview outer layers, drill locations and available assembly placements for the current export target.                                                                                                         |
 | Find                | Click **Find** or press **⌘K** on Board to open the command palette. Search for tools, templates and fab profiles, move with the arrow keys and press **Enter**.                                               |
@@ -29,7 +29,11 @@ Dragging across the canvas or choosing Select All on the board leaves the worksp
 
 Drag a board edge or corner to change the outline. Click a dimension, type a value in the displayed units and press **Enter**. **Esc** leaves the field. The bottom strip shows the active side, grid spacing, snap, cursor coordinates and units. One mil is 0.0254 mm.
 
-Choose a footprint in **Parts**. Move the preview, press **R** to rotate or **F** to flip sides, then click to place. Right-click or press **Esc** to cancel. To move a placed part, select it and drag its handles. Use **Specs** for precise position, rotation, sourcing identifiers and JLCPCB angle correction. Duplicating a part gives it a new reference. **DNP** leaves the footprint on the board and excludes it from assembly lists. Check its paste openings separately.
+In **Parts**, search across categories by part number, function or package. An exact manufacturer part number comes first. **Devices** lets you browse **Datasheets** and **Board maps** separately. A datasheet part keeps its manufacturer and order code. A board map defines a pin convention without choosing a supplier. Generic footprints remain available in the family categories.
+
+A package search such as `TO-92`, `DIP-8` or `1206` presets the matching controls. Check the preview, pin count, pitch, size and pin 1 against your part drawing. Devices expose only adjustable parameters. The **Parametric Wizard** uses the same catalog and **Embed & Place** finds an open spot on the board.
+
+Select a card to start placement. Move the preview, press **R** to rotate or **F** to flip sides, then click to place. Right-click or press **Esc** to cancel. To move a placed part, select it and drag its handles. Use **Specs** for precise position, rotation, sourcing identifiers and JLCPCB angle correction. Duplicating a part gives it a new reference. **DNP** leaves the footprint on the board and excludes it from assembly lists. Check its paste openings separately.
 
 With nothing selected, the floating bar starts placement previews for parts, mounting holes, slots and silkscreen labels (press **R** to rotate, **F** to flip sides, click to place, **Esc** or right-click to cancel). Selecting a component offers its default silkscreen mark (such as a reference label, Pin 1 pointer, polarity `+`, dial scale or fader scale) plus a **Marks** menu with all available marks, attached so they move and rotate with the part. Drag any attached mark directly on the board to reposition it relative to its component, or select it to rotate, **Detach**, or edit its offset, snap side and **Specs**. A plated hole has a metal barrel; NPTH means non-plated through hole.
 
@@ -48,7 +52,7 @@ A finish preset changes the board’s appearance. The artwork recipe determines 
 
 ## Connect and inspect
 
-1. Select a pad. Choose **Net** or enter a new net name and press **Enter**. Assign the other pads that should connect to the same net.
+1. Select a pad. The net picker and schematic show the pin name when available. Choose **Net** or enter a new net name and press **Enter**. Assign the other pads that should connect to the same net.
 2. Turn on **NETS** to see unrouted connections. Drag from one pad to another on the same net to draw copper. During a valid segment, **E** adds a via and changes layer. Release over the destination to finish or press **Esc** to cancel.
 3. Use **Items** to inspect nets and copper layers. **Fill Copper Pour** recalculates existing zones. Refill after edits. For external routing, export a Specctra DSN and import the corresponding SES routing session.
 4. Switch to **Schematic** to search by reference or net. Click a symbol or pin, drag to pan, scroll to zoom, or use **Fit**. The routing readout tracks the copper still missing on Board.

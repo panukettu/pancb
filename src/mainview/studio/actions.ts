@@ -1,17 +1,16 @@
 import { rotatePoint } from "../../shared/art/geometry.ts";
 import { generateHangerTabFeature, importSanitizedSvg } from "../../shared/art/index.ts";
+import { contactPitch, defaultFootprint, pinCount } from "../../shared/footprints/catalog.ts";
 import {
   type FamilyGroup,
   type FootprintFamilyInfo,
-  type FootprintParams,
-  type ParamSpec,
-  generateFootprint,
   listFootprintFamilies,
   padMatchesPin,
   padPinNumbers,
 } from "../../shared/footprints/index.ts";
 import { contourBBox, rectContour, roundedRectContour } from "../../shared/model/index.ts";
 import { createComponent, nextRef } from "../../shared/model/placement.ts";
+import { deviceCatalog, searchCatalog, type CatalogMatch } from "../../shared/parts.ts";
 import type {
   ArtGeometry,
   ArtItem,
@@ -116,7 +115,7 @@ export function partCards(category: PartCategory) {
   const groups = PART_CATEGORIES[category];
   const cards = listFootprintFamilies()
     .filter((family) => groups.includes(family.group))
-    .map((family) => ({ family, footprint: generateFootprint(family.id) }));
+    .map((family) => ({ family, footprint: defaultFootprint(family) }));
   categoryCardsCache.set(category, cards);
   return cards;
 }
@@ -138,31 +137,6 @@ function connectorGroup(id: string): ConnectorFilter {
     return "Headers";
   }
   return id.includes("terminal") ? "Terminals" : "All";
-}
-
-function contactPitch(fp: EmbeddedFootprint) {
-  const pitch = /_P(?<mm>\d+(?:\.\d+)?)mm/u.exec(fp.name)?.groups?.["mm"];
-  if (pitch) {
-    return Number(pitch);
-  }
-  if (!["usb-c", "micro-usb", "amass-xt30u"].includes(fp.family)) {
-    return undefined;
-  }
-  const contacts = fp.pads.filter((p) => p.number && p.number !== "S1");
-  const gaps = contacts.slice(1).map((p, i) => Math.abs(p.x - (contacts[i]?.x ?? p.x)));
-  const steps = gaps.filter((gap) => gap > 0).toSorted((a, b) => a - b);
-  return steps[Math.floor(steps.length / 2)];
-}
-
-function pinCount(fp: EmbeddedFootprint) {
-  const pins = /(?:_|-)(?<pins>\d+)(?:P_|-1EP)/u.exec(fp.name)?.groups?.["pins"];
-  if (pins) {
-    return Number(pins);
-  }
-  const contacts = fp.pads.filter(
-    (p) => p.number && p.number !== "MP" && !(fp.family === "micro-usb" && p.number === "S1"),
-  );
-  return new Set(contacts.map((p) => p.number)).size;
 }
 
 function millimeters(pitch: number) {
@@ -187,108 +161,59 @@ export function partSpec(fp: EmbeddedFootprint) {
 export const PART_GROUPS = Object.keys(PART_CATEGORIES).filter((c): c is PartCategory =>
   Object.hasOwn(PART_CATEGORIES, c),
 );
-function pitchChoices(family: FootprintFamilyInfo) {
-  const pitch = family.params.find((p) => p.key === "pitch");
-  return pitch?.kind === "enum" ? pitch.options : [];
-}
 export interface CatalogPart extends PartCardEntry {
   category: PartCategory;
   group: ConnectorFilter;
-  pitches: readonly string[];
-  search: string;
 }
 let catalogCache: readonly CatalogPart[] | null = null;
 
 export function partCatalog(): readonly CatalogPart[] {
-  if (catalogCache) {
-    return catalogCache;
-  }
-  catalogCache = PART_GROUPS.flatMap((category) =>
-    partCards(category).map(({ family, footprint }) => ({
+  catalogCache ??= PART_GROUPS.flatMap((category) =>
+    partCards(category).map((card) => ({
+      ...card,
       category,
-      family,
-      footprint,
-      group: connectorGroup(family.id),
-      pitches: pitchChoices(family),
-      search: [family.label, family.id, ...family.keywords, partSpec(footprint)]
-        .join(" ")
-        .toLowerCase(),
+      group: connectorGroup(card.family.id),
     })),
   );
   return catalogCache;
 }
 
-function supports(spec: ParamSpec, value: number) {
-  if (spec.kind === "enum") {
-    return spec.options.some((option) => Number(option) === value);
+export type BrowserCategory = PartCategory | "Devices";
+export const DEVICE_FILTERS = ["All", "Datasheets", "Board maps"] as const;
+export type PartFilter = ConnectorFilter | (typeof DEVICE_FILTERS)[number];
+
+function browseDevices(group: PartFilter) {
+  const devices = deviceCatalog();
+  if (group === "All") {
+    return devices;
   }
-  return (
-    spec.kind === "number" &&
-    value >= spec.min &&
-    value <= spec.max &&
-    value % (spec.multipleOf ?? 1) === 0
-  );
+  const kind = group === "Datasheets" ? "datasheet" : "board-convention";
+  return devices.filter(({ device }) => device.source.kind === kind);
 }
 
-function pinVariant(family: FootprintFamilyInfo, count: number) {
-  const pins = family.params.find((s) => s.key === "pins" || s.key === "pinsPerRow");
-  if (!pins) {
-    return undefined;
-  }
-  if (supports(pins, count)) {
-    return { [pins.key]: pins.kind === "enum" ? String(count) : count };
-  }
-  if (pins.key === "pinsPerRow" && supports(pins, count / 2)) {
-    return { rows: 2, pinsPerRow: count / 2 };
-  }
-  return undefined;
+interface PartResult extends CatalogMatch {
+  category: PartCategory;
 }
 
-function searchTokens(query: string) {
-  const term = query
-    .trim()
-    .toLowerCase()
-    .replace(/(?<![.\d])(?<count>\d+)\s*-?pins?\b/gu, "$<count>p");
-  const tokens = term.split(/\s+/u);
-  const pins = tokens.find((t) => /^\d+p$/u.test(t));
-  const pitch = tokens.find((t) => /^\d+(?:\.\d+(?:mm)?|mm)$/u.test(t));
-  return {
-    term,
-    words: tokens.filter((t) => t !== pins && t !== pitch),
-    count: Number(pins?.slice(0, -1)),
-    pitch,
-    millimeters: Number(pitch?.replace("mm", "")),
-  };
-}
-function requestedVariant(
-  card: CatalogPart,
-  { count, pitch, millimeters: mm }: ReturnType<typeof searchTokens>,
-): Partial<FootprintParams> | undefined {
-  const option = card.pitches.find((p) => Number(p) === mm);
-  if (pitch && !option && !card.search.includes(pitch)) {
-    return undefined;
-  }
-  const pins = count && pinCount(card.footprint) !== count ? pinVariant(card.family, count) : {};
-  return option && pins ? { ...pins, pitch: option } : pins;
-}
 export function searchParts(
-  cards: readonly CatalogPart[],
-  category: PartCategory,
-  group: ConnectorFilter,
+  category: BrowserCategory,
+  group: PartFilter,
   query: string,
-) {
-  const tokens = searchTokens(query);
-  const results = [];
-  for (const card of cards) {
-    const matches = tokens.term
-      ? tokens.words.every((word) => card.search.includes(word))
-      : card.category === category && (group === "All" || card.group === group);
-    const params = matches && requestedVariant(card, tokens);
-    if (params) {
-      results.push({ ...card, params });
-    }
+): PartResult[] {
+  const cards = partCatalog();
+  if (!query.trim() && category !== "Devices") {
+    return cards
+      .filter((card) => card.category === category && (group === "All" || card.group === group))
+      .map(({ family, category }) => ({ family, category, label: family.label, params: {} }));
   }
-  return results;
+  const matches = query.trim() ? searchCatalog(query) : browseDevices(group);
+  return matches.map((match) => {
+    const card = cards.find((c) => c.family.id === match.family.id);
+    if (!card) {
+      throw new Error(`Missing category for ${match.family.id}`);
+    }
+    return { ...match, category: card.category };
+  });
 }
 
 export function staggerPoint(doc: BoardDocument): Point2D {
