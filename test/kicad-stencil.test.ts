@@ -2,8 +2,9 @@ import { expect, test } from "bun:test";
 
 import { runDrc } from "../src/shared/drc/index.ts";
 import { buildFabPackage, parseGerber } from "../src/shared/export/index.ts";
-import { parseSExpr, type SExpr } from "../src/shared/footprints/index.ts";
+import { importKicadMod, parseSExpr, type SExpr } from "../src/shared/footprints/index.ts";
 import {
+  createComponent,
   createEmptyBoard,
   createStarterTemplate,
   localToBoard,
@@ -19,6 +20,52 @@ function children(node: SExpr[], tag: string) {
 function child(node: SExpr[], tag: string) {
   return children(node, tag)[0]!;
 }
+
+function importedStencil(primitive: string, margin: number) {
+  const result = importKicadMod(`(footprint Window
+    (pad "" smd custom (at 0 0) (size 0.1 0.1) (layers "F.Paste")
+      (solder_paste_margin ${margin}) (options (anchor circle))
+      (primitives (gr_poly ${primitive}))))`);
+  if (!result.ok) throw new Error(result.unsupportedPrimitives.join());
+  const doc = createEmptyBoard("Window");
+  const { footprint } = result;
+  doc.footprints[footprint.id] = footprint;
+  doc.components.push(createComponent(doc, footprint, { prefix: "W", at: { x: 10, y: 10 } }));
+  const { files } = buildFabPackage(doc, {
+    target: "generic",
+    drcErrors: 0,
+    includeKicadPcb: true,
+  });
+  const film = parseGerber(new TextDecoder().decode(files["Window.GTP"]));
+  const pcb = parseSExpr(new TextDecoder().decode(files["Window.kicad_pcb"]));
+  const fp = child(pcb, "footprint");
+  expect(children(fp, "pad")).toHaveLength(0);
+  const polygons = children(fp, "fp_poly").map((poly) =>
+    children(child(poly, "pts"), "xy").map((point) => boardPoint(fp, point)),
+  );
+  return [polygons, film.regions.flatMap((r) => r.contours)];
+}
+
+test("an unfilled 2 mm KiCad paste square retains its 0.2 mm stroke and open center", () => {
+  const ring = "(pts (xy 0 -1) (xy 2 -1) (xy 2 1) (xy 0 1)) (width 0.2) (fill no)";
+  for (const film of importedStencil(ring, 0)) {
+    for (const x of [9.89, 9.91, 10.09, 10.11, 11, 11.91, 12.11]) {
+      const covered = film.some((poly) => pointInPolygon({ x, y: 10 }, poly));
+      expect(covered).toBe(Math.abs(x - 10) < 0.1 || Math.abs(x - 12) < 0.1);
+    }
+    expect(film.map(polygonArea).reduce((a, b) => a + b, 0)).toBeCloseTo(1.59, 2);
+  }
+});
+
+test("a paste margin closing the neck of a C-shaped window preserves its interior void", () => {
+  const window = `(pts (xy -0.5 -2) (xy 3 -2) (xy 3 -0.1) (xy 2 -0.1)
+    (xy 2 -1) (xy 0.5 -1) (xy 0.5 1) (xy 2 1) (xy 2 0.1) (xy 3 0.1)
+    (xy 3 2) (xy -0.5 2)) (width 0) (fill yes)`;
+  for (const film of importedStencil(window, 0.15)) {
+    expect(film.some((poly) => pointInPolygon({ x: 11, y: 10 }, poly))).toBe(false);
+    expect(film.some((poly) => pointInPolygon({ x: 12.5, y: 10 }, poly))).toBe(true);
+  }
+});
 
 function micBoard(side: ComponentInstance["side"], rotDeg: number) {
   const template = createStarterTemplate("voice-mic-amp");

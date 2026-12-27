@@ -35,7 +35,9 @@ In **Parts**, search across categories by part number, function or package. An e
 
 A package search such as `TO-92`, `DIP-8` or `1206` presets the matching controls. Combine a name with a package, as in `2N3904 TO-92 wide` or `1206 resistor`. For [TI narrow SOIC devices](device-catalog.md#ti-narrow-soic), `74HC595 SOIC16` lists the active reel code `SN74HC595DR` first. Use `SN74HC595D SOIC16` for the historical code. Check the preview, pin count, pitch, size and pin 1 against your part drawing. Devices expose only adjustable parameters. The **Parametric Wizard** uses the same catalog and **Embed & Place** finds an open spot on the board.
 
-The `.kicad_mod` importer flattens arcs in footprint and custom pad polygons. Paste-only pads become stencil graphics and add no electrical pins. Hidden text is skipped. The importer omits reference placeholders with a warning. Use **Marks** to place a reference on the silkscreen.
+The `.kicad_mod` importer flattens arcs in footprint and custom pad polygons. Paste-only pads become stencil graphics and add no electrical pins. For a custom polygon the opening includes the anchor, stroke and any specified fill. Paste margins apply before openings with holes are divided into solid polygons, so the stencil retains the voids. Electrical pads with multiple contours are flagged as unsupported.
+
+Hidden text is skipped. The importer omits reference placeholders with a warning. Use **Marks** to place a reference on the silkscreen.
 
 Select a card to start placement. Reopen **Parts** to adjust the active card. The placement preview follows the last valid parameters while you edit a numeric field. Move the preview, press **R** to rotate or **F** to flip sides, then click to place. Right-click, press **Esc** or select **Cancel** to stop placement. The open card keeps your edits. Searching for another package applies its preset.
 

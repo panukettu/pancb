@@ -1,3 +1,6 @@
+import type { Paths64 } from "clipper2-ts";
+import earcut from "earcut";
+
 import type {
   BBox2D,
   BoardLayer,
@@ -15,6 +18,8 @@ import {
   framePoint,
   fromPaths64,
   offsetPaths,
+  type PolygonWithHoles,
+  polygonsWithHoles,
   roundedRectPolygon,
   strokePaths,
   toPaths64,
@@ -245,13 +250,13 @@ function trapezoidOf(node: SList, ctx: ImportContext): Pick<Pad, "trapezoidDelta
   return dy === 0 ? {} : { trapezoidDeltaMm: mm(dy) };
 }
 
-function polygonOf(node: SList, ctx: ImportContext): Pick<Pad, "polygon"> {
+function customPaths(node: SList, ctx: ImportContext): Paths64 | undefined {
   const primitives = lists(childOf(node, "primitives"));
   const [polygon, ...others] = primitives.filter((item) => headOf(item) === "gr_poly");
   for (const item of [...primitives.filter((p) => headOf(p) !== "gr_poly"), ...others]) {
     ctx.unsupported.add(`pad.primitives.${headOf(item)}`);
   }
-  return polygon ? { polygon: customCopper(node, polygon, ctx) } : {};
+  return polygon ? customShape(node, polygon) : undefined;
 }
 
 function anchorShape(node: SList): Point2D[] {
@@ -288,21 +293,16 @@ function polygonPoints(node: SList) {
     .filter((p, i, points) => p.x !== points[i - 1]?.x || p.y !== points[i - 1]?.y);
 }
 
-/** KiCad draws the anchor, the polygon and the polygon's stroke as one piece of copper. */
-function customCopper(node: SList, primitive: SList, ctx: ImportContext): Point2D[] {
+function customShape(node: SList, primitive: SList): Paths64 {
   const points = polygonPoints(primitive);
   const width = strokeWidth(primitive);
+  const fill = !childOf(primitive, "fill") || isFilled(primitive);
   const stroked = width > 0 ? strokePaths([points], width, true) : [];
-  const copper = unionPaths([
+  return unionPaths([
     ...unionPaths(toPaths64([anchorShape(node)])),
-    ...unionPaths(toPaths64([points])),
+    ...(fill ? unionPaths(toPaths64([points])) : []),
     ...stroked,
   ]);
-  const [outline = points, ...rest] = fromPaths64(copper);
-  if (rest.length > 0) {
-    ctx.unsupported.add("pad.primitives.disjoint");
-  }
-  return outline.map((p) => ({ x: mm(p.x), y: mm(p.y) }));
 }
 
 function marginsOf(
@@ -342,15 +342,37 @@ function placementOf(node: SList): Pick<Pad, "x" | "y" | "rotDeg" | "widthMm" | 
   return { ...pointOf(at), rotDeg, widthMm: width, heightMm: height };
 }
 
-function parsePad(node: SList, ctx: ImportContext): Pad[] {
+function customOutline(paths: Paths64, stencil: boolean, ctx: ImportContext) {
+  const contours = fromPaths64(paths);
+  if (!stencil && contours.length > 1) {
+    ctx.unsupported.add("pad.primitives.disjoint");
+  }
+  // Paste-only pads contribute just their bounds to the derived courtyard.
+  const outline = stencil ? contours.flat() : contours[0];
+  return outline?.map((p) => ({ x: mm(p.x), y: mm(p.y) }));
+}
+
+function parsePad(node: SList, ctx: ImportContext, graphics: FootprintGraphic[]): Pad[] {
   const kind = padKind(node, ctx);
   if (!kind) {
     return [];
   }
   reportUnknownKeys(node, PAD_KEYS, "pad.", ctx);
-  const geometry = kind.shape === "polygon" ? polygonOf(node, ctx) : trapezoidOf(node, ctx);
-  const layers = layersOf(atoms(childOf(node, "layers")), ctx);
-  const pad = { ...kind, ...placementOf(node), layers, ...marginsOf(node, ctx), ...geometry };
+  const custom = kind.shape === "polygon" ? customPaths(node, ctx) : undefined;
+  const pad: Pad = {
+    ...kind,
+    ...placementOf(node),
+    layers: layersOf(atoms(childOf(node, "layers")), ctx),
+    ...marginsOf(node, ctx),
+    ...trapezoidOf(node, ctx),
+  };
+  const stencil = pasteOnly(pad);
+  if (custom) {
+    pad.polygon = customOutline(custom, stencil, ctx);
+  }
+  if (stencil) {
+    graphics.push(...pasteWindows(pad, custom ?? padShape(pad)));
+  }
   return [alignSlot(pad, drillOf(node, ctx), ctx)];
 }
 
@@ -360,10 +382,31 @@ function pasteOnly(pad: Pad) {
   );
 }
 
-function pasteWindows(pad: Pad): FootprintGraphic[] {
-  const shape = padShape(pad);
+function stencilPieces({ outer, holes }: PolygonWithHoles): Point2D[][] {
+  if (!holes.length) {
+    return [outer];
+  }
+  const vertices = [...outer];
+  const starts = [];
+  for (const hole of holes) {
+    starts.push(vertices.length);
+    vertices.push(...hole);
+  }
+  const indices = earcut(
+    vertices.flatMap(({ x, y }) => [x, y]),
+    starts,
+  );
+  const pieces: Point2D[][] = [];
+  for (let i = 0; i < indices.length; i += 3) {
+    pieces.push(indices.slice(i, i + 3).flatMap((j) => vertices[j] ?? []));
+  }
+  return pieces;
+}
+
+function pasteWindows(pad: Pad, shape: Paths64): FootprintGraphic[] {
   const paths = pad.pasteMarginMm ? offsetPaths(shape, pad.pasteMarginMm) : shape;
-  return fromPaths64(paths).flatMap((ring) => {
+  const windows = polygonsWithHoles(fromPaths64(paths), false).flatMap(stencilPieces);
+  return windows.flatMap((ring) => {
     const points = ring.map((p) => framePoint(pad, p));
     return pad.layers.map((layer): FootprintGraphic => ({
       kind: "polygon",
@@ -597,12 +640,9 @@ function buildFootprint(
   options: KicadImportOptions,
 ): EmbeddedFootprint {
   const [name = "unnamed"] = atoms(root);
-  const lands = childrenOf(root, "pad").flatMap((node) => parsePad(node, ctx));
+  const parsed = lists(root).flatMap((node) => parseGraphic(node, ctx));
+  const lands = childrenOf(root, "pad").flatMap((node) => parsePad(node, ctx, parsed));
   const pads = lands.filter((pad) => !pasteOnly(pad));
-  const parsed = [
-    ...lists(root).flatMap((node) => parseGraphic(node, ctx)),
-    ...lands.filter(pasteOnly).flatMap(pasteWindows),
-  ];
   const courtyard = courtyardFrom(parsed, lands, ctx);
   const pin1 = pads.find((pad) => pad.number === "1");
   const model = parseModel(childrenOf(root, "model"), ctx);
