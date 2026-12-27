@@ -1,6 +1,6 @@
 import { useMemo, useSyncExternalStore } from "react";
 
-import { getFabProfile, runDrc } from "../shared/drc/index.ts";
+import { fabProfileOps, runDrc } from "../shared/drc/index.ts";
 import { padMatchesPin, resolveLogicalPinNetId } from "../shared/footprints/index.ts";
 import {
   DEFAULT_STARTER_TEMPLATE_ID,
@@ -576,11 +576,7 @@ class StudioStore {
     this.update({ selection, target, focus: null });
   };
   readonly showPanel = (activePanel: Panel) => this.update({ activePanel, collapsed: false });
-  readonly profile = (fabProfileId: FabProfileId) =>
-    this.edit([
-      { op: "set-meta", meta: { fabProfileId } },
-      { op: "set-rules", rules: getFabProfile(fabProfileId) },
-    ]);
+  readonly profile = (fabProfileId: FabProfileId) => this.edit(fabProfileOps(fabProfileId));
   private matchesDraftProject(project: DraftProjectIdentity) {
     const current = this.state.project;
     return project.conversationId
@@ -976,7 +972,7 @@ function transformParts(rotate: boolean) {
   const ops = parts.flatMap((part): BoardOp[] =>
     rotate
       ? [{ op: "update-component", id: part.id, patch: { rotDeg: (part.rotDeg + 90) % 360 } }]
-      : flipPartOps(studio.doc, part),
+      : flipPartOps(part),
   );
   if (ops.length) {
     studio.edit(ops);

@@ -1,9 +1,11 @@
 import { area, difference, intersect, union, type Paths64 } from "clipper2-ts";
 
 import type { BBox2D, BoardDocument, CopperZone, Point2D } from "../../types.ts";
+import { artCopper } from "../art/recipes.ts";
 import { boardArea } from "./board-area.ts";
 import {
   GAP_BOX_PAD_NM,
+  OFFSET_MARGIN_MM,
   SpatialIndex,
   TOUCH_MM,
   boxesOverlap,
@@ -39,11 +41,11 @@ function zoneGap(ctx: PourContext, a: string, b: string, base: number): number {
   return Math.max(base, ctx.doc.rules.minClearanceMm, ca, cb);
 }
 
-function expandCopper(item: Copper, gapMm: number): Paths64 {
+export function expandCopper(item: Copper, gapMm: number): Paths64 {
   if (item.radiusMm !== undefined) {
     return circumscribedCircle(item.point, item.radiusMm + gapMm);
   }
-  return offset(item.paths, gapMm);
+  return offset(item.paths, item.kind === "art" ? gapMm + OFFSET_MARGIN_MM : gapMm);
 }
 
 function spokes(pad: Copper, zone: CopperZone, gap: Paths64, extension = 0) {
@@ -71,7 +73,7 @@ function obstacle(ctx: PourContext, z: CopperZone, zBox: Box64, item: Copper): P
   if (!item.layers.includes(z.layer)) {
     return [];
   }
-  if (item.netId === z.netId && item.kind !== "keepout") {
+  if (item.netId === z.netId && !item.isolated && item.kind !== "keepout") {
     const padHit =
       item.kind === "pad" &&
       boxesOverlap(copperBounds(item), zBox, nm(z.thermalGapMm) + GAP_BOX_PAD_NM);
@@ -112,14 +114,24 @@ function hatch(z: CopperZone, paths: Paths64, items: Copper[]) {
   return intersect(paths, bars, rule);
 }
 
+function pourOrder(a: CopperZone, b: CopperZone) {
+  if (a.priority !== b.priority || a.id === b.id) {
+    return b.priority - a.priority;
+  }
+  return a.id < b.id ? -1 : 1;
+}
+
 function priorityCuts(ctx: PourContext, z: CopperZone, higher: CopperZone[]): Paths64 {
   const cuts: Paths64 = [];
-  const priority = higher.filter((other) => other.layer === z.layer && other.priority > z.priority);
+  const priority = higher.filter(
+    (other) => other.layer === z.layer && (other.priority > z.priority || other.netId !== z.netId),
+  );
   for (const other of priority) {
     const gap =
       other.netId === z.netId
         ? 0
-        : zoneGap(ctx, z.netId, other.netId, Math.max(z.clearanceMm, other.clearanceMm));
+        : zoneGap(ctx, z.netId, other.netId, Math.max(z.clearanceMm, other.clearanceMm)) +
+          OFFSET_MARGIN_MM;
     cuts.push(
       ...offset(
         (other.filledPolygons ?? []).map((path) => path.map(toNm)),
@@ -140,7 +152,9 @@ function subtractCuts(bounds: Paths64, cuts: Paths64): Paths64 {
 }
 
 function removeFloatingIslands(paths: Paths64, z: CopperZone, items: Copper[]): Paths64 {
-  const anchors = items.filter((i) => i.netId === z.netId && i.layers.includes(z.layer));
+  const anchors = items.filter(
+    (i) => i.kind !== "art" && i.netId === z.netId && i.layers.includes(z.layer),
+  );
   const index = new SpatialIndex(anchors);
   return splitIslands(paths)
     .filter((island) =>
@@ -168,11 +182,11 @@ function poured(doc: BoardDocument, zones: CopperZone[]) {
   const ctx: PourContext = {
     doc,
     netClearance: netClearanceMap(doc),
-    items: [...getBoardCopper(doc).route, ...keepoutCopper(doc)],
+    items: [...getBoardCopper(doc).route, ...keepoutCopper(doc), ...artCopper(doc)],
     area: boardArea(doc, doc.rules.minCopperToEdgeMm),
   };
   const results = new Map<string, CopperZone>();
-  for (const z of zones.toSorted((a, b) => b.priority - a.priority)) {
+  for (const z of zones.toSorted(pourOrder)) {
     const paths = fill(ctx, z, [...results.values()]);
     results.set(z.id, { ...z, filledPolygons: pointsMm(paths) });
   }
@@ -181,7 +195,7 @@ function poured(doc: BoardDocument, zones: CopperZone[]) {
 
 export function fillZone(doc: BoardDocument, zone: CopperZone): Point2D[][] {
   const higher = doc.routes.zones.filter(
-    (z) => z.id !== zone.id && z.layer === zone.layer && z.priority > zone.priority,
+    (z) => z.id !== zone.id && z.layer === zone.layer && pourOrder(z, zone) < 0,
   );
   return poured(doc, [...higher, zone]).get(zone.id)?.filledPolygons ?? [];
 }
@@ -207,7 +221,7 @@ export function invalidateZonesForBounds(doc: BoardDocument, bbox: BBox2D): Boar
   const margin = Math.max(doc.rules.minClearanceMm, ...doc.nets.map((n) => n.clearanceMm ?? 0));
   const dirty = doc.routes.zones.filter((z) => intersects(z, bbox, margin));
   const zones = doc.routes.zones.map((z) => {
-    if (!dirty.some((d) => d === z || (d.layer === z.layer && d.priority > z.priority))) {
+    if (!dirty.some((d) => d === z || (d.layer === z.layer && pourOrder(d, z) < 0))) {
       return z;
     }
     const { filledPolygons: _, ...empty } = z;

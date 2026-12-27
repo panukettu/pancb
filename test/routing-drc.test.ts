@@ -840,10 +840,26 @@ test("explicit draft rip-up preserves the entire path around a locked via", () =
   expect(computeConnectivity(cleared).unroutedCount).toBe(1);
 });
 
-test("a foreign filled plane blocks the only remaining layer and reports its ID", () => {
+test("a via pair can cross a foreign plane after a verified refill", () => {
+  const doc = crossing();
+  doc.components.push({ ...part("J3", 9, 12, "b"), side: "bottom" });
+  doc.routes.zones = [zone({ id: "ground", layer: "B.Cu", netId: "b" })];
+  const before = fillAllZones(doc);
+  const result = routing.routeNet(before, "a", { clearanceMm: 0.3 });
+  expect(result.blockers).toEqual([]);
+  const done = routed(before, result);
+  expect(done.routes.vias).toHaveLength(2);
+  expect(done.routes.zones).toEqual(fillAllZones(done).routes.zones);
+  const paths = done.routes.zones[0]!.filledPolygons!;
+  expect(inside(paths, 9, 5)).toBeFalse();
+  expect(inside(paths, 9, 12)).toBeTrue();
+  expect(runDrc(done).violations).toEqual([]);
+});
+
+test("a foreign plane blocks a route whose requested gap exceeds refill spacing", () => {
   const doc = crossing();
   doc.routes.zones = [zone({ id: "ground", layer: "B.Cu", netId: "b" })];
-  const result = routing.routeNet(doc, "a");
+  const result = routing.routeNet(doc, "a", { clearanceMm: 0.5 });
   expect(result.blockers).toContainEqual(
     expect.objectContaining({ layer: "B.Cu", itemIds: ["ground"] }),
   );
@@ -851,6 +867,19 @@ test("a foreign filled plane blocks the only remaining layer and reports its ID"
   expect(failed.routes.tracks).toEqual([]);
   expect(failed.routes.vias).toEqual([]);
   expect(result.connectivity.unroutedCount).toBe(1);
+});
+
+test("a newly exposed lower-priority fill must still clear the requested route gap", () => {
+  const doc = crossing();
+  const ground = zone({ id: "ground", layer: "B.Cu", netId: "b" });
+  doc.routes.zones = [ground, { ...ground, id: "shield", priority: 2, clearanceMm: 0.6 }];
+  const before = fillAllZones(doc);
+  expect(before.routes.zones[0]?.filledPolygons).toEqual([]);
+  const result = routing.routeNet(before, "a", { clearanceMm: 0.5 });
+  expect(result.blockers).toContainEqual(
+    expect.objectContaining({ layer: "B.Cu", itemIds: ["ground"] }),
+  );
+  expect(result.ops).toEqual([]);
 });
 
 test("invalid route requests preserve dirty zones and the input revision", () => {
@@ -1076,4 +1105,113 @@ test("routing respects foreign copper art net clearance, skips same-net dark art
   const sameDone = routed(sameNetDoc, sameRes);
   expect(sameDone.routes.tracks.every((t) => t.layer === "F.Cu")).toBeTrue();
   expect(runDrc(sameDone).violations).toEqual([]);
+});
+
+test("equal-priority foreign pours reserve the overlap by ID in every fill order", () => {
+  const doc = board();
+  const winner = zone({ id: "left", outline: rect(1, 1, 9, 10), clearanceMm: 0.6 });
+  const other = zone({ id: "right", netId: "b", outline: rect(7, 1, 12, 10) });
+  doc.routes.zones = [other, winner];
+  const filled = fillAllZones(doc);
+  const right = filled.routes.zones[0]!.filledPolygons!;
+  expect(inside(right, 9, 7)).toBeFalse();
+  expect(inside(right, 10.59, 7)).toBeFalse();
+  expect(inside(right, 10.61, 7)).toBeTrue();
+  expect(inside(filled.routes.zones[1]!.filledPolygons!, 9, 7)).toBeTrue();
+  expect(codes(filled)).not.toContain("clearance");
+  expect(fillZone(doc, other)).toEqual(right);
+  doc.routes.zones.reverse();
+  expect(fillAllZones(doc).routes.zones).toEqual(filled.routes.zones.toReversed());
+  const dirty = invalidateZonesForBounds(filled, { minX: 2, minY: 2, maxX: 3, maxY: 3 });
+  expect(dirty.routes.zones[0]?.filledPolygons).toBeUndefined();
+});
+
+function pourArtwork(doc: BoardDocument) {
+  doc.art.push(
+    {
+      id: "gold",
+      side: "top",
+      finishRecipe: "enig-gold",
+      isolatedCopper: true,
+      anchorComponentId: "J1",
+      anchorOffset: p(1, 5),
+      geometry: { kind: "polygon", points: rect(0, 0, 2, 2) },
+    },
+    {
+      id: "foreign",
+      side: "top",
+      finishRecipe: "raised-mask",
+      netId: "b",
+      geometry: { kind: "polygon", points: rect(9, 10, 2, 2) },
+    },
+    {
+      id: "joined",
+      side: "top",
+      finishRecipe: "enig-gold",
+      netId: "a",
+      geometry: { kind: "polygon", points: rect(13, 10, 2, 2) },
+    },
+    {
+      id: "isolated",
+      side: "top",
+      finishRecipe: "raised-mask",
+      netId: "a",
+      isolatedCopper: true,
+      geometry: { kind: "polygon", points: rect(16, 10, 2, 2) },
+    },
+  );
+}
+
+test("pours clear isolated and foreign dark artwork on its face and join intended copper", () => {
+  const doc = board();
+  doc.nets[1]!.clearanceMm = 0.7;
+  doc.routes.zones = [zone(), zone({ id: "back", layer: "B.Cu" })];
+  pourArtwork(doc);
+  const filled = fillAllZones(doc);
+  const front = filled.routes.zones[0]!.filledPolygons!;
+  expect(inside(front, 6.29, 11)).toBeFalse();
+  expect(inside(front, 6.31, 11)).toBeTrue();
+  expect(inside(front, 11.69, 11)).toBeFalse();
+  expect(inside(front, 11.71, 11)).toBeTrue();
+  expect(inside(front, 14, 11)).toBeTrue();
+  expect(inside(front, 17, 11)).toBeFalse();
+  expect(inside(filled.routes.zones[1]!.filledPolygons!, 10, 11)).toBeTrue();
+  expect(runDrc(filled).violations.filter((v) => v.severity === "error")).toEqual([]);
+});
+
+test("the larger net spacing holds around corners even when DRC scans the outer pour first", () => {
+  const doc = board();
+  doc.nets[1]!.clearanceMm = 0.7;
+  doc.routes.zones = [
+    zone({ id: "outside" }),
+    zone({ id: "inside", netId: "b", outline: rect(9, 10, 2, 2) }),
+  ];
+  const filled = fillAllZones(doc);
+  expect(codes(filled)).not.toContain("clearance");
+});
+
+test("an isolated mark cannot short to copper even when it carries the same net ID", () => {
+  const doc = board();
+  doc.routes.tracks.push({ ...line(), id: "trace" });
+  doc.art.push({
+    id: "isolated",
+    side: "top",
+    finishRecipe: "raised-mask",
+    netId: "a",
+    isolatedCopper: true,
+    geometry: { kind: "polygon", points: rect(8, 4, 2, 2) },
+  });
+  expect(codes(doc)).toContain("art-clearance");
+});
+
+test("a shortcut closing two airwires cannot sever an existing ground connection", () => {
+  const doc = board();
+  doc.components.push(part("mid", 6, 5), part("g1", 9, 2, "b"), part("g2", 9, 9, "b"));
+  doc.routes.zones = [zone({ id: "ground", netId: "b", outline: rect(8, 0, 2, 20) })];
+  const before = fillAllZones(doc);
+  expect(computeConnectivity(before).brokenNets).toEqual(["a"]);
+  const done = routed(before, routing.routeConnection(before, first, second));
+  expect(computeConnectivity(done).brokenNets).not.toContain("b");
+  expect(done.routes.vias).toHaveLength(2);
+  expect(runDrc(done).errors).toBe(0);
 });

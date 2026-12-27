@@ -8,10 +8,9 @@ import type {
   ComponentInstance,
   EmbeddedFootprint,
   MountingHole,
-  Point2D,
 } from "../../types.ts";
+import { followAnchor } from "./anchored-art.ts";
 import { serializeBoardDocument } from "./schema.ts";
-import { mmToNm, nmToMm } from "./units.ts";
 
 export interface DeriveBoardPatchOptions {
   label?: string;
@@ -70,43 +69,6 @@ function changedFields<T extends object>(before: T, after: T): Partial<T> {
   return patch;
 }
 
-function translatePoint(point: Point2D, delta: Point2D): Point2D {
-  return {
-    x: nmToMm(mmToNm(point.x) + mmToNm(delta.x)),
-    y: nmToMm(mmToNm(point.y) + mmToNm(delta.y)),
-  };
-}
-
-function shiftAnchoredItem(item: ArtItem, delta: Point2D): ArtItem {
-  const { geometry } = item;
-  if (geometry.kind === "radial-ticks") {
-    const center = translatePoint({ x: geometry.cx, y: geometry.cy }, delta);
-    return { ...item, geometry: { ...geometry, cx: center.x, cy: center.y } };
-  }
-  if (geometry.kind === "linear-ruler") {
-    return { ...item, geometry: { ...geometry, ...translatePoint(geometry, delta) } };
-  }
-  return item;
-}
-
-function hasLockedAnchoredArt(art: ArtItem[], componentId: string) {
-  return art.some(
-    (item) =>
-      item.anchorComponentId === componentId &&
-      item.locked &&
-      (item.geometry.kind === "radial-ticks" || item.geometry.kind === "linear-ruler"),
-  );
-}
-
-function applyComponentMoveToArt(art: ArtItem[], componentId: string, delta: Point2D): ArtItem[] {
-  if (!delta.x && !delta.y) {
-    return art;
-  }
-  return art.map((item) =>
-    item.anchorComponentId === componentId ? shiftAnchoredItem(item, delta) : item,
-  );
-}
-
 function unlockComponent(item: ComponentInstance): BoardOp[] {
   return item.locked ? [{ op: "update-component", id: item.id, patch: { locked: false } }] : [];
 }
@@ -115,27 +77,38 @@ function unlockArt(item: ArtItem): BoardOp[] {
   return item.locked ? [{ op: "update-art", id: item.id, patch: { locked: false } }] : [];
 }
 
+function followMarks(art: ArtItem[], before: ComponentInstance, after: ComponentInstance) {
+  const ops: BoardOp[] = [];
+  const moved = before.x !== after.x || before.y !== after.y;
+  if (!moved && before.side === after.side) {
+    return ops;
+  }
+  for (const [i, mark] of art.entries()) {
+    if (mark.anchorComponentId === before.id) {
+      const unlock = moved ? unlockArt(mark) : [];
+      ops.push(...unlock);
+      const current = unlock.length ? { ...mark, locked: false } : mark;
+      art[i] = followAnchor(current, before, after);
+    }
+  }
+  return ops;
+}
+
 function updateComponentOps(
-  artState: { items: ArtItem[] },
+  art: ArtItem[],
   before: ComponentInstance,
   after: ComponentInstance,
 ): BoardOp[] | null {
-  const moved = before.x !== after.x || before.y !== after.y;
-  if (hasRemovedKey(before, after) || (moved && hasLockedAnchoredArt(artState.items, before.id))) {
+  if (hasRemovedKey(before, after)) {
     return null;
   }
-  if (moved) {
-    const delta = { x: after.x - before.x, y: after.y - before.y };
-    artState.items = applyComponentMoveToArt(artState.items, before.id, delta);
-  }
+  const ops = followMarks(art, before, after);
   const patch = changedFields(before, after);
   if (before.locked && after.locked) {
-    return [
-      { op: "update-component", id: before.id, patch: { locked: false } },
-      { op: "update-component", id: before.id, patch: { ...patch, locked: true } },
-    ];
+    ops.push(...unlockComponent(before));
+    patch.locked = true;
   }
-  return [{ op: "update-component", id: before.id, patch }];
+  return [...ops, { op: "update-component", id: before.id, patch }];
 }
 
 function updateArtOps(before: ArtItem, after: ArtItem): BoardOp[] | null {
@@ -325,7 +298,7 @@ export function deriveBoardOps(before: BoardDocument, after: BoardDocument): Boa
   if (sameBoardContent(before, after)) {
     return [];
   }
-  const artState = { items: before.art };
+  const artState = [...before.art];
   const componentOps = diffById(before.components, after.components, {
     remove: (item) => [...unlockComponent(item), { op: "remove-component", id: item.id }],
     add: (component) => ({ op: "add-component", component }),
@@ -337,7 +310,7 @@ export function deriveBoardOps(before: BoardDocument, after: BoardDocument): Boa
     ...footprintOps(before.footprints, after.footprints),
     ...componentOps,
     ...electricalOps(before, after),
-    ...diffById(artState.items, after.art, {
+    ...diffById(artState, after.art, {
       remove: (item) => [...unlockArt(item), { op: "remove-art", id: item.id }],
       add: (art) => ({ op: "add-art", art }),
       update: updateArtOps,

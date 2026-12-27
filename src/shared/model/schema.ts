@@ -482,7 +482,32 @@ function hasNoSharedPadNetConflicts(doc: BoardDocument) {
   });
 }
 
+function innerLayer(name: string) {
+  return name === "In1.Cu" || name === "In2.Cu";
+}
+
+function usesInnerLayer(doc: BoardDocument) {
+  const { tracks, vias, zones } = doc.routes;
+  return (
+    tracks.some((t) => innerLayer(t.layer)) ||
+    vias.some((v) => v.layers.some(innerLayer)) ||
+    zones.some((z) => innerLayer(z.layer)) ||
+    doc.keepouts.some((k) => innerLayer(k.layer)) ||
+    doc.components.some((c) => {
+      const fp = doc.footprints[c.footprintId];
+      return (
+        fp?.pads.some((p) => p.mount === "smd" && p.layers.some(innerLayer)) ||
+        fp?.graphics.some((g) => innerLayer(g.layer))
+      );
+    })
+  );
+}
+
 export const boardDocumentSchema = documentShape
+  .refine(
+    (doc) => doc.stackup.layers === 4 || !usesInnerLayer(doc),
+    "Inner copper or keepouts require a four-layer stackup",
+  )
   .refine((doc) => {
     const ids = boardItems(doc).map((item) => item.id);
     return new Set(ids).size === ids.length;

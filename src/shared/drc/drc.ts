@@ -13,7 +13,7 @@ import type {
 } from "../../types.ts";
 import { edgeCuts } from "../art/edge-cuts.ts";
 import { resolveAnchoredArt } from "../art/motifs.ts";
-import { artShapePaths, compileAllArt } from "../art/recipes.ts";
+import { artCopper, artShapePaths, compileAllArt } from "../art/recipes.ts";
 import { findPadNetConflicts } from "../footprints/pads.ts";
 import { boardAreaIndex, isInsideBoardArea, type BoardAreaIndex } from "../routing/board-area.ts";
 import {
@@ -87,22 +87,6 @@ function textBounds(center: Point2D, size: number, text: string, rotation: numbe
     return [];
   }
   return [rectangle(-w / 2, -size / 2, w, size).map((p) => toNm(transform(center, p, rotation)))];
-}
-
-function artCopper(doc: BoardDocument): Copper[] {
-  return doc.art
-    .filter((a) => a.finishRecipe === "enig-gold" || a.finishRecipe === "raised-mask")
-    .map((a) => {
-      const paths = artShapePaths(resolveAnchoredArt(doc, a));
-      return {
-        kind: "art",
-        netId: a.netId ?? "",
-        id: a.id,
-        layers: [a.side === "top" ? "F.Cu" : "B.Cu"],
-        paths,
-        point: toMm(paths[0]?.[0] ?? { x: 0, y: 0 }),
-      };
-    });
 }
 
 function clearedCopper(doc: BoardDocument): Copper[] {
@@ -349,8 +333,8 @@ function minimumWidth(scan: Scan, id: string) {
   return Math.max(min, scan.doc.rules.minTrackWidthMm);
 }
 
-function untagged(scan: Scan, item: Copper) {
-  return item.kind === "art" && !item.netId && !scan.isolatedArt.has(item.id);
+function untagged(item: Copper) {
+  return item.kind === "art" && !item.netId && !item.isolated;
 }
 
 function edgeViolation(scan: Scan, item: Copper): DrcViolation | undefined {
@@ -376,7 +360,7 @@ function itemChecks(scan: Scan, item: Copper) {
   if (item.track && item.track.widthMm < minimumWidth(scan, item.netId)) {
     violations.push(issue("track-width", "Track below net minimum width", item));
   }
-  if (untagged(scan, item)) {
+  if (untagged(item)) {
     violations.push(
       issue("art-net", "Copper art needs a net or isolated copper designation", item),
     );
@@ -467,7 +451,7 @@ function clearanceViolation(scan: Scan, a: Copper, b: Copper): DrcViolation[] {
 }
 
 function spacing(scan: Scan, a: Copper, b: Copper): DrcViolation[] {
-  if (a.netId && a.netId === b.netId) {
+  if (a.netId && a.netId === b.netId && !a.isolated && !b.isolated) {
     return [];
   }
   if (b.kind === "keepout") {
@@ -536,7 +520,9 @@ function dangling(item: Copper, others: Copper[]) {
   }
   const { track } = item;
   const radius = track.widthMm / 2;
-  const same = others.filter((o) => o !== item && commonLayer(o, item) && o.netId === item.netId);
+  const same = others.filter(
+    (o) => o !== item && !o.isolated && commonLayer(o, item) && o.netId === item.netId,
+  );
   const free = [track.start, track.end].filter((p) => !endpointConnected(p, radius, same));
   return free.map((p) =>
     issue("dangling-track", "Unterminated track end", item, undefined, "warning", p),
@@ -584,7 +570,6 @@ interface Scan {
   netClearance: Map<string, number>;
   netMinWidth: Map<string, number>;
   holes: Map<string, MountingHole>;
-  isolatedArt: Set<string>;
   copperOffsets: Map<Copper, Map<number, Paths64>>;
   drillOffsets: Map<Copper, Map<number, Paths64>>;
   previous?: Cache;
@@ -657,7 +642,6 @@ function buildScan(
     netClearance: netClearanceMap(doc),
     netMinWidth: netMinWidthMap(doc),
     holes: new Map(doc.board.mountingHoles.map((h) => [h.id, h])),
-    isolatedArt: new Set(doc.art.filter((a) => a.isolatedCopper).map((a) => a.id)),
     copperOffsets: new Map(),
     drillOffsets: new Map(),
     previous,
