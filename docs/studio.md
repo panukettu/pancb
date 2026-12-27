@@ -49,6 +49,8 @@ For generic LEDs, diodes and polarized axial parts, the cathode stripe and minus
 
 Turning on plating for a mounting hole adds a copper ring of 0.50 mm on each side of the drill, or the board minimum if larger. Editing the drill preserves the pad diameter. Check the ring again after resizing. Turning plating off removes the land and mask openings. NPTH means non-plated through hole.
 
+**Hanger Tab** extends the top edge at its center. The SDK’s `addHangerTab` projects `x, y` onto the outer edge in the tab’s direction. At 0° it keeps X and extends upward. At −90° it keeps Y and extends right. The full tab width must fit on one straight edge. The two slots flank a row of individual non-plated holes. The default pitch and the space left at each slot account for the active hole clearance. Run DRC after changing the pitch or profile.
+
 Plated board slots have a fixed 0.30 mm ring. DRC checks the full drill path, including the rounded ends, against board material, holes and other slots. Each mouse bite in a panel feature counts as a non-plated drill. A missing or undersized plated land fails the annular ring check. See [footprint geometry](footprint-geometry.md) for mask openings and package limits.
 
 ## Artwork and fabrication layers

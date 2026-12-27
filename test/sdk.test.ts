@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { contourBBox, createEmptyBoard } from "pancb";
 import { createBoardBuilder, runBoardScript } from "pancb/sdk";
 
+import { buildFabPackage, inspectFabZip } from "../src/shared/export/index.ts";
+
 const examples = join(import.meta.dir, "../scripts/examples");
 const dial = join(examples, "radial-dial.ts");
 
@@ -63,6 +65,37 @@ test("SDK profile changes keep layer count and rules together", () => {
     meta: { fabProfileId: "jlcpcb-4l-adv" },
   });
   expect(sdk.fabProfile("generic-2l").build().stackup.layers).toBe(2);
+});
+
+test("SDK hanger extends the profile and exports each breakaway drill once", () => {
+  const sdk = createBoardBuilder(createEmptyBoard("T"))
+    .fabProfile("jlcpcb-2l-std")
+    .addHangerTab({ x: 32, y: 20, widthMm: 14, heightMm: 9 });
+  const drc = sdk.drc();
+  expect(drc.violations).toEqual([]);
+  const pkg = buildFabPackage(sdk.build(), { target: "jlcpcb", drcErrors: drc.errors });
+  const { layers, drills } = inspectFabZip(pkg.zipBytes);
+  expect(layers["T.GKO"]?.bbox).toEqual({ minX: 0, minY: 0, maxX: 64, maxY: 49 });
+  const npth = drills["T-NPTH.drl"]!;
+  expect(npth.holes).toEqual([
+    { x: 32, y: 45, diameterMm: 3.6 },
+    ...[29.6, 30.4, 31.2, 32, 32.8, 33.6, 34.4].map((x) => ({ x, y: 40, diameterMm: 0.5 })),
+  ]);
+  expect(npth.slots.map((slot) => slot.center)).toEqual([
+    { x: 27.1, y: 40.5 },
+    { x: 36.9, y: 40.5 },
+  ]);
+});
+
+test("a rotated hanger uses the requested position along the edge and must fit", () => {
+  const sdk = createBoardBuilder().roundedOutline(50, 36, 3);
+  const tab = { x: 50, y: 12, rotDeg: -90, widthMm: 12, heightMm: 8, bitePitchMm: 1.2 };
+  expect(() => sdk.addHangerTab({ ...tab, y: 5 })).toThrow(/straight/i);
+  sdk.addHangerTab(tab);
+  expect(sdk.drc().violations).toEqual([]);
+  const { board } = sdk.build();
+  expect(contourBBox(board.outline).maxX).toBe(58);
+  expect(board.mountingHoles.filter((h) => h.x === 50).map((h) => h.y)).toEqual([13.2, 12, 10.8]);
 });
 
 test.each(["track", "via", "zone", "keepout"])(
