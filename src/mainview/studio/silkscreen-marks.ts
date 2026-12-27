@@ -192,6 +192,9 @@ const PIN1_FAMILIES = new Set([
   "wlcsp",
   "dip",
   "sip",
+  "sot",
+  "to-tht",
+  "power-tab",
   "header",
   "pin-header-127",
   "fpc",
@@ -235,22 +238,12 @@ function isAnodePin(pin: DevicePin): boolean {
   return ANODE_NAME.test(pin.name.trim()) || /\banode\b/i.test(pin.function);
 }
 
-function isPositivePin(pin: DevicePin, pinCount: number): boolean {
-  if (isAnodePin(pin)) {
-    return true;
-  }
-  return (
-    pinCount === 2 && (POSITIVE_NAME.test(pin.name.trim()) || /\bpositive\b/i.test(pin.function))
-  );
+function isPositivePin(pin: DevicePin): boolean {
+  return POSITIVE_NAME.test(pin.name.trim()) || /\bpositive\b/i.test(pin.function);
 }
 
-function isNegativePin(pin: DevicePin, pinCount: number): boolean {
-  if (isCathodePin(pin)) {
-    return true;
-  }
-  return (
-    pinCount === 2 && (NEGATIVE_NAME.test(pin.name.trim()) || /\bnegative\b/i.test(pin.function))
-  );
+function isNegativePin(pin: DevicePin): boolean {
+  return NEGATIVE_NAME.test(pin.name.trim()) || /\bnegative\b/i.test(pin.function);
 }
 
 function devicePinPos(fp: EmbeddedFootprint, pin?: DevicePin): Point2D | undefined {
@@ -261,25 +254,38 @@ function devicePinPos(fp: EmbeddedFootprint, pin?: DevicePin): Point2D | undefin
   return pad ? { x: pad.x, y: pad.y } : undefined;
 }
 
+function polarityPair(
+  fp: EmbeddedFootprint,
+  positivePin: DevicePin | undefined,
+  negativePin: DevicePin | undefined,
+  hasCathode: boolean,
+): PolarityPositions | undefined {
+  const positive = devicePinPos(fp, positivePin);
+  const negative = devicePinPos(fp, negativePin);
+  return positive || negative ? { positive, negative, hasCathode } : undefined;
+}
+
+function diodePolarity(fp: EmbeddedFootprint, pins: DevicePin[]): PolarityPositions | undefined {
+  const cathode = pins.find(isCathodePin);
+  const anode = cathode ? pins.find((p) => p !== cathode && isAnodePin(p)) : undefined;
+  return cathode && anode ? polarityPair(fp, anode, cathode, true) : undefined;
+}
+
 function devicePolarity(
   fp?: EmbeddedFootprint,
   part?: ComponentInstance,
 ): PolarityPositions | undefined {
   const device = part?.deviceId ? getDevice(part.deviceId) : undefined;
-  if (!device || !fp) {
+  if (!device || !fp || device.pins.length !== 2) {
     return undefined;
   }
-  const count = device.pins.length;
-  const cathode = device.pins.find(isCathodePin);
-  const positive = devicePinPos(
-    fp,
-    device.pins.find((p) => isPositivePin(p, count)),
-  );
-  const negative = devicePinPos(fp, cathode ?? device.pins.find((p) => isNegativePin(p, count)));
-  if (!positive && !negative) {
-    return undefined;
+  const diode = diodePolarity(fp, device.pins);
+  if (diode) {
+    return diode;
   }
-  return { positive, negative, hasCathode: Boolean(cathode) };
+  const posPin = device.pins.find(isPositivePin);
+  const negPin = device.pins.find((p) => p !== posPin && isNegativePin(p));
+  return polarityPair(fp, posPin, negPin, false);
 }
 
 function invertPoint(p: Point2D): Point2D {

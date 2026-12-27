@@ -399,3 +399,33 @@ test("generic smd-led and battery-holder do not assume K on pad 1", () => {
     assertMarkCloserToPad(cathode.baseDoc, cathode.doc, cathode.part, "2", "1");
   }
 });
+
+test("logic inputs named A and MOSFET body-diode prose do not trigger polarity defaults", () => {
+  for (const [deviceId, farPad] of [
+    ["ti-sn74hc164d", "14"],
+    ["ti-sn74hc138d", "16"],
+    ["ti-sn74hc165d", "11"],
+    ["diodes-dmn3051l-7", "3"],
+    ["infineon-irlz44npbf", "3"],
+  ] as const) {
+    const fp = generateDeviceFootprint(deviceId);
+    const marked = markDoc(fp, { id: "U1", deviceId, side: "top", rotDeg: 0 }, "pin1");
+    expect(defaultMarkForPart(fp, marked.part), deviceId).toBe("pin1");
+    assertMarkCloserToPad(marked.baseDoc, marked.doc, marked.part, "1", farPad);
+  }
+
+  for (const deviceId of [
+    "vishay-1n4148-tap",
+    "onsemi-1n4007g",
+    "onsemi-1n5819g",
+    "vishay-ss14-m3-ia",
+    "mdd-ss34",
+  ] as const) {
+    const fp = generateDeviceFootprint(deviceId);
+    const cathode = markDoc(fp, { id: "D1", deviceId, side: "top", rotDeg: 0 }, "cathode");
+    expect(defaultMarkForPart(fp, cathode.part), deviceId).toBe("cathode");
+    assertMarkCloserToPad(cathode.baseDoc, cathode.doc, cathode.part, "1", "2");
+    const plus = markDoc(fp, { id: "D1", deviceId, side: "top", rotDeg: 0 }, "polarity");
+    assertMarkCloserToPad(plus.baseDoc, plus.doc, plus.part, "2", "1");
+  }
+});
