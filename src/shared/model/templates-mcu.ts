@@ -174,7 +174,7 @@ function compactFields(doc: BoardDocument, x: number, cols: number) {
   grid(doc, { ref: "P2", x: left + 3 * PITCH, y: 30.48, cols: cols - 3, rows: 9 });
   grid(doc, { ref: "P3", x: x + 10.16, y: 30.48, cols, rows: 10 });
   for (const [i, net] of colNets.entries()) {
-    label(doc, net, left + i * PITCH, 30.6, 0.8, 90);
+    label(doc, net, left + i * PITCH, 30.6, 0.8, { rotDeg: 90 });
   }
   const pin = x - 7.62;
   trace(doc, "5V", "B.Cu", 0.55, [pin, 2.54], [left + 5.08, 2.54], [left, 7.62]);

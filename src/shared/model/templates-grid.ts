@@ -29,6 +29,7 @@ interface Placement extends Point2D {
   value?: string;
   rotDeg?: number;
   pinNets: ComponentInstance["pinNets"];
+  sourcing?: ComponentInstance["sourcing"];
 }
 
 function normalizeModel(fp: EmbeddedFootprint) {
@@ -57,6 +58,7 @@ export function place(doc: BoardDocument, fp: EmbeddedFootprint, at: Placement) 
     rotDeg,
     footprintId: fp.id,
     mount: fp.mount,
+    sourcing: at.sourcing,
     pinNets,
     side: "top",
     dnp: fp.mount === "mechanical",
@@ -94,18 +96,24 @@ export function trace(
   }
 }
 
+interface LabelPose {
+  rotDeg: number;
+  anchorComponentId?: string;
+}
+
 export function label(
   doc: BoardDocument,
   text: string,
   x: number,
   y: number,
   fontSizeMm = 1,
-  rotDeg = 0,
+  { rotDeg, anchorComponentId }: LabelPose = { rotDeg: 0 },
 ) {
   doc.art.push({
     id: `silk-${doc.art.length + 1}`,
     side: "top",
     finishRecipe: "silkscreen",
+    anchorComponentId,
     geometry: { kind: "text", text, x: mm(x), y: mm(y), fontSizeMm, rotDeg },
   });
 }
