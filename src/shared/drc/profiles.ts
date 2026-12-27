@@ -64,10 +64,14 @@ export function getFabProfile(id: FabProfileId): DesignRules {
   return { ...FAB_PROFILES[id] };
 }
 
+export function fabProfileLayers(id: FabProfileId) {
+  return id.includes("-4l-") ? 4 : 2;
+}
+
 export function fabProfileOps(fabProfileId: FabProfileId): BoardOp[] {
   return [
     { op: "set-meta", meta: { fabProfileId } },
     { op: "set-rules", rules: getFabProfile(fabProfileId) },
-    { op: "set-stackup", stackup: { layers: fabProfileId.includes("-4l-") ? 4 : 2 } },
+    { op: "set-stackup", stackup: { layers: fabProfileLayers(fabProfileId) } },
   ];
 }

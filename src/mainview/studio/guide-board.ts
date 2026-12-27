@@ -1,4 +1,4 @@
-import { getFabProfile, runDrc } from "../../shared/drc/index.ts";
+import { runDrc } from "../../shared/drc/index.ts";
 import { blinkerSteps } from "../../shared/guides/blinker.ts";
 import {
   applyBoardPatch,
@@ -27,11 +27,7 @@ export function checkCurrent(doc: BoardDocument) {
 const projectName = "Blinker";
 
 function blankProject(): ProjectStatePayload {
-  const document = createEmptyBoard(projectName);
-  const { defaultFabProfile } = studio.getState().settings;
-  document.meta.fabProfileId = defaultFabProfile;
-  document.rules = getFabProfile(defaultFabProfile);
-  document.stackup.layers = defaultFabProfile.includes("-4l-") ? 4 : 2;
+  const document = createEmptyBoard(projectName, studio.getState().settings.defaultFabProfile);
   return { document, dirty: false, projectDir: null, readOnly: false };
 }
 

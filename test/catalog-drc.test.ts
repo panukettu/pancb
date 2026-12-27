@@ -62,7 +62,8 @@ test("mask dams use the actual opening sides and margins even when pads share a 
   const b = fp.pads[1]!;
   component.pinNets = { "1": "A", "2": "A" };
   component.side = "bottom";
-  b.x = a.x + a.widthMm + 0.07;
+  b.x = a.x;
+  b.y = a.y + a.heightMm + 0.07;
   b.layers = ["F.Cu", "B.Mask"];
   const runner = createDrcRunner();
   expect((await runner.run(doc))?.errors).toBe(0);
@@ -77,7 +78,7 @@ test("mask dams use the actual opening sides and margins even when pads share a 
   b.maskExpandMm = 0;
   b.number = a.number;
   expect(errors(doc)).toEqual(["mask-sliver"]);
-  b.x = a.x;
+  b.y = a.y;
   expect(errors(doc)).toEqual([]);
   b.number = "2";
   expect(errors(doc)).toEqual(["mask-sliver"]);
@@ -132,9 +133,9 @@ test("Kailh MX socket preserves the prescribed bores and flags incompatible hole
   expect(fp.pads.filter((p) => p.mount === "npth").map((p) => p.drillMm)).toEqual([
     4, 1.7, 1.7, 3.05, 3.05,
   ]);
-  expect(errors(doc)).toEqual(["hole-to-hole"]);
-  doc.rules = getFabProfile("jlcpcb-2l-std");
   expect(errors(doc)).toEqual([]);
+  doc.rules.minHoleToHoleMm = 0.5;
+  expect(errors(doc)).toEqual(["hole-to-hole"]);
 });
 
 test("a wide NPTH mask opening can violate the dam even when the bores are far apart", () => {

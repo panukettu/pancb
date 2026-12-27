@@ -9,7 +9,7 @@ import {
   type PanCallbacks,
   type PanRequest,
 } from "../pan/index.ts";
-import { createDrcRunner, getFabProfile, runDrc } from "../shared/drc/index.ts";
+import { createDrcRunner, runDrc } from "../shared/drc/index.ts";
 import { boardName } from "../shared/export/gerber.ts";
 import { buildFabPackage } from "../shared/export/index.ts";
 import {
@@ -341,15 +341,6 @@ function exportPath(dir: string | null, file = "") {
   return safeProjectPath(dir, path.join("exports", file));
 }
 
-function blankBoard(name: string, settings: AppSettings) {
-  const doc = createEmptyBoard(name);
-  const { defaultFabProfile } = settings;
-  doc.rules = getFabProfile(defaultFabProfile);
-  doc.meta.fabProfileId = defaultFabProfile;
-  doc.stackup.layers = defaultFabProfile.includes("-4l-") ? 4 : 2;
-  return doc;
-}
-
 function directoryId(dir: string) {
   const { dev, ino } = statSync(dir, { bigint: true });
   return `${dev}:${ino}`;
@@ -595,7 +586,7 @@ class AppController {
 
   private starterBoard(name: string, templateId: StarterChoice = "empty") {
     if (templateId === "empty") {
-      return blankBoard(name, loadUserSettings(this.configDir));
+      return createEmptyBoard(name, loadUserSettings(this.configDir).defaultFabProfile);
     }
     return createStarterTemplate(templateId);
   }

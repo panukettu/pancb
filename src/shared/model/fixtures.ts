@@ -3,43 +3,27 @@ import type {
   BoardDocument,
   BodyPrimitive3D,
   ComponentInstance,
-  DesignRules,
   EmbeddedFootprint,
   FabProfileId,
   Net,
   Pad,
   Point2D,
 } from "../../types.ts";
+import { fabProfileLayers, getFabProfile } from "../drc/profiles.ts";
+import { DEFAULT_SETTINGS } from "../settings.ts";
 import { roundedRectContour, rectContour } from "./geometry.ts";
 import { CURRENT_SCHEMA_VERSION } from "./schema.ts";
 
-function designRules(profileId: FabProfileId): DesignRules {
-  return {
-    profileId,
-    qualified: "experimental",
-    effectiveDate: "2026-12-15",
-    minTrackWidthMm: 0.15,
-    minClearanceMm: 0.15,
-    minViaDiameterMm: 0.6,
-    minViaDrillMm: 0.3,
-    minAnnularRingMm: 0.13,
-    minHoleDiameterMm: 0.3,
-    minHoleToHoleMm: 0.5,
-    minCopperToEdgeMm: 0.3,
-    minMaskSliverMm: 0.1,
-    minSilkWidthMm: 0.15,
-    minSilkToPadMm: 0.15,
-    autoClipSilk: true,
-  };
-}
-
-export function createEmptyBoard(name = "Untitled"): BoardDocument {
+export function createEmptyBoard(
+  name = "Untitled",
+  fabProfileId: FabProfileId = DEFAULT_SETTINGS.defaultFabProfile,
+): BoardDocument {
   return {
     schemaVersion: CURRENT_SCHEMA_VERSION,
     revision: 0,
-    meta: { name, revisionLabel: "A", fabProfileId: "jlcpcb-2l-std", datum: { x: 0, y: 0 } },
+    meta: { name, revisionLabel: "A", fabProfileId, datum: { x: 0, y: 0 } },
     stackup: {
-      layers: 2,
+      layers: fabProfileLayers(fabProfileId),
       thicknessMm: 1.6,
       copperOz: 1,
       finish: "enig",
@@ -60,7 +44,7 @@ export function createEmptyBoard(name = "Untitled"): BoardDocument {
     routes: { tracks: [], vias: [], zones: [] },
     art: [],
     keepouts: [],
-    rules: designRules("jlcpcb-2l-std"),
+    rules: getFabProfile(fabProfileId),
   };
 }
 
@@ -359,10 +343,7 @@ export function createDialReferenceBoard(): BoardDocument {
 }
 
 function fourLayerBlank() {
-  const doc = createEmptyBoard("ESP32-C3");
-  doc.stackup.layers = 4;
-  doc.meta.fabProfileId = "jlcpcb-4l-std";
-  doc.rules = designRules(doc.meta.fabProfileId);
+  const doc = createEmptyBoard("ESP32-C3", "jlcpcb-4l-std");
   doc.board.outline = roundedRectContour(48, 32, 2);
   return doc;
 }

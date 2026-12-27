@@ -107,8 +107,8 @@ test("slot width, outline, crossing slots and nearby holes are checked over the 
   const first = apply(doc, slotOps(doc, center));
   expect(errors(first)).toEqual([]);
   expect(errors(apply(first, slotOps(first, center, 90)))).toContain("hole-to-hole");
-  expect(errors(apply(first, holeOps(first, { x: 20, y: 21.4 }, 1)))).toContain("hole-to-hole");
-  expect(errors(apply(first, holeOps(first, { x: 20, y: 21.5 }, 1)))).toEqual([]);
+  expect(errors(apply(first, holeOps(first, { x: 20, y: 21.24 }, 1)))).toContain("hole-to-hole");
+  expect(errors(apply(first, holeOps(first, { x: 20, y: 21.25 }, 1)))).toEqual([]);
 });
 
 test("the hanger's breakaway slots reach the outline without overcutting it", () => {
@@ -178,11 +178,11 @@ test("each panel perforation is a non-plated drill for DRC and export", () => {
     rotDeg: 90,
     holeCount: 3,
     holePitchMm: 1,
-    holeDiameterMm: 0.4,
+    holeDiameterMm: 0.5,
   };
   doc.board.panelFeatures = [bites];
   expect(errors(doc)).toEqual([]);
-  expect(errors(apply(doc, holeOps(doc, { x: 20, y: 21.75 }, 0.4)))).toContain("hole-to-hole");
+  expect(errors(apply(doc, holeOps(doc, { x: 20, y: 21.74 }, 0.5)))).toContain("hole-to-hole");
   expect(parseExcellon(emitExcellonFiles(doc).npth).holes.map((h) => h.y)).toEqual([19, 20, 21]);
   expect(emitKicadPcb(doc).match(/np_thru_hole circle/g)).toHaveLength(3);
   bites.y = 1.1;
