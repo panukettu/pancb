@@ -158,12 +158,27 @@ test("context actions edit components, holes, art and the board edge", () => {
   const square = act(doc, edge, "R0");
   expect(square.board.outline.edges.some((e) => e.kind === "arc")).toBe(false);
   expect(contextActions(square, edge).find((a) => a.label === "R0")?.pressed).toBe(true);
-  const hung = act(doc, edge, "Hanger Tab");
+});
+
+test.each([
+  ["default", [29.6, 30.4, 31.2, 32, 32.8, 33.6, 34.4]],
+  ["saved", [29.9, 30.95, 32, 33.05, 34.1]],
+] as const)("context actions edit the Dial hanger with %s drill clearance", (rules, xs) => {
+  const dial = createDialReferenceBoard();
+  if (rules === "saved") {
+    dial.rules.minHoleToHoleMm = 0.5;
+  }
+  const loaded = parseBoardDocument(dial);
+  if (!loaded.ok || loaded.readOnly) {
+    throw new Error("Cannot edit Dial fixture");
+  }
+  const doc = loaded.document;
+  const hung = act(doc, { kind: "board", id: "", padNumber: "" }, "Hanger Tab");
   expect(runDrc(hung).violations).toEqual(runDrc(doc).violations);
   const { holes } = parseExcellon(emitExcellonFiles(hung).npth);
   const tab = holes.filter((h) => h.y >= 40).sort((a, b) => a.y - b.y || a.x - b.x);
   expect(tab).toEqual([
-    ...[29.9, 30.95, 32, 33.05, 34.1].map((x) => ({ x, y: 40, diameterMm: 0.5 })),
+    ...xs.map((x) => ({ x, y: 40, diameterMm: 0.5 })),
     { x: 32, y: 45, diameterMm: 3.6 },
   ]);
 });

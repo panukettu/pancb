@@ -93,18 +93,37 @@ test("SDK hanger extends the profile and exports each breakaway drill once", () 
   ]);
 });
 
-test("a rotated hanger uses the requested position along the edge and must fit", () => {
-  const sdk = createBoardBuilder().roundedOutline(50, 36, 3);
-  const tab = { x: 50, y: 12, rotDeg: -90, widthMm: 12, heightMm: 8, bitePitchMm: 1.2 };
-  expect(() => sdk.addHangerTab({ ...tab, y: 5 })).toThrow(/straight/i);
-  sdk.addHangerTab(tab);
-  expect(sdk.drc().violations).toEqual([]);
-  const doc = sdk.build();
-  expect(contourBBox(doc.board.outline).maxX).toBe(58);
-  const { holes } = parseExcellon(emitExcellonFiles(doc).npth);
-  expect(holes.filter((h) => h.x === 50).map((h) => h.y)).toEqual([13.2, 12, 10.8]);
-  expect(exportSpecctraDsn(doc)).toContain("(circle B.Cu 800 50000 12000)");
-});
+test.each([
+  ["default", [13.8, 12.6, 11.4, 10.2]],
+  ["saved", [13.2, 12, 10.8]],
+] as const)(
+  "rotated hanger fits the edge and reserves each drill with %s clearance",
+  (rules, ys) => {
+    const board = createEmptyBoard();
+    if (rules === "saved") {
+      board.rules.minHoleToHoleMm = 0.5;
+    }
+    const sdk = createBoardBuilder(board).roundedOutline(50, 36, 3);
+    const tab = { x: 50, y: 12, rotDeg: -90, widthMm: 12, heightMm: 8, bitePitchMm: 1.2 };
+    expect(() => sdk.addHangerTab({ ...tab, y: 5 })).toThrow(/straight/i);
+    sdk.addHangerTab(tab);
+    expect(sdk.drc().violations).toEqual([]);
+    const doc = sdk.build();
+    expect(contourBBox(doc.board.outline).maxX).toBe(58);
+    const { holes } = parseExcellon(emitExcellonFiles(doc).npth);
+    expect(holes).toEqual([
+      { x: 54.5, y: 12, diameterMm: 3.2 },
+      ...ys.map((y) => ({ x: 50, y, diameterMm: 0.5 })),
+    ]);
+    const dsn = exportSpecctraDsn(doc);
+    for (const layer of ["F.Cu", "B.Cu"]) {
+      const circles = [...dsn.matchAll(/\(circle (\S+) (\d+) 50000 (\d+)\)/gu)].filter(
+        (m) => m[1] === layer,
+      );
+      expect(circles.map((m) => m.slice(2).map(Number))).toEqual(ys.map((y) => [800, y * 1000]));
+    }
+  },
+);
 
 test.each(["track", "via", "zone", "keepout"])(
   "a two-layer change cannot strand an inner %s",
