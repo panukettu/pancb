@@ -444,6 +444,7 @@ describe("verified discrete devices", () => {
         at: { x: 8 + col * 14.5, y: 8 + row * 12 },
         pinNets,
       });
+      component.ref = `${item.refPrefix}${index + 1}`;
       expect(validateFootprint(footprint).filter((i) => i.severity === "error")).toEqual([]);
       if (!seenFootprints.has(footprint.id)) {
         seenFootprints.add(footprint.id);
@@ -616,6 +617,8 @@ describe("verified discrete devices", () => {
       at: { x: 28, y: 28 },
       value: "TO-220",
     });
+    fetM.component.ref = "Q2";
+    genericComp.ref = "Q3";
 
     const placed = applyBoardPatch(doc, {
       baseRevision: doc.revision,
@@ -683,6 +686,8 @@ describe("verified discrete devices", () => {
       at: { x: 46, y: 14 },
       value: "SMA",
     });
+    d34.component.ref = "D2";
+    genericComp.ref = "D3";
 
     expect(new Set([d14.footprint.id, d34.footprint.id, genericSma.id]).size).toBe(3);
 
