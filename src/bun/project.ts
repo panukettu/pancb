@@ -484,11 +484,15 @@ function readConfig(path: string): unknown {
   }
 }
 
-const savedSettings = z.object(appSettingsSchema.shape).partial();
+const savedSettings = z.record(z.string(), z.unknown());
 
 export function loadUserSettings(configDir: string): AppSettings {
-  const parsed = savedSettings.safeParse(readConfig(paths.join(configDir, "settings.json")));
-  return mergeSettings(parsed.data ?? {});
+  const saved = savedSettings.safeParse(readConfig(paths.join(configDir, "settings.json"))).data;
+  const valid = Object.entries(appSettingsSchema.shape).flatMap(([key, schema]) => {
+    const parsed = schema.safeParse(saved?.[key]);
+    return parsed.success ? [[key, parsed.data] as const] : [];
+  });
+  return mergeSettings(Object.fromEntries(valid));
 }
 
 export function saveUserSettings(configDir: string, partial: Partial<AppSettings>): AppSettings {
