@@ -36,7 +36,7 @@ import {
 } from "../routing/connectivity.ts";
 import { expandCopper } from "../routing/pours.ts";
 import { artObstacles } from "../routing/router.ts";
-import { contourBBox, slotLands } from "./geometry.ts";
+import { contourBBox, holeDiameter, slotLands } from "./geometry.ts";
 import { localToBoard, nmToPoint, pointToNm } from "./units.ts";
 
 const STEP_MM = 2.54;
@@ -120,7 +120,10 @@ function copperObstacles(
   const slots = slotLands(doc.board.slots).map(({ start, end, widthMm }) => ({
     paths: stroke([start, end], widthMm + 2 * gap),
   }));
-  return [...routes, ...slots, ...artObstacles(doc, (l) => layers.has(l), gap, gaps)];
+  const mounts = doc.board.mountingHoles.map((hole) => ({
+    paths: circle(hole, holeDiameter(hole) / 2 + gap),
+  }));
+  return [...routes, ...slots, ...mounts, ...artObstacles(doc, (l) => layers.has(l), gap, gaps)];
 }
 
 function occupiedLayers(doc: BoardDocument, footprint: EmbeddedFootprint, side: BoardSide) {
@@ -143,9 +146,6 @@ function obstacles(
     singleFace(footprint) ? opposite : undefined,
   );
   items.push(...copperObstacles(doc, layers, pinNets));
-  for (const hole of doc.board.mountingHoles) {
-    items.push({ paths: circle(hole, (hole.padMm ?? hole.drillMm) / 2) });
-  }
   for (const { layer, shape } of doc.keepouts) {
     if (!layer.endsWith(".Cu") || layers.has(layer)) {
       items.push({ paths: polygon(shape) });

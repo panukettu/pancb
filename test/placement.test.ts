@@ -57,6 +57,34 @@ test("automatic placement clears the plated slot land and its copper spacing", (
   expect(runDrc(placed).violations).toEqual([]);
 });
 
+test("automatic placement clears the plated mounting land by the board gap", () => {
+  const doc = createEmptyBoard("Mount", "generic-2l");
+  doc.board.mountingHoles.push({ id: "H", x: 32, y: 17.61, drillMm: 2, padMm: 4, plated: true });
+  const chip = generateFootprint("chip", { size: "0402", density: "L" });
+  const placed = placePassive(doc, chip, "top");
+  expect(runDrc(placed).violations).toEqual([]);
+  expect(placed.components[0]).toMatchObject({ x: 34.54, y: 20 });
+});
+
+test("the incoming net keeps a 1 mm clearance from the mounting drill", () => {
+  const doc = createEmptyBoard();
+  doc.board.mountingHoles.push({ id: "H", x: 32, y: 20, drillMm: 3.2, plated: false });
+  doc.nets.push({ id: "N", name: "N", netClass: "signal", clearanceMm: 1 });
+  const chip = generateFootprint("chip", { size: "1206", density: "L" });
+  doc.footprints[chip.id] = chip;
+  doc.components.push(createComponent(doc, chip, { prefix: "R", pinNets: { "1": "N" } }));
+  expect(runDrc(doc).violations).toEqual([]);
+});
+
+test("a stale NPTH land leaves the first free grid point available", () => {
+  const doc = createEmptyBoard();
+  doc.board.mountingHoles.push({ id: "H", x: 32, y: 20, drillMm: 2, padMm: 4, plated: false });
+  const chip = generateFootprint("chip", { size: "0402", density: "L" });
+  const placed = placePassive(doc, chip, "bottom");
+  expect(placed.components[0]).toMatchObject({ x: 34.54, y: 20 });
+  expect(runDrc(placed).violations).toEqual([]);
+});
+
 test("a reverse LED leaves the chip on the opposite face clear of its window", () => {
   const chip = generateFootprint("chip", { size: "0805" });
   const back = placePassive(createEmptyBoard(), chip, "bottom");
