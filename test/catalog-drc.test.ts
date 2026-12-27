@@ -103,9 +103,14 @@ test("USB-C dual rows are centered and the shield and pegs clear contacts and mi
   for (const pins of ["6", "8", "16", "20", "24"]) {
     for (const mount of ["hybrid", "smd", "tht", "mid-mount"]) {
       const { doc, fp } = placed("usb-c", { pins, mount });
-      const contacts = pins === "16" ? 12 : Number(pins);
-      const issues = mount === "tht" ? Array(contacts).fill("annular-ring") : [];
-      expect(errors(doc), fp.name).toEqual(issues);
+      expect(errors(doc), fp.name).toEqual([]);
+      if (mount === "tht") {
+        const contacts = fp.pads.filter((p) => p.mount === "tht" && !p.slotLengthMm);
+        expect(contacts).toHaveLength(pins === "16" ? 12 : Number(pins));
+        for (const pad of contacts) {
+          expect(pad).toMatchObject({ widthMm: 0.76, heightMm: 0.76, drillMm: 0.4 });
+        }
+      }
       if (Number(pins) >= 20) {
         const b = fp.pads.filter((p) => p.number.startsWith("B"));
         expect(b[0]!.x).toBe(-b.at(-1)!.x);
@@ -114,20 +119,22 @@ test("USB-C dual rows are centered and the shield and pegs clear contacts and mi
   }
 });
 
-test("PicoBlade 53047 and 53048 drill patterns need more ring on two-layer JLCPCB boards", () => {
+test("PicoBlade 53047 and 53048 meet both 1 oz JLCPCB ring limits and fall short at 2 oz", () => {
   for (const style of ["vertical", "right-angle"]) {
     for (const density of densities) {
       const { doc, fp } = placed("molex-picoblade", { style, mount: "tht", pins: "4", density });
-      expect(errors(doc)).toEqual(Array(4).fill("annular-ring"));
+      expect(errors(doc)).toEqual([]);
       const fourLayer = createEmptyBoard("PicoBlade", "jlcpcb-4l-std");
       fourLayer.footprints = doc.footprints;
       fourLayer.components = doc.components;
       expect(errors(fourLayer)).toEqual([]);
-      expect(fp.pads.map((p) => [p.x, p.drillMm])).toEqual([
-        [-1.875, 0.5],
-        [-0.625, 0.5],
-        [0.625, 0.5],
-        [1.875, 0.5],
+      fourLayer.stackup.copperOz = 2;
+      expect(errors(fourLayer)).toEqual(Array(4).fill("annular-ring"));
+      expect(fp.pads.map((p) => [p.x, p.widthMm, p.heightMm, p.drillMm])).toEqual([
+        [-1.875, 1, 1.3, 0.5],
+        [-0.625, 1, 1.3, 0.5],
+        [0.625, 1, 1.3, 0.5],
+        [1.875, 1, 1.3, 0.5],
       ]);
     }
   }

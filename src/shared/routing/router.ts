@@ -3,6 +3,7 @@ import { difference, type Paths64 } from "clipper2-ts";
 import type {
   ArtItem,
   BoardDocument,
+  BoardLayer,
   BoardRoutes,
   CopperLayer,
   Point2D,
@@ -142,6 +143,22 @@ function artBlock(
   };
 }
 
+export function artObstacles(
+  doc: BoardDocument,
+  includesLayer: (layer: BoardLayer) => boolean,
+  reqGap: number,
+  netMap: Map<string, number>,
+  netId = "",
+): Block[] {
+  const artById = new Map(doc.art.map((item) => [item.id, item]));
+  return compileAllArt(doc)
+    .layers.filter((a) => includesLayer(a.layer))
+    .flatMap((a) => {
+      const block = artBlock(doc, a, artById.get(a.sourceArtId), netId, reqGap, netMap);
+      return block ? [block] : [];
+    });
+}
+
 export function routingObstacles(
   doc: BoardDocument,
   netId: string,
@@ -153,19 +170,12 @@ export function routingObstacles(
   const reqGap = Math.max(doc.rules.minClearanceMm, netMap.get(netId) ?? 0, gapMm);
   const items = [...board.route, ...board.zone, ...keepoutCopper(doc)];
   const blocks = items.filter((i) => i.layers.includes(layer) && i.netId !== netId);
-  const artById = new Map(doc.art.map((item) => [item.id, item]));
-  const art = compileAllArt(doc)
-    .layers.filter((a) => a.layer === layer)
-    .flatMap((a) => {
-      const block = artBlock(doc, a, artById.get(a.sourceArtId), netId, reqGap, netMap);
-      return block ? [block] : [];
-    });
   return [
     ...blocks.map((i) => ({
       id: i.id,
       paths: offset(i.paths, Math.max(reqGap, netMap.get(i.netId) ?? 0)),
     })),
-    ...art,
+    ...artObstacles(doc, (l) => l === layer, reqGap, netMap, netId),
   ];
 }
 

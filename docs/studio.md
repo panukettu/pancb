@@ -37,7 +37,7 @@ A package search such as `TO-92`, `DIP-8` or `1206` presets the matching control
 
 The `.kicad_mod` importer flattens arcs in footprint and custom pad polygons. Paste-only pads become stencil graphics and add no electrical pins. Hidden text is skipped. The importer omits reference placeholders with a warning. Use **Marks** to place a reference on the silkscreen.
 
-Select a card to start placement. Reopen **Parts** to adjust the active card. The placement preview follows the last valid parameters while you edit a numeric field. Move the preview, press **R** to rotate or **F** to flip sides, then click to place. Right-click or press **Esc** to cancel.
+Select a card to start placement. Reopen **Parts** to adjust the active card. The placement preview follows the last valid parameters while you edit a numeric field. Move the preview, press **R** to rotate or **F** to flip sides, then click to place. Right-click, press **Esc** or select **Cancel** to stop placement. The open card keeps your edits. Searching for another package applies its preset.
 
 To move a placed part, select it and drag its handles. Use **Specs** to change its reference, value, position, rotation, sourcing identifiers and JLCPCB angle correction. Generic footprints start with a family prefix such as **C** for radial capacitors or **D** for LEDs. Duplicating a part gives it a new reference.
 
@@ -71,7 +71,7 @@ A finish preset changes the board’s appearance. The artwork recipe determines 
 Pick a pad from its copper face. For a top-mounted hot-swap switch, pick the socket lands from the bottom. CSV and KiCad netlist imports assign all aliases of a shared land together. Conflicting assignments within one import reject the entire batch.
 
 1. Select a pad. The net picker and schematic show the pin name when available. Choose **Net** or enter a new net name and press **Enter**. Assign the other pads that should connect to the same net.
-2. Turn on **NETS** to see unrouted connections. Drag from one pad to another on the same net to draw copper. During a valid segment, **E** adds a via and changes layer. Release over the destination to finish or press **Esc** to cancel. On two-layer boards a route can cross a pour. The edit refills both faces and rejects paths that split existing connections or add physical DRC errors.
+2. Turn on **NETS** to see unrouted connections. Drag from one pad to another on the same net to draw copper. During a valid segment, **E** adds a via and changes layer. Release over the destination to finish or press **Esc** to cancel. On two-layer boards a route can cross a pour. On release, Studio refills both faces. If the route would break a connection or introduce a physical DRC error, Studio leaves the board unchanged and shows the affected net or the issue and its location.
 3. Use **Items** to inspect nets and copper layers. **Fill Copper Pour** recalculates existing zones. Refill after edits. For external routing, export a Specctra DSN and import the corresponding SES routing session.
 4. Switch to **Schematic** to search by reference or net. Click a symbol or pin, drag to pan, scroll to zoom, or use **Fit**. The routing readout tracks the copper still missing on Board.
 

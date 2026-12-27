@@ -18,6 +18,7 @@ import {
   type ComponentPose,
   SpatialIndex,
   circle,
+  copperLayers,
   netClearanceMap,
   padGeometry,
   padLayers,
@@ -25,11 +26,13 @@ import {
   polygon,
   rectangle,
   rule,
+  stroke,
   touches,
   trackAndViaCopper,
 } from "../routing/connectivity.ts";
 import { expandCopper } from "../routing/pours.ts";
-import { contourBBox } from "./geometry.ts";
+import { artObstacles } from "../routing/router.ts";
+import { contourBBox, slotLands } from "./geometry.ts";
 import { localToBoard, nmToPoint, pointToNm } from "./units.ts";
 
 const STEP_MM = 2.54;
@@ -59,9 +62,14 @@ function placedPads(doc: BoardDocument, footprint: EmbeddedFootprint, pose: Comp
   return footprint.pads.filter((p) => p.mount !== "npth").map((p) => padGeometry(doc, pose, p));
 }
 
+function cutsBoard(part: EmbeddedFootprint) {
+  return part.graphics.some((g) => g.layer === "Edge.Cuts");
+}
+
 function singleFace(part: EmbeddedFootprint) {
   return (
     part.mount === "smd" &&
+    !cutsBoard(part) &&
     part.pads.every((p) => p.mount === "smd" && !p.drillMm && !p.layers.includes("B.Cu"))
   );
 }
@@ -83,7 +91,7 @@ function componentObstacles(doc: BoardDocument, oppositeAllowed?: BoardSide) {
   return { items, pads: new SpatialIndex(pads), silk };
 }
 
-function routedObstacles(
+function copperObstacles(
   doc: BoardDocument,
   layers: Set<Keepout["layer"]>,
   pinNets: ComponentInstance["pinNets"],
@@ -93,9 +101,20 @@ function routedObstacles(
     doc.rules.minClearanceMm,
     ...Object.values(pinNets).map((n) => gaps.get(n) ?? 0),
   );
-  return trackAndViaCopper(doc)
+  const routes = trackAndViaCopper(doc)
     .filter((item) => item.layers.some((l) => layers.has(l)))
     .map((item) => ({ paths: expandCopper(item, Math.max(gap, gaps.get(item.netId) ?? 0)) }));
+  const slots = slotLands(doc.board.slots).map(({ start, end, widthMm }) => ({
+    paths: stroke([start, end], widthMm + 2 * gap),
+  }));
+  return [...routes, ...slots, ...artObstacles(doc, (l) => layers.has(l), gap, gaps)];
+}
+
+function occupiedLayers(doc: BoardDocument, footprint: EmbeddedFootprint, side: BoardSide) {
+  const layers = cutsBoard(footprint)
+    ? copperLayers(doc)
+    : footprint.pads.flatMap((pad) => padLayers(doc, pad, side === "bottom"));
+  return new Set<Keepout["layer"]>(layers);
 }
 
 function obstacles(
@@ -104,15 +123,13 @@ function obstacles(
   side: BoardSide,
   pinNets: ComponentInstance["pinNets"],
 ) {
-  const layers = new Set<Keepout["layer"]>(
-    footprint.pads.flatMap((pad) => padLayers(doc, pad, side === "bottom")),
-  );
+  const layers = occupiedLayers(doc, footprint, side);
   const opposite = side === "bottom" ? "top" : "bottom";
   const { items, pads, silk } = componentObstacles(
     doc,
     singleFace(footprint) ? opposite : undefined,
   );
-  items.push(...routedObstacles(doc, layers, pinNets));
+  items.push(...copperObstacles(doc, layers, pinNets));
   for (const hole of doc.board.mountingHoles) {
     items.push({ paths: circle(hole, (hole.padMm ?? hole.drillMm) / 2) });
   }

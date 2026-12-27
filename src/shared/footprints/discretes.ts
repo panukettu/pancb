@@ -6,7 +6,6 @@ import {
   IPC_THT,
   SILK_BODY_OFFSET,
   SILK_PAD_CLEARANCE,
-  type FilletGoals,
   type FootprintDraft,
   type FootprintFamily,
   type FootprintParams,
@@ -16,6 +15,7 @@ import {
   type Size,
   assembleFootprint,
   box3d,
+  compactLandWidth,
   cutoutCylinder,
   densityOf,
   fmt,
@@ -34,7 +34,7 @@ import {
   thtPad,
   twoTerminalPads,
 } from "./ipc7351.ts";
-import type { TwoTerminalPackage } from "./passives.ts";
+import { type PassivePackage, passiveLand } from "./passives.ts";
 
 interface SotPackage {
   left: string[];
@@ -305,9 +305,9 @@ function generateTabbed(params: FootprintParams): EmbeddedFootprint {
   });
 }
 
-interface DiodePackage extends TwoTerminalPackage {
+type DiodePackage = PassivePackage & {
   lands: LandFamily;
-}
+};
 
 const DIODE_PACKAGES: Record<string, DiodePackage> = {
   "SOD-123": {
@@ -328,11 +328,9 @@ const DIODE_PACKAGES: Record<string, DiodePackage> = {
   },
   "SOD-523": {
     lands: "gull-wing",
-    span: { min: 1.5, max: 1.7 },
-    lead: { min: 0.15, max: 0.35 },
-    width: { min: 0.25, max: 0.35 },
+    pattern: { length: 0.48, width: 0.4, rowSpan: 1.32 },
     body: { w: 1.2, h: 0.8 },
-    height: 0.65,
+    height: 0.7,
   },
   SMA: {
     lands: "molded",
@@ -370,8 +368,7 @@ function diodeCathodeBar(body: Size, pads: Pad[]): FootprintGraphic[] {
   return [lineGraphic("F.SilkS", { x, y: -halfY }, { x, y: halfY })];
 }
 
-function resolveDiodeLand(pkg: DiodePackage, goals: FilletGoals, params: FootprintParams): Land {
-  const solved = solveLand(pkg, goals);
+function resolveDiodeLand(solved: Land, params: FootprintParams): Land {
   const padLength = num(params, "padLength");
   const padWidth = num(params, "padWidth");
   const padSpan = num(params, "padSpan");
@@ -389,13 +386,13 @@ function generateDiode(params: FootprintParams): EmbeddedFootprint {
   const pkg = pick(DIODE_PACKAGES, name);
   const density = densityOf(params);
   const goals = IPC_FILLETS[pkg.lands][density];
-  const land = resolveDiodeLand(pkg, goals, params);
+  const land = resolveDiodeLand(passiveLand(pkg, goals, density), params);
   const bodySize: Size = {
     w: num(params, "bodyLength") || pkg.body.w,
     h: num(params, "bodyWidth") || pkg.body.h,
   };
   const height = num(params, "bodyHeight") || pkg.height;
-  const pads = twoTerminalPads(land);
+  const pads = twoTerminalPads(land, "pattern" in pkg ? "rect" : "roundrect");
   return assembleFootprint({
     name: `D_${name}_${density}`,
     family: "diode",
@@ -412,9 +409,8 @@ function generateDiode(params: FootprintParams): EmbeddedFootprint {
 
 type ToOrientationMark = "flat-bottom" | "tab-top";
 
-interface ToPackage {
+type ToPackage = {
   pitch: number;
-  lead: number;
   body: Size;
   bodyY?: number;
   height: number;
@@ -422,15 +418,19 @@ interface ToPackage {
   tabHole?: number;
   tabLength: number;
   orientationMark?: ToOrientationMark;
-}
+} & ({ lead: number } | { drill: number; pad: Size });
+
+const INLINE_DRILL = 0.75;
 
 const TO_PACKAGES: Record<string, ToPackage> = {
   "TO-92": {
     pitch: 1.27,
-    lead: 0.5,
-    body: { w: 4.8, h: 3.8 },
-    height: 6.8,
-    standoff: 2,
+    drill: INLINE_DRILL,
+    pad: { w: compactLandWidth(INLINE_DRILL), h: 1.5 },
+    body: { w: 4.8, h: 4.2 },
+    bodyY: 0.4,
+    height: 7.7,
+    standoff: 2.5,
     tabLength: 0,
     orientationMark: "flat-bottom",
   },
@@ -467,19 +467,26 @@ const TO_PACKAGES: Record<string, ToPackage> = {
 
 const TO_BEND = 3.8;
 
+function toLand(pkg: ToPackage, density: IpcDensity, leadOverride: number) {
+  if ("drill" in pkg) {
+    const drill = leadOverride ? thtLand(leadOverride, density).drill : pkg.drill;
+    return { drill, size: pkg.pad };
+  }
+  const { drill, pad } = thtLand(leadOverride || pkg.lead, density);
+  return { drill, size: { w: Math.min(pad, mm(pkg.pitch - 0.25)), h: pad } };
+}
+
 function toPads(pkg: ToPackage, density: IpcDensity, leadOverride: number): Pad[] {
-  const lead = leadOverride > 0 ? leadOverride : pkg.lead;
-  const land = thtLand(lead, density, pkg.pitch - 0.25);
-  if (leadOverride > 0 && land.pad - land.drill < 0.2) {
+  const { drill, size } = toLand(pkg, density, leadOverride);
+  if (leadOverride > 0 && size.w - drill < 0.2) {
     throw new Error("TO lead diameter does not fit package pitch");
   }
-  const height = Math.max(land.pad, thtLand(lead, density).pad);
   return ["1", "2", "3"].map((number, index) =>
     thtPad({
       number,
       at: { x: (index - 1) * pkg.pitch, y: 0 },
-      size: { w: land.pad, h: height },
-      drill: land.drill,
+      size,
+      drill,
       shape: index === 0 ? "rect" : "oval",
     }),
   );

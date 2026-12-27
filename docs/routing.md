@@ -40,6 +40,8 @@ The grid and retry limits can leave feasible connections open. The [routing fixt
 
 Higher priorities fill first. At equal priority the smaller zone ID in lexicographic order fills first, independent of list order. Different nets on the same layer keep the largest applicable board, net and zone clearance from each other.
 
+The pour cut around foreign copper includes a 102 nm allowance for polygon approximation and rounding. This keeps 45° bends, pads and vias clear when the requested spacing equals the governing rule. DRC and the router check the filled geometry against the original clearance.
+
 ENIG Gold and Raised Mask artwork reserve copper on their own face. A pour clears isolated artwork and foreign nets, including any larger net clearance. Non-isolated artwork on the same net can meet the pour. Refilling leaves the zone outlines and priority settings unchanged.
 
 ## Specctra interchange

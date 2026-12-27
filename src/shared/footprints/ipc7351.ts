@@ -106,6 +106,7 @@ export const COURTYARD_WIDTH = 0.05;
 export const COURTYARD_GRID = 0.05;
 export const CUTOUT_CLEARANCE = 0.3;
 export const THT_PROTRUSION = 3.2;
+const COMPACT_PTH_RING = 0.18;
 export const ROUNDRECT_RATIO = 0.25;
 const MIN_SILK_LENGTH = 0.2;
 const PIN1_DOT_RADIUS = 0.15;
@@ -207,6 +208,10 @@ export function gullWingGoals(pitch: number, density: IpcDensity): FilletGoals {
 export interface ThtLand {
   drill: number;
   pad: number;
+}
+
+export function compactLandWidth(drill: number): number {
+  return mm(drill + 2 * COMPACT_PTH_RING);
 }
 
 export function thtLand(
@@ -913,7 +918,7 @@ export interface BodySpec {
   color: string;
 }
 
-export interface FootprintDraft {
+export type FootprintDraft = {
   name: string;
   family: string;
   packageKey: string;
@@ -922,14 +927,13 @@ export interface FootprintDraft {
   pads: Pad[];
   vias?: Pad[];
   body?: BodySpec;
-  courtyardExcess: number;
   silk?: boolean;
   pin1Mark?: boolean;
   pin1Number?: string;
   graphics?: FootprintGraphic[];
   detailed?: BodyPrimitive3D[];
   cutoutTools?: BodyPrimitive3D[];
-}
+} & ({ courtyardExcess: number } | { courtyardSize: Size });
 
 const bodyCenter = (body: BodySpec): Point2D => body.at ?? { x: 0, y: 0 };
 
@@ -1001,26 +1005,73 @@ function bodyOutline(body: BodySpec): BBox2D {
 const pin1Of = (draft: FootprintDraft): Pad | undefined =>
   draft.pads.find((pad) => pad.number === (draft.pin1Number ?? "1"));
 
-function pin1Mark(pad: Pad | undefined, outline: BBox2D): FootprintGraphic[] {
-  if (!pad) {
-    return [];
+function pin1Mark(pad: Pad, outline: BBox2D, keepouts: BBox2D[]): FootprintGraphic {
+  const diameter = 2 * PIN1_DOT_RADIUS;
+  const right = Math.min(padBox(pad).minX - SILK_PAD_CLEARANCE, outline.minX);
+  const blocked = keepouts.some(
+    (box) =>
+      box.minX < right &&
+      box.maxX > right - 2 * diameter &&
+      box.minY < pad.y + diameter &&
+      box.maxY > pad.y - diameter,
+  );
+  if (blocked) {
+    const top = Math.max(outline.maxY, ...keepouts.map((box) => box.maxY));
+    return pin1Dot({ x: pad.x, y: top + diameter });
   }
-  const box = padBox(pad);
-  const x = Math.min(box.minX - SILK_PAD_CLEARANCE, outline.minX - SILK_BODY_OFFSET) - 0.3;
-  return [pin1Dot({ x, y: pad.y })];
+  return pin1Dot({ x: right - diameter, y: pad.y });
 }
 
-function draftSilk(draft: FootprintDraft, keepouts: BBox2D[]): FootprintGraphic[] {
+function roundSilkGap(center: Point2D, radius: number, pad: Pad): number {
+  if (pad.shape === "circle") {
+    const distance = Math.hypot(pad.x - center.x, pad.y - center.y);
+    const reach = pad.widthMm / 2 + SILK_PAD_CLEARANCE;
+    return Math.abs(distance - radius) <= reach ? Math.abs(pad.y - center.y) + reach : 0;
+  }
+  const box = padBox(pad);
+  const nearX = Math.max(0, box.minX - center.x, center.x - box.maxX);
+  const nearY = Math.max(0, box.minY - center.y, center.y - box.maxY);
+  const farX = Math.max(box.maxX - center.x, center.x - box.minX);
+  const farY = Math.max(box.maxY - center.y, center.y - box.minY);
+  const inner = Math.hypot(nearX, nearY) - SILK_PAD_CLEARANCE;
+  const outer = Math.hypot(farX, farY) + SILK_PAD_CLEARANCE;
+  return inner <= radius && radius <= outer ? farY + SILK_PAD_CLEARANCE : 0;
+}
+
+function roundSilk(body: BodySpec, pads: Pad[]): FootprintGraphic[] {
+  const center = bodyCenter(body);
+  const radius = body.size.w / 2 + SILK_BODY_OFFSET;
+  const gap = Math.max(0, ...pads.map((pad) => roundSilkGap(center, radius, pad)));
+  if (!gap) {
+    return [circleGraphic("F.SilkS", center, radius)];
+  }
+  if (gap >= radius) {
+    return [];
+  }
+  const dx = Math.sqrt(radius ** 2 - gap ** 2);
+  return [-1, 1].map((sign) => ({
+    layer: "F.SilkS",
+    kind: "arc",
+    points: [
+      { x: center.x - dx, y: center.y + sign * gap },
+      { x: center.x, y: center.y + sign * radius },
+      { x: center.x + dx, y: center.y + sign * gap },
+    ].map(roundPoint),
+    widthMm: SILK_WIDTH,
+  }));
+}
+
+function draftSilk(draft: FootprintDraft, pads: Pad[], keepouts: BBox2D[]): FootprintGraphic[] {
   if (!draft.body || draft.silk === false) {
     return [];
   }
-  const outline = bodyOutline(draft.body);
-  const marks = draft.pin1Mark ? pin1Mark(pin1Of(draft), outline) : [];
-  if (draft.body.round) {
-    const radius = draft.body.size.w / 2 + SILK_BODY_OFFSET;
-    return [circleGraphic("F.SilkS", bodyCenter(draft.body), radius), ...marks];
+  const outline = expandBox(bodyOutline(draft.body), SILK_BODY_OFFSET);
+  const silk = draft.body.round ? roundSilk(draft.body, pads) : silkOutline(outline, keepouts);
+  const pin = pin1Of(draft);
+  if (draft.pin1Mark && pin) {
+    silk.push(pin1Mark(pin, outline, keepouts));
   }
-  return [...silkOutline(expandBox(outline, SILK_BODY_OFFSET), keepouts), ...marks];
+  return silk;
 }
 
 const UINT32 = 4_294_967_296;
@@ -1084,14 +1135,15 @@ export function withFootprintId(footprint: EmbeddedFootprint): EmbeddedFootprint
 
 /** Turns a generator draft into an embedded footprint: silk, pin-1, courtyard, 3D model, JLC offset. */
 export function assembleFootprint(draft: FootprintDraft): EmbeddedFootprint {
-  const padBoxes = draft.pads.map(padBox);
+  const pads = [...draft.pads, ...(draft.vias ?? [])];
+  const padBoxes = pads.map(padBox);
   const model3d = buildModel(draft);
   const bodyBoxes = draft.body ? [bodyOutline(draft.body)] : [];
   const envelopeBoxes = model3d.envelopes.map(primitiveBounds);
-  const courtyard = courtyardOf(
-    [...padBoxes, ...bodyBoxes, ...envelopeBoxes],
-    draft.courtyardExcess,
-  );
+  const courtyard =
+    "courtyardSize" in draft
+      ? boxAround({ x: 0, y: 0 }, draft.courtyardSize)
+      : courtyardOf([...padBoxes, ...bodyBoxes, ...envelopeBoxes], draft.courtyardExcess);
   const keepouts = padBoxes.map((box) => expandBox(box, SILK_PAD_CLEARANCE));
   const pin1 = pin1Of(draft);
   const footprint: Omit<EmbeddedFootprint, "id"> = {
@@ -1103,9 +1155,9 @@ export function assembleFootprint(draft: FootprintDraft): EmbeddedFootprint {
     jlcpcbRotationOffsetDeg: jlcpcbZeroRotation(draft.packageKey),
     pin1Pos: pin1 ? { x: pin1.x, y: pin1.y } : undefined,
     courtyard,
-    pads: [...draft.pads, ...(draft.vias ?? [])],
+    pads,
     graphics: [
-      ...draftSilk(draft, keepouts),
+      ...draftSilk(draft, pads, keepouts),
       ...(draft.graphics ?? []),
       rectGraphic("F.CrtYd", courtyard, COURTYARD_WIDTH),
     ],

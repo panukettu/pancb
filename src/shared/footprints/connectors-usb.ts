@@ -9,6 +9,7 @@ import {
   assembleFootprint,
   box3d,
   centered,
+  compactLandWidth,
   cutoutBox,
   cylinder3d,
   mm,
@@ -79,8 +80,9 @@ interface PortDraft {
 
 const CONTACT_Y = 4.045;
 const STAGGER = 1.2;
-const THT_CONTACT: Size = { w: 0.7, h: 0.7 };
 const THT_CONTACT_DRILL = 0.4;
+const THT_CONTACT_SIZE = compactLandWidth(THT_CONTACT_DRILL);
+const THT_CONTACT: Size = { w: THT_CONTACT_SIZE, h: THT_CONTACT_SIZE };
 const UPRIGHT = "vertical-90deg";
 const USB_C_DEPTH = 7.35;
 const USB_C_REAR = 3.73;

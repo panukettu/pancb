@@ -240,7 +240,7 @@ function Results({ ordered, active }: ReturnType<typeof browse>) {
         const id = card.device?.id ?? card.family.id;
         return (
           <VariantCard
-            key={armed ? id : `${id}-${JSON.stringify(card.params)}`}
+            key={`${id}-${JSON.stringify(card.params)}`}
             family={card.family}
             category={card.category}
             device={card.device}

@@ -77,6 +77,7 @@ const handlers = {
   onDispatch: (ops: BoardOp[]) => {
     studio.edit(ops);
   },
+  onError: studio.fail,
   onCursorMove: (cursor: Point2D | null) => updateShell({ cursor }),
   onHoverChange: (hover: HoverTarget) => updateShell({ hover }),
   onRouteHint: (route: RouteSessionHint) => updateShell({ route }),

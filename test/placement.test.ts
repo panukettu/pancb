@@ -12,6 +12,75 @@ import {
   sampleContour,
 } from "../src/shared/model/index.ts";
 import { createComponent, openSpot } from "../src/shared/model/placement.ts";
+import type { BoardDocument, BoardSide, EmbeddedFootprint } from "../src/types.ts";
+
+function placePassive(doc: BoardDocument, footprint: EmbeddedFootprint, side: BoardSide) {
+  const ops = placePartOps(doc, footprint, "Passives", side);
+  const result = applyBoardPatch(doc, { baseRevision: doc.revision, ops });
+  if (!result.ok) throw new Error(result.error);
+  return result.document;
+}
+
+test.each(["enig-gold", "raised-mask", "matte-substrate", "light-window"] as const)(
+  "automatic placement respects the copper faces of %s artwork",
+  (finishRecipe) => {
+    const doc = createEmptyBoard();
+    doc.art.push({
+      id: "mark",
+      side: "top",
+      finishRecipe,
+      isolatedCopper: true,
+      geometry: { kind: "polygon", points: sampleContour(rectContour(25, 15, 14, 10)) },
+    });
+    const chip = generateFootprint("chip", { size: "0805" });
+    const front = placePassive(doc, chip, "top");
+    const back = placePassive(doc, chip, "bottom");
+    expect(runDrc(front).violations).toEqual([]);
+    expect(runDrc(back).violations).toEqual([]);
+    if (finishRecipe !== "light-window") {
+      expect(back.components[0]).toMatchObject({ x: 32, y: 20 });
+    }
+  },
+);
+
+test("automatic placement clears the plated slot land and its copper spacing", () => {
+  const doc = createEmptyBoard();
+  doc.board.slots.push({
+    id: "slot",
+    start: { x: 26, y: 18.84 },
+    end: { x: 38, y: 18.84 },
+    widthMm: 1,
+    plated: true,
+  });
+  const chip = generateFootprint("chip", { size: "0402", density: "L" });
+  const placed = placePassive(doc, chip, "bottom");
+  expect(runDrc(placed).violations).toEqual([]);
+});
+
+test("a reverse LED leaves the chip on the opposite face clear of its window", () => {
+  const chip = generateFootprint("chip", { size: "0805" });
+  const back = placePassive(createEmptyBoard(), chip, "bottom");
+  const led = generateFootprint("smd-led", { size: "1206-reverse" });
+  const placed = placePassive(back, led, "top");
+  expect(runDrc(placed).violations).toEqual([]);
+});
+
+test("a reverse LED window cannot cut a trace on the opposite face", () => {
+  const doc = createEmptyBoard();
+  doc.nets.push({ id: "n", name: "Signal", netClass: "signal" });
+  doc.routes.tracks.push({
+    id: "trace",
+    netId: "n",
+    layer: "B.Cu",
+    widthMm: 0.25,
+    kind: "line",
+    start: { x: 5, y: 20 },
+    end: { x: 58, y: 20 },
+  });
+  const led = generateFootprint("smd-led", { size: "1206-reverse" });
+  const placed = placePassive(doc, led, "top");
+  expect(runDrc(placed).violations).toEqual(runDrc(doc).violations);
+});
 
 test.each([0, 180])(
   "automatic placement keeps adjacent SOIC pin-1 marks clear of pads at %i°",
