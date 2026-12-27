@@ -560,3 +560,22 @@ test("rotate and flip commands do nothing while draft or review is active", asyn
     globalStudio.update(prev);
   }
 });
+
+test("selecting a fab profile switches layers and rules in one undoable edit", () => {
+  const store = createStudioStore();
+  const original = store.doc;
+  store.profile("pcbway-4l-std");
+  expect(store.doc).toMatchObject({
+    stackup: { layers: 4 },
+    rules: { profileId: "pcbway-4l-std" },
+    meta: { fabProfileId: "pcbway-4l-std" },
+  });
+  store.undo();
+  expect(store.doc.stackup).toEqual(original.stackup);
+  expect(store.doc.rules).toEqual(original.rules);
+  store.redo();
+  store.update({ activeLayer: "In1.Cu" });
+  store.profile("generic-2l");
+  expect(store.doc.stackup.layers).toBe(2);
+  expect(store.getState().activeLayer).toBe("F.Cu");
+});

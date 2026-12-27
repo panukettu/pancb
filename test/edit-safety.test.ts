@@ -17,6 +17,7 @@ import { createStudioStore } from "../src/mainview/store.ts";
 import { placePartOps, assignNetOps, svgImportOps } from "../src/mainview/studio/actions.ts";
 import { silkscreenMarkOps } from "../src/mainview/studio/silkscreen-marks.ts";
 import { importSanitizedSvg } from "../src/shared/art/index.ts";
+import { runDrc } from "../src/shared/drc/index.ts";
 import { generateFootprint } from "../src/shared/footprints/index.ts";
 import {
   applyBoardPatch,
@@ -24,7 +25,8 @@ import {
   createStarterTemplate,
   type StarterChoice,
 } from "../src/shared/model/index.ts";
-import type { BoardOp } from "../src/types.ts";
+import { fillAllZones } from "../src/shared/routing/index.ts";
+import type { BoardDocument, BoardOp } from "../src/types.ts";
 
 const root = mkdtempSync(join(tmpdir(), "pancb-edit-"));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -206,11 +208,12 @@ const fixture = `
   import {placePartOps} from "./src/mainview/studio/actions.ts";
   import {silkscreenMarkOps} from "./src/mainview/studio/silkscreen-marks.ts";
   import {generateFootprint} from "./src/shared/footprints/index.ts";
+  import {fillAllZones} from "./src/shared/routing/index.ts";
   import {createEmptyBoard} from "./src/shared/model/index.ts";
   import {boardToScreenPoint, fitStudioCamera} from "./src/mainview/viewport/camera.ts";
   studio.replace({...studio.getState().project, document: createEmptyBoard()});
   createRoot(document.querySelector("#root")).render(<App />);
-  Object.assign(window, {studio, requestCamera, runMenuCommand});
+  Object.assign(window, {studio, requestCamera, runMenuCommand, fillAllZones});
   window.place = (side, x, y) => {
     const ops = placePartOps(studio.doc, generateFootprint("soic"), "ICs", side, {x, y}, 0);
     studio.edit(ops);
@@ -320,12 +323,19 @@ test("a drag zoomed halfway commits where the preview showed it", async () => {
   expect(result.committed).toBeCloseTo(result.preview, 2);
 });
 
-test("routing between bottom pads draws on the bottom layer", async () => {
+test("dragging between bottom pads routes and refills the bottom plane together", async () => {
   using view = await open();
-  const layers = await view.evaluate<string[]>(`(async () => {
+  const board = await view.evaluate<BoardDocument>(`(async () => {
     const ids = [place("bottom", 15, 20), place("bottom", 32, 20)];
     studio.edit([{op: "upsert-net", net: {id: "N", name: "N", netClass: "signal"}},
       ...ids.map(id => ({op: "update-component", id, patch: {pinNets: {"1": "N"}}}))]);
+    studio.edit([
+      {op:"upsert-net",net:{id:"G",name:"GND",netClass:"power"}},
+      {op:"upsert-zone",zone:{id:"plane",netId:"G",layer:"B.Cu",priority:1,
+        outline:[{x:1,y:1},{x:63,y:1},{x:63,y:39},{x:1,y:39}], clearanceMm:0.3,
+        thermalStyle:"solid",thermalGapMm:0.3,thermalSpokeMm:0.3,removeIslands:false,fillStyle:"solid"}}
+    ]);
+    studio.edit([{op:"upsert-zone",zone:fillAllZones(studio.doc).routes.zones[0]}]);
     requestCamera("bottom");
     await sleep(600);
     const [a, b] = ids.map(id => {
@@ -339,8 +349,36 @@ test("routing between bottom pads draws on the bottom layer", async () => {
     await sleep(50);
     pointer("pointerup", b, {button: 0});
     await sleep(50);
-    return studio.doc.routes.tracks.map(track => track.layer);
+    return studio.doc;
   })()`);
+  const layers = board.routes.tracks.map((track) => track.layer);
   expect(layers.length).toBeGreaterThan(0);
   expect(new Set(layers)).toEqual(new Set(["B.Cu"]));
+  expect(board.routes.zones[0]?.filledPolygons?.length).toBeGreaterThan(0);
+  expect(board.routes.zones).toEqual(fillAllZones(board).routes.zones);
+  expect(runDrc(board).errors).toBe(0);
+});
+
+test("Items, the context bar and the viewport flip locked marks with their owner exactly once", async () => {
+  using view = await open();
+  await view.evaluate(`(() => {
+    const id = place("top", 20, 20);
+    studio.edit([{op:"add-art", art: {id:"legend", anchorComponentId:id, locked:true,
+      finishRecipe:"silkscreen", side:"top",
+      geometry:{kind:"text", text:"IC", fontSizeMm:1, x:0, y:0, rotDeg:0}}}]);
+    studio.update({selection:[id]});
+  })()`);
+  const faces = "[studio.doc.components[0].side, studio.doc.art[0].side, studio.doc.art[0].locked]";
+  await view.click('[aria-label="Items"]');
+  await view.click('[aria-label="Flip U1"]');
+  expect(await view.evaluate(faces)).toEqual(["bottom", "bottom", true]);
+  await view.click('[title^="Focus U1 ·"]');
+  await view.click('[aria-label="Close Items"]');
+  await view.evaluate(
+    `[...document.querySelectorAll(".context button")].find(b => b.innerText.startsWith("⇄ Flip")).click()`,
+  );
+  expect(await view.evaluate(faces)).toEqual(["top", "top", true]);
+  await view.evaluate("document.activeElement.blur()");
+  await view.press("f");
+  expect(await view.evaluate(faces)).toEqual(["bottom", "bottom", true]);
 });

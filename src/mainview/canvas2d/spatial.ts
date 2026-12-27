@@ -12,6 +12,7 @@ import {
 } from "../../shared/model/geometry.ts";
 import { localToBoard, milToNm, mmToNm, nmToMm } from "../../shared/model/units.ts";
 import {
+  padLayers,
   padShape,
   pointsMm,
   rectangle,
@@ -23,6 +24,7 @@ import type {
   BBox2D,
   BoardDocument,
   ComponentInstance,
+  CopperLayer,
   EmbeddedFootprint,
   Pad,
   Point2D,
@@ -140,6 +142,7 @@ export interface PickItem {
   componentId?: string;
   number?: string;
   pinNumbers?: string[];
+  layers?: CopperLayer[];
   netId?: string;
   center?: Point2D;
 }
@@ -165,7 +168,12 @@ function strokeItem(kind: ItemKind, id: string, points: Point2D[], diameter: num
   const radius = diameter / 2;
   return { kind, id, radius, paths: [points], bounds: expanded(pointsBBox(points), radius) };
 }
-function padItem(c: ComponentInstance, p: Pad, outlines: Map<Pad, Point2D[]>): PickItem {
+function padItem(
+  doc: BoardDocument,
+  c: ComponentInstance,
+  p: Pad,
+  outlines: Map<Pad, Point2D[]>,
+): PickItem {
   const bottom = c.side === "bottom";
   const center = transform(c, p, c.rotDeg, bottom);
   const id = `${c.id}.${p.number}`;
@@ -173,6 +181,7 @@ function padItem(c: ComponentInstance, p: Pad, outlines: Map<Pad, Point2D[]>): P
     componentId: c.id,
     number: p.number,
     pinNumbers: padPinNumbers(p),
+    layers: p.mount === "npth" ? [] : padLayers(doc, p, bottom),
     netId: resolvePadNetId(p, c.pinNets) || undefined,
     center,
   };
@@ -197,12 +206,13 @@ function partItems(doc: BoardDocument) {
   for (const c of doc.components) {
     const fp = doc.footprints[c.footprintId];
     if (fp) {
-      addFootprint(items, c, fp, outlines);
+      addFootprint(doc, items, c, fp, outlines);
     }
   }
   return items;
 }
 function addFootprint(
+  doc: BoardDocument,
   items: PickItem[],
   c: ComponentInstance,
   fp: EmbeddedFootprint,
@@ -211,7 +221,7 @@ function addFootprint(
   const outline = boxCorners(fp.courtyard).map((p) => localToBoard(p, c));
   items.push(polygonItem("component", c.id, [outline]));
   for (const p of fp.pads) {
-    items.push(padItem(c, p, outlines));
+    items.push(padItem(doc, c, p, outlines));
   }
 }
 function artItems(layers: CanvasArt) {

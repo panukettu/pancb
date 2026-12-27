@@ -1429,3 +1429,18 @@ test("oblique panCameraAround tracks cursor smoothly and focusStudioCamera cente
   expect(screen.y).toBeGreaterThan(250);
   expect(screen.y).toBeLessThan(380);
 });
+
+test.each(["mx", "choc"])("%s hotswap socket lands pick only from the solder face", (type) => {
+  const base = createEmptyBoard();
+  const fp = generateFootprint("key-switch", { type, mount: "hotswap" });
+  const placed = applied(base, placePartOps(base, fp, "HMI & Synth", "top", { x: 20, y: 20 }, 90));
+  const pad = fp.pads.find((p) => p.number === "1")!;
+  const id = placed.components[0]!.id;
+  const flipped = applied(placed, [{ op: "update-component", id, patch: { side: "bottom" } }]);
+  const top = { x: 20 - pad.y, y: 20 + pad.x };
+  const bottom = { x: 20 - pad.y, y: 20 - pad.x };
+  expect(hitTestBoard(placed, "bottom", top, 0.1)).toMatchObject({ kind: "pad", padNumber: "1" });
+  expect(hitTestBoard(placed, "top", top, 0.1).kind).toBe("component");
+  expect(hitTestBoard(flipped, "top", bottom, 0.1)).toMatchObject({ kind: "pad", padNumber: "1" });
+  expect(hitTestBoard(flipped, "bottom", bottom, 0.1).kind).toBe("component");
+});

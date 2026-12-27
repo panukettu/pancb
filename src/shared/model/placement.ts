@@ -18,6 +18,7 @@ import {
   type ComponentPose,
   SpatialIndex,
   circle,
+  netClearanceMap,
   padGeometry,
   padLayers,
   pathsBounds,
@@ -25,7 +26,9 @@ import {
   rectangle,
   rule,
   touches,
+  trackAndViaCopper,
 } from "../routing/connectivity.ts";
+import { expandCopper } from "../routing/pours.ts";
 import { contourBBox } from "./geometry.ts";
 import { localToBoard, nmToPoint, pointToNm } from "./units.ts";
 
@@ -56,14 +59,23 @@ function placedPads(doc: BoardDocument, footprint: EmbeddedFootprint, pose: Comp
   return footprint.pads.filter((p) => p.mount !== "npth").map((p) => padGeometry(doc, pose, p));
 }
 
-function componentObstacles(doc: BoardDocument) {
+function singleFace(part: EmbeddedFootprint) {
+  return (
+    part.mount === "smd" &&
+    part.pads.every((p) => p.mount === "smd" && !p.drillMm && !p.layers.includes("B.Cu"))
+  );
+}
+
+function componentObstacles(doc: BoardDocument, oppositeAllowed?: BoardSide) {
   const items = [];
   const pads = [];
   const silk = [];
   for (const component of doc.components) {
     const part = doc.footprints[component.footprintId];
-    if (part) {
+    if (part && (component.side !== oppositeAllowed || !singleFace(part))) {
       items.push({ paths: courtyard(part, component) });
+    }
+    if (part) {
       pads.push(...placedPads(doc, part, component));
       silk.push(...footprintSilk(component, part.graphics));
     }
@@ -71,11 +83,36 @@ function componentObstacles(doc: BoardDocument) {
   return { items, pads: new SpatialIndex(pads), silk };
 }
 
-function obstacles(doc: BoardDocument, footprint: EmbeddedFootprint, side: BoardSide) {
+function routedObstacles(
+  doc: BoardDocument,
+  layers: Set<Keepout["layer"]>,
+  pinNets: ComponentInstance["pinNets"],
+) {
+  const gaps = netClearanceMap(doc);
+  const gap = Math.max(
+    doc.rules.minClearanceMm,
+    ...Object.values(pinNets).map((n) => gaps.get(n) ?? 0),
+  );
+  return trackAndViaCopper(doc)
+    .filter((item) => item.layers.some((l) => layers.has(l)))
+    .map((item) => ({ paths: expandCopper(item, Math.max(gap, gaps.get(item.netId) ?? 0)) }));
+}
+
+function obstacles(
+  doc: BoardDocument,
+  footprint: EmbeddedFootprint,
+  side: BoardSide,
+  pinNets: ComponentInstance["pinNets"],
+) {
   const layers = new Set<Keepout["layer"]>(
     footprint.pads.flatMap((pad) => padLayers(doc, pad, side === "bottom")),
   );
-  const { items, pads, silk } = componentObstacles(doc);
+  const opposite = side === "bottom" ? "top" : "bottom";
+  const { items, pads, silk } = componentObstacles(
+    doc,
+    singleFace(footprint) ? opposite : undefined,
+  );
+  items.push(...routedObstacles(doc, layers, pinNets));
   for (const hole of doc.board.mountingHoles) {
     items.push({ paths: circle(hole, (hole.padMm ?? hole.drillMm) / 2) });
   }
@@ -107,9 +144,10 @@ export function openSpot(
   footprint: EmbeddedFootprint,
   side: BoardSide,
   rotDeg = 0,
+  pinNets: ComponentInstance["pinNets"] = {},
 ): Point2D {
   const area = boardAreaIndex(doc, doc.rules.minCopperToEdgeMm);
-  const existing = obstacles(doc, footprint, side);
+  const existing = obstacles(doc, footprint, side, pinNets);
   for (const at of spiral(doc)) {
     const pose = { ...at, side, rotDeg };
     const paths = courtyard(footprint, pose);
@@ -126,8 +164,9 @@ export function openSpot(
 
 export function nextRef(doc: BoardDocument, prefix: string) {
   const refs = new Set(doc.components.map((c) => c.ref.toUpperCase()));
+  const key = prefix.toUpperCase();
   let n = 1;
-  while (refs.has(`${prefix}${n}`)) {
+  while (refs.has(`${key}${n}`)) {
     n += 1;
   }
   return `${prefix}${n}`;
@@ -160,7 +199,7 @@ export function createComponent(
     sourcing,
   } = options;
   return {
-    ...(at ?? openSpot(doc, footprint, side, rotDeg)),
+    ...(at ?? openSpot(doc, footprint, side, rotDeg, pinNets)),
     id: crypto.randomUUID(),
     ref: nextRef(doc, prefix),
     footprintId: footprint.id,

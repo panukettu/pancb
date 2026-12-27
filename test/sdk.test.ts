@@ -54,3 +54,47 @@ test("a failed script leaves the input board untouched", async () => {
   await expect(runBoardScript(dial, doc)).rejects.toThrow("Duplicate ID ENC1");
   expect(doc).toEqual(before);
 });
+
+test("SDK profile changes keep layer count and rules together", () => {
+  const sdk = createBoardBuilder().fabProfile("jlcpcb-4l-adv");
+  expect(sdk.build()).toMatchObject({
+    stackup: { layers: 4 },
+    rules: { profileId: "jlcpcb-4l-adv" },
+    meta: { fabProfileId: "jlcpcb-4l-adv" },
+  });
+  expect(sdk.fabProfile("generic-2l").build().stackup.layers).toBe(2);
+});
+
+test.each(["track", "via", "zone", "keepout"])(
+  "a two-layer change cannot strand an inner %s",
+  (kind) => {
+    const sdk = createBoardBuilder().stackup({ layers: 4 });
+    const layer = "In2.Cu";
+    const points = [
+      { x: 1, y: 1 },
+      { x: 1, y: 5 },
+      { x: 5, y: 5 },
+    ];
+    if (kind === "track") sdk.route("N", points, { layer });
+    if (kind === "via") sdk.via("N", 1, 1, { layers: ["F.Cu", layer] });
+    if (kind === "zone") sdk.zone({ net: "N", layer });
+    if (kind === "keepout")
+      sdk.apply({ op: "add-keepout", keepout: { id: "k", layer, shape: points } });
+    const before = sdk.build();
+    expect(() => sdk.stackup({ layers: 2 })).toThrow(/inner|In2.Cu/i);
+    expect(() => sdk.fabProfile("pcbway-2l-std")).toThrow(/inner|In2.Cu/i);
+    expect(sdk.build()).toEqual(before);
+  },
+);
+
+test("inner surface lands stay on a four-layer stackup until their owner is removed", () => {
+  const sdk = createBoardBuilder()
+    .stackup({ layers: 4 })
+    .place("R1", "10k", { familyId: "chip" }, { x: 10, y: 10 });
+  const fp = structuredClone(Object.values(sdk.current.footprints)[0]!);
+  fp.pads[0]!.layers = ["In1.Cu"];
+  sdk.apply({ op: "upsert-footprint", footprint: fp });
+  expect(() => sdk.stackup({ layers: 2 })).toThrow(/inner/i);
+  sdk.apply({ op: "set-stackup", stackup: { layers: 2 } }, { op: "remove-component", id: "R1" });
+  expect(sdk.build().stackup.layers).toBe(2);
+});

@@ -1,4 +1,4 @@
-import type { DesignRules, FabProfileId } from "../../types.ts";
+import type { BoardOp, DesignRules, FabProfileId } from "../../types.ts";
 
 const standard: Omit<DesignRules, "profileId"> = {
   qualified: "experimental",
@@ -62,4 +62,12 @@ export const FAB_PROFILES: Record<FabProfileId, DesignRules> = {
 };
 export function getFabProfile(id: FabProfileId): DesignRules {
   return { ...FAB_PROFILES[id] };
+}
+
+export function fabProfileOps(fabProfileId: FabProfileId): BoardOp[] {
+  return [
+    { op: "set-meta", meta: { fabProfileId } },
+    { op: "set-rules", rules: getFabProfile(fabProfileId) },
+    { op: "set-stackup", stackup: { layers: fabProfileId.includes("-4l-") ? 4 : 2 } },
+  ];
 }
