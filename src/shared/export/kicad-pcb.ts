@@ -1,4 +1,5 @@
 import type {
+  ArtItem,
   BoardDocument,
   BoardSlot,
   ClosedContour,
@@ -9,9 +10,11 @@ import type {
   Point2D,
   TrackSegment,
 } from "../../types.ts";
+import { resolveAnchoredArt } from "../art/motifs.ts";
+import { textStrokeMm } from "../art/typography.ts";
 import { resolvePadNetId } from "../footprints/pads.ts";
 import { boardDrills, platedSlotPad } from "../model/geometry.ts";
-import { nmToPoint, pointToNm } from "../model/units.ts";
+import { mmToNm, nmToMm, nmToPoint, pointToNm } from "../model/units.ts";
 import { closedEdges, edgeLoops, slotContour } from "./dxf-svg.ts";
 import { placePad, placedLayer } from "./excellon.ts";
 import { flattenCubic } from "./gerber.ts";
@@ -96,15 +99,77 @@ function padEntry(p: Pad, net: number, name: string) {
   return `(pad ${quote(p.number)} ${kind} ${shape} (at ${xy(p)} ${p.rotDeg}) (size ${size}) ${drill(p)} (layers ${padLayers(p)}) ${extra(p)}${mask}${pasteMargin(p)} (net ${net} ${quote(name)}))`;
 }
 
-function pastePolygon(g: FootprintGraphic, bottom: boolean) {
-  if (g.kind !== "polygon" || !g.layer.endsWith(".Paste") || !g.points?.length) {
+function legendText({ geometry: g, side }: ArtItem) {
+  if (g.kind !== "text" || g.pill || g.knockout || !g.text) {
     return [];
   }
-  const local = g.points.map(({ x, y }) => nmToPoint(pointToNm({ x: bottom ? -x : x, y })));
+  const stroke = nmToMm(mmToNm(textStrokeMm(g.fontSizeMm)));
+  const size = Math.max(stroke, nmToMm(mmToNm(g.fontSizeMm - stroke)));
+  const at = xy(nmToPoint(pointToNm(g)));
+  const mirror = side === "bottom" ? " (justify mirror)" : "";
+  const layer = placedLayer("F.SilkS", side === "bottom");
+  const font = `(font (size ${size} ${size}) (thickness ${stroke}))`;
+  return [
+    `(gr_text ${quote(g.text)} (at ${at} ${g.rotDeg}) (layer ${quote(layer)}) (effects ${font}${mirror}))`,
+  ];
+}
+
+function boardLegend(doc: BoardDocument) {
+  return doc.art
+    .filter((a) => a.finishRecipe === "silkscreen" && a.geometry.kind === "text")
+    .flatMap((a) => legendText(resolveAnchoredArt(doc, a)));
+}
+
+function localPoint({ x, y }: Point2D, bottom: boolean) {
+  return nmToPoint(pointToNm({ x: bottom ? -x : x, y }));
+}
+
+function graphicPath(kind: FootprintGraphic["kind"], local: Point2D[]) {
+  const [a, b, c] = local;
+  if (!a || !b) {
+    return [];
+  }
+  if (kind === "line") {
+    return local.flatMap((p, i) => {
+      const end = local[i + 1];
+      return end ? [`line (start ${xy(p)}) (end ${xy(end)})`] : [];
+    });
+  }
+  if (kind === "rect") {
+    return [`rect (start ${xy(a)}) (end ${xy(b)})`];
+  }
+  if (kind === "arc" && c) {
+    return [`arc (start ${xy(a)}) (mid ${xy(b)}) (end ${xy(c)})`];
+  }
+  return kind === "polygon" ? [`poly (pts ${points(local)})`] : [];
+}
+
+function graphicShape(g: FootprintGraphic, bottom: boolean) {
+  if (g.kind === "circle" && g.center && g.radiusMm) {
+    const center = localPoint(g.center, bottom);
+    const end = localPoint({ x: g.center.x + g.radiusMm, y: g.center.y }, bottom);
+    return [`circle (center ${xy(center)}) (end ${xy(end)})`];
+  }
+  return graphicPath(g.kind, g.points?.map((p) => localPoint(p, bottom)) ?? []);
+}
+
+function footprintGraphic(g: FootprintGraphic, bottom: boolean) {
+  const paste = g.kind === "polygon" && g.layer.endsWith(".Paste");
+  if (!paste && !g.layer.endsWith(".SilkS")) {
+    return [];
+  }
   const layer = placedLayer(g.layer, bottom);
   const stroke = `(stroke (width ${g.fill ? 0 : g.widthMm}) (type solid))`;
+  const fill = g.fill ? "solid" : "none";
+  const style = g.kind === "line" || g.kind === "arc" ? stroke : `${stroke} (fill ${fill})`;
+  return graphicShape(g, bottom).map((shape) => `(fp_${shape} ${style} (layer ${quote(layer)}))`);
+}
+
+function footprintFields(c: ComponentInstance, side: "F" | "B") {
+  const mirror = side === "B" ? " (effects (justify mirror))" : "";
   return [
-    `(fp_poly (pts ${points(local)}) ${stroke} (fill ${g.fill ? "solid" : "none"}) (layer ${quote(layer)}))`,
+    `(property "Reference" ${quote(c.ref)} (at 0 0) (layer "${side}.SilkS") (hide yes)${mirror})`,
+    `(property "Value" ${quote(c.value)} (at 0 0) (layer "${side}.Fab")${mirror})`,
   ];
 }
 
@@ -124,8 +189,9 @@ function footprint(doc: BoardDocument, c: ComponentInstance, nets: Map<string, n
   });
   const bottom = c.side === "bottom";
   const side = bottom ? "B" : "F";
-  const paste = fp.graphics.flatMap((g) => pastePolygon(g, bottom));
-  return `(footprint ${quote(fp.name)} (layer "${side}.Cu") (at ${xy(c)} ${c.rotDeg}) (property "Reference" ${quote(c.ref)} (at 0 0) (layer "${side}.SilkS")) (property "Value" ${quote(c.value)} (at 0 0) (layer "${side}.Fab")) ${[...paste, ...pads].join(" ")})`;
+  const graphics = fp.graphics.flatMap((g) => footprintGraphic(g, bottom));
+  const items = [...footprintFields(c, side), ...graphics, ...pads];
+  return `(footprint ${quote(fp.name)} (layer "${side}.Cu") (at ${xy(c)} ${c.rotDeg}) ${items.join(" ")})`;
 }
 
 function track(t: TrackSegment, net: number) {
@@ -194,6 +260,7 @@ export function emitKicadPcb(doc: BoardDocument) {
     ...slots.flatMap(boardSlot),
     ...boardDrills(doc.board).map(mountingHole),
     ...doc.components.map((c) => footprint(doc, c, nets)),
+    ...boardLegend(doc),
     ...routes(doc, nets),
     ")",
     "",

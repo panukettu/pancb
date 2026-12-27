@@ -123,8 +123,12 @@ function strokeGlyph(spec: string, originX: number, unit: number): Point2D[][] {
     );
 }
 
+export function textStrokeMm(fontSizeMm: number) {
+  return Math.max(MIN_STROKE_MM, fontSizeMm * STROKE_RATIO);
+}
+
 function strokeText(text: string, fontSizeMm: number): Point2D[][] {
-  const strokeMm = Math.max(MIN_STROKE_MM, fontSizeMm * STROKE_RATIO);
+  const strokeMm = textStrokeMm(fontSizeMm);
   const unit = (fontSizeMm - strokeMm) / GRID_ROWS;
   const strokes = Array.from(text.toUpperCase(), (char, i) =>
     strokeGlyph(STROKE_FONT[char] ?? NOTDEF, i * ADVANCE_UNITS * unit, unit),
