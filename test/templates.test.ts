@@ -216,3 +216,60 @@ test("camera socket breaks individual signals out to the adjacent holes", () => 
   expect(doc.keepouts.map((k) => k.layer)).toContain("3d-envelope");
   expect(doc.keepouts.map((k) => k.layer)).toContain("all-copper");
 });
+
+test("OLED handheld feeds the display and Qwiic from the enabled AP2112K output only", () => {
+  const doc = createStarterTemplate("oled-handheld");
+  const parts = Object.fromEntries(doc.components.map((c) => [c.ref, c]));
+  expect(parts["J1"]?.pinNets).toEqual({ 1: "VBAT", 2: "GND" });
+  expect(parts["SW_PWR"]?.pinNets).toEqual({ 1: "VBAT", 2: "VSYS" });
+  expect(parts["U1"]?.pinNets).toEqual({ 1: "GND", 2: "3V3", 3: "SCL", 4: "SDA" });
+  expect(parts["J2"]?.pinNets).toEqual({ 1: "GND", 2: "3V3", 3: "SDA", 4: "SCL" });
+  expect(parts["U2"]?.value).toBe("AP2112K-3.3");
+  expect(parts["U2"]?.pinNets).toEqual({ 1: "VSYS", 2: "GND", 3: "VSYS", 5: "3V3" });
+  checkHandheldBypass(doc, parts);
+  expect(computeConnectivity(doc).connectedPadsByNet).toMatchObject({ VBAT: 2, VSYS: 4, "3V3": 4 });
+});
+
+function checkHandheldBypass(doc: BoardDocument, parts: Record<string, ComponentInstance>) {
+  const ldo = parts["U2"]!;
+  const fp = doc.footprints[ldo.footprintId]!;
+  expect(fp.name).toBe("SOT-23-5_N");
+  expect(fp.pads.map((p) => [p.number, Math.sign(p.x), p.y])).toEqual([
+    ["1", -1, 0.95],
+    ["2", -1, 0],
+    ["3", -1, -0.95],
+    ["4", 1, -0.95],
+    ["5", 1, 0.95],
+  ]);
+  for (const [ref, number, rail] of [
+    ["C1", "1", "VSYS"],
+    ["C2", "5", "3V3"],
+  ] as const) {
+    const cap = parts[ref]!;
+    expect(cap).toMatchObject({ value: "10uF", pinNets: { 1: rail, 2: "GND" } });
+    const pin = resolvePadPosition(
+      ldo,
+      fp.pads.find((p) => p.number === number)!,
+    );
+    const bypass = resolvePadPosition(cap, doc.footprints[cap.footprintId]!.pads[0]!);
+    expect(Math.hypot(pin.x - bypass.x, pin.y - bypass.y)).toBeLessThan(3);
+  }
+}
+
+test("XT30 hub advertises 5V DC only beside J1 and switches that input to the regulator and VSW", () => {
+  const doc = createStarterTemplate("power-hub-xt30");
+  const parts = Object.fromEntries(doc.components.map((c) => [c.ref, c]));
+  expect(STARTER_TEMPLATES.find((t) => t.id === "power-hub-xt30")?.summary).toContain("5V DC only");
+  expect(parts["J1"]?.value).toContain("5V");
+  expect(parts["SW1"]?.pinNets).toEqual({ 1: "VIN", 2: "VSW" });
+  expect(parts["U1"]?.pinNets).toEqual({ 1: "VSW", 2: "GND", 3: "VSW", 5: "3V3" });
+  expect(parts["J4"]?.pinNets).toEqual({ 1: "VSW", 2: "3V3", 3: "GND", 4: "GND" });
+  const label = doc.art.find((a) => a.geometry.kind === "text" && a.geometry.text === "5V DC ONLY");
+  expect(label).toMatchObject({ side: "top", finishRecipe: "silkscreen" });
+  const { layers } = inspectFabZip(
+    buildFabPackage(doc, { target: "jlcpcb", drcErrors: runDrc(doc).errors }).zipBytes,
+  );
+  const silk = Object.values(layers).find((l) => l.fileFunction === "Legend,Top");
+  const ink = silk?.regions.flatMap((r) => r.contours.flat()) ?? [];
+  expect(ink.some((p) => Math.abs(p.x - 11) < 3 && Math.abs(p.y - 30) < 1)).toBe(true);
+});

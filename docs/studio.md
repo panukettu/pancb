@@ -2,6 +2,8 @@
 
 For a first board, choose **Guides** (the book icon) and start [Hold to blink](blinker.md). The guide takes you from an empty project to a local Gerber ZIP. You can save the project, undo a step or pause to inspect the board.
 
+For starter boards, check the [power and assembly notes](starter-hardware.md) before choosing parts or connecting a supply.
+
 ## Finding tools
 
 Hover over a tool or focus it with **Tab** to see a tip. Move away or press **Esc** to dismiss the tip while keeping your selection and panel open. **Settings → General** controls tool labels, shortcut hints and tips independently. **Settings → Keybindings** lists commands and gestures by context. [Settings](settings.md) covers preferences and custom key assignments.

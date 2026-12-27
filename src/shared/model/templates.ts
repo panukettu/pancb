@@ -216,7 +216,7 @@ export const STARTER_TEMPLATES: StarterTemplateInfo[] = [
     boardWidthMm: 82,
     boardHeightMm: 46,
     summary:
-      '0.96" OLED display, tactile D-pad, A/B buttons, LiPo power switch and Qwiic I2C port.',
+      '0.96" OLED, D-pad and A/B buttons. Switched 1S LiPo (3.7–4.2V) with a 3.3V LDO for OLED and Qwiic.',
     layout: oledHandheld,
   }),
   starter({
@@ -229,7 +229,7 @@ export const STARTER_TEMPLATES: StarterTemplateInfo[] = [
     drill: 3.2,
     inset: 4,
     summary:
-      "XT30 DC input, power switch, 3.3V regulator, indicator LED, screw terminals and JST-XH bus.",
+      "Regulated 5V DC only at XT30. Switched 5V and regulated 3.3V on screw terminals and JST-XH.",
     layout: powerHub,
   }),
   starter({
