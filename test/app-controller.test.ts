@@ -338,6 +338,29 @@ test("board-only Dial export writes a round-trippable STEP", async () => {
   expect(readFileSync(outputPath, "utf8")).toContain("Board_FR4");
 }, 15_000);
 
+test("live DRC locates case-insensitive duplicate references and clears after repair on reopen", async () => {
+  const { document } = app.newProject({ dir, name: "Refs", templateId: "half-breadboard-usbc" });
+  const first = document.components.find((c) => c.ref === "R1")!;
+  const second = document.components.find((c) => c.ref === "R2")!;
+  const change = {
+    op: "update-component" as const,
+    id: second.id,
+    patch: { ref: "r1", dnp: true },
+  };
+  expect(app.applyPatch({ baseRevision: 0, ops: [change] }).ok).toBeTrue();
+  const report = await drcFor(1);
+  expect(report?.violations).toMatchObject([
+    { code: "duplicate-reference", severity: "error", x: second.x, y: second.y },
+  ]);
+  expect(report?.violations[0]?.itemIds.toSorted()).toEqual([first.id, second.id].toSorted());
+  expect(app.openProject(dir).readOnly).toBeFalse();
+  await expect(app.exportFab({ target: "jlcpcb" })).rejects.toThrow("DRC blocked");
+  const repair = { ...change, patch: { ref: "R2" } };
+  expect(app.applyPatch({ baseRevision: 1, ops: [repair] }).ok).toBeTrue();
+  expect((await drcFor(2))?.violations).toEqual([]);
+  expect((await app.exportFab({ target: "jlcpcb" })).drcErrors).toBe(0);
+});
+
 test("Dial fab preflight blocks errors until overridden and writes each ZIP member", async () => {
   createProject(dir, createDialReferenceBoard());
   app.openProject(dir);

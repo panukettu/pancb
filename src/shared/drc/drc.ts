@@ -789,6 +789,10 @@ function localChecks(doc: BoardDocument, items: Copper[], previous?: Cache, curr
   return [...items.flatMap((item, i) => checkLocal(scan, item, i)), ...maskChecks(scan, items)];
 }
 
+function componentLocation(part: ComponentInstance, point: Point2D = part): Location {
+  return { id: part.id, point, layers: [part.side === "top" ? "F.Cu" : "B.Cu"] };
+}
+
 function componentPadConflicts(doc: BoardDocument, component: ComponentInstance): DrcViolation[] {
   const fp = doc.footprints[component.footprintId];
   if (!fp) {
@@ -803,27 +807,32 @@ function componentPadConflicts(doc: BoardDocument, component: ComponentInstance)
     return issue(
       "shared-pad-net-conflict",
       `Shared land ${conflict.padNumber} (${conflict.pinNumbers.join("/")}) has conflicting nets: ${detail}`,
-      {
-        id: component.id,
-        point,
-        layers: [component.side === "top" ? "F.Cu" : "B.Cu"],
-      },
+      componentLocation(component, point),
     );
   });
 }
 
 function componentChecks(doc: BoardDocument): DrcViolation[] {
+  const refs = new Map<string, ComponentInstance>();
   return doc.components.flatMap((part) => {
     const errors = componentPadConflicts(doc, part);
+    const ref = part.ref.toUpperCase();
+    const other = refs.get(ref);
+    if (other) {
+      errors.push(
+        issue(
+          "duplicate-reference",
+          `References ${part.ref} and ${other.ref} must be unique ignoring case`,
+          componentLocation(part),
+          componentLocation(other),
+        ),
+      );
+    } else {
+      refs.set(ref, part);
+    }
     const conflict = deviceSourcingIssue(part);
     if (conflict) {
-      errors.push(
-        issue(conflict.code, `${part.ref} ${conflict.message}`, {
-          id: part.id,
-          point: part,
-          layers: [part.side === "top" ? "F.Cu" : "B.Cu"],
-        }),
-      );
+      errors.push(issue(conflict.code, `${part.ref} ${conflict.message}`, componentLocation(part)));
     }
     return errors;
   });

@@ -39,7 +39,9 @@ The `.kicad_mod` importer flattens arcs in footprint and custom pad polygons. Pa
 
 Select a card to start placement. Reopen **Parts** to adjust the active card. The placement preview follows the last valid parameters while you edit a numeric field. Move the preview, press **R** to rotate or **F** to flip sides, then click to place. Right-click or press **Esc** to cancel.
 
-To move a placed part, select it and drag its handles. Use **Specs** to change its reference, value, position, rotation, sourcing identifiers and JLCPCB angle correction. Generic footprints start with a family prefix such as **C** for radial capacitors or **D** for LEDs. References must be unique regardless of case. Duplicating a part gives it a new reference.
+To move a placed part, select it and drag its handles. Use **Specs** to change its reference, value, position, rotation, sourcing identifiers and JLCPCB angle correction. Generic footprints start with a family prefix such as **C** for radial capacitors or **D** for LEDs. Duplicating a part gives it a new reference.
+
+References must be unique regardless of case, including on mechanical and DNP parts. DRC flags both parts if a patch or saved project contains a pair such as `R1` and `r1`. Open **Specs** on one of them and give it an unused reference.
 
 A datasheet device keeps its order code. You can give it a descriptive value. If an existing board has a conflicting MPN, use **Restore** in **Specs** to apply the catalog code. This also resets a contradictory value to the device default. **DNP** leaves the footprint on the board and excludes it from assembly lists. Check its paste openings separately.
 
