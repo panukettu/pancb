@@ -33,3 +33,7 @@ Automatic routing supports two copper layers. Pad position and layer access foll
 | `maxNodes`                               | Grid nodes per net per pass, default 50,000 and capped at 200,000. A `search-limit` blocker means the budget ran out.          |
 
 The grid and retry limits can leave feasible connections open. The [routing fixtures](../test/routing-drc.test.ts) exercise patch replay, forced layer changes, via removal, impossible crossings, selective retry, and two-sided refill.
+
+## Specctra interchange
+
+DSN export reserves mounting holes and slots on every copper layer. Circular keepouts cover the larger of the drill and land diameters. Slot polygons include the rounded ends and any extra clearance needed beyond the board's normal copper spacing to meet the copper-to-edge rule. SES import skips consecutive vertices that coincide at board resolution. Refill zones and run DRC after importing a session.
