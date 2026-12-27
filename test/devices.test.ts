@@ -35,24 +35,91 @@ import { computeConnectivity } from "../src/shared/routing/index.ts";
 import { driveTp4057Charger } from "./fixtures/tp4057-tools.ts";
 
 describe("verified devices and pin coverage", () => {
-  test("catalog separates manufacturer evidence from explicit board pin maps and rejects incompatible variants", () => {
+  test("catalog keeps unique device IDs and exact manufacturer codes", () => {
     const devices = listDevices();
+    expect(new Set(devices.map((d) => d.id)).size).toBe(devices.length);
     const sourced = devices.filter((d) => d.source.kind === "datasheet");
-    expect(sourced.map((d) => d.id)).toEqual([
-      "toppwr-tp4057-42-sot236",
-      "gct-usb4125-gf-a",
-      "gct-usb4125-gf-a-0190",
-    ]);
+    expect(sourced.map((d) => d.id)).toEqual(
+      expect.arrayContaining([
+        "toppwr-tp4057-42-sot236",
+        "gct-usb4125-gf-a",
+        "gct-usb4125-gf-a-0190",
+        "ti-sn74hc00d",
+        "ti-sn74hc04d",
+        "ti-sn74hc08d",
+        "ti-sn74hc14d",
+        "ti-sn74hc164d",
+        "ti-sn74hc138d",
+        "ti-sn74hc165d",
+        "ti-sn74hc595d",
+        "ti-tlc555cp",
+        "ti-cd4017be",
+        "ti-tl494cn",
+        "ti-lm348n",
+        "st-l7805acv",
+        "diodes-dmn3051l-7",
+      ]),
+    );
+    const codes = sourced.map(({ source }) => source.mpn!.toUpperCase());
+    expect(new Set(codes).size).toBe(sourced.length);
+    for (const { id, source, sourcing } of sourced) {
+      expect(sourcing).toMatchObject({ manufacturer: source.manufacturer, mpn: source.mpn });
+      expect(source.url).toMatch(/^https:\/\//);
+      expect(source.revision).toBeTruthy();
+      expect(source.verifiedAt).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(source.limitations.length).toBeGreaterThan(0);
+      expect(searchDevices(source.mpn!)[0]?.device.id).toBe(id);
+    }
     expect(getDevice("gct-usb4110-gf-a")).toBeUndefined();
+  });
 
-    const maps = devices.filter((d) => d.source.kind === "board-convention");
-    expect(maps).toHaveLength(6);
+  test("board pin maps stay available without assigning a manufacturer code", () => {
+    const maps = listDevices().filter((d) => d.source.kind === "board-convention");
+    expect(maps.map((d) => d.id)).toEqual(
+      expect.arrayContaining([
+        "chip-resistor",
+        "chip-capacitor",
+        "led-0603-k1",
+        "header-1x2-2.54",
+        "jst-ph-2-vertical",
+        "test-pad",
+      ]),
+    );
     for (const device of maps) {
       expect(device.sourcing).toBeUndefined();
       expect(device.source.mpn).toBeUndefined();
-      const lands = generateDeviceFootprint(device.id).pads.map((p) => p.number);
-      expect(lands).toEqual(device.pins.map((p) => p.landNumber));
     }
+  });
+
+  test("every catalog device places with complete logical pin and land coverage", () => {
+    for (const device of listDevices()) {
+      const doc = createEmptyBoard();
+      const { footprint, component } = createDeviceComponent(doc, device.id);
+      doc.footprints[footprint.id] = footprint;
+      doc.components.push(component);
+      const coverage = checkBoardPinCoverage(doc);
+      expect(coverage.unknownFunctions).toEqual([]);
+      const pins = [
+        ...coverage.missingRequired,
+        ...coverage.unassignedOptional,
+        ...coverage.unassignedNoConnect,
+      ];
+      expect(pins).toHaveLength(device.pins.length);
+      for (const pin of device.pins) {
+        expect(pins).toContainEqual(
+          expect.objectContaining({
+            pinNumber: pin.number,
+            pinName: pin.name,
+            landNumber: pin.landNumber,
+            requirement: pin.requirement,
+          }),
+        );
+        expect(pin.function.trim()).toBeTruthy();
+      }
+    }
+  });
+
+  test("catalog rejects incompatible variants and retains keyword searches", () => {
     expect(() => generateDeviceFootprint("led-0603-k1", { size: "0805-reverse" })).toThrow(/fixed/);
     expect(() => generateDeviceFootprint("jst-ph-2-vertical", { pins: "3" })).toThrow(/fixed/);
     expect(() =>
@@ -65,7 +132,15 @@ describe("verified devices and pin coverage", () => {
 
     expect(searchDevices("TP4057")[0]?.device.id).toBe("toppwr-tp4057-42-sot236");
     expect(searchDevices("usb-c 6-pin")[0]?.device.id).toBe("gct-usb4125-gf-a");
-    expect(searchDevices("")).toHaveLength(devices.length);
+    expect(
+      searchDevices("")
+        .map((hit) => hit.device.id)
+        .toSorted(),
+    ).toEqual(
+      listDevices()
+        .map((d) => d.id)
+        .toSorted(),
+    );
   });
 
   test("manufacturer pin tables retain their device identity and source revisions", () => {
@@ -462,6 +537,45 @@ async function invoke(
   expect(result.isError ?? false, text.slice(0, 200)).toBe(fails);
   return JSON.parse(text);
 }
+
+test("MCP inspects and places narrow SN74HC595D and rejects package and MPN swaps", async () => {
+  const { tools, stamp } = deviceDraft();
+  const { parts } = await invoke(tools, "search_parts", { query: "595 shift register" });
+  const partId = "ti-sn74hc595d";
+  expect(parts[0]).toMatchObject({ partId, fixedMpn: "SN74HC595D", mapping: "verified" });
+  const inspected = await invoke(tools, "inspect_part", { partId });
+  expect(inspected.parameters).toMatchObject([{ key: "density" }]);
+  expect(inspected.device.pins[8]).toMatchObject({
+    name: "QH'",
+    landNumber: "9",
+    direction: "output",
+    requirement: "optional",
+  });
+  expect(inspected.device.pins[12]).toMatchObject({
+    name: "OE",
+    direction: "input",
+    function: expect.stringContaining("Active-low"),
+  });
+  for (const [component, code] of [
+    [{ partId, params: { bodyWidth: 7.5 } }, "invalid_params"],
+    [{ partId, value: "SN74HC165D" }, "sourcing_mismatch"],
+  ] as const) {
+    const request = { ...stamp, components: [component] };
+    const rejected = await invoke(tools, "place_components", request, true);
+    expect(rejected).toMatchObject({ applied: 0, version: 0, errors: [{ code }] });
+  }
+  const placed = await invoke(tools, "place_components", {
+    ...stamp,
+    components: [{ partId, value: "Display driver" }],
+  });
+  expect(placed.components[0]).toMatchObject({
+    partId,
+    footprintId: inspected.footprintId,
+    value: "Display driver",
+    sourcing: { mpn: "SN74HC595D" },
+  });
+  expect(placed.components[0].pads[8]).toMatchObject({ number: "9", pinNumbers: ["9"] });
+});
 
 test("USB4125 ordering codes select distinct sourcing and the same drawing land pattern", async () => {
   const { tools, stamp } = deviceDraft();
