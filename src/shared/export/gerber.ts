@@ -12,7 +12,13 @@ import type {
 import { fromPaths64, offsetPaths, polygonsWithHoles, toPaths64 } from "../art/geometry.ts";
 import { compileAllArt } from "../art/recipes.ts";
 import { textGeometryPolygons } from "../art/typography.ts";
-import { pointInPolygon, polygonArea, signedArea, slotLands } from "../model/geometry.ts";
+import {
+  pointInPolygon,
+  pointsBBox,
+  polygonArea,
+  signedArea,
+  slotLands,
+} from "../model/geometry.ts";
 import { stackupConflict } from "../model/stackup.ts";
 import { getBoardCopper, padShape } from "../routing/connectivity.ts";
 import { circleThrough, closedEdges, transform } from "./dxf-svg.ts";
@@ -101,31 +107,76 @@ function leftmost(points: Point2D[]): VoidRing {
   return { first, ring: [...ring.slice(index), ...ring.slice(0, index), first] };
 }
 
-function rayHit(a: Point2D, b: Point2D, p: Point2D) {
-  if (p.y < Math.min(a.y, b.y) || p.y > Math.max(a.y, b.y)) {
-    return -Infinity;
+function* crossings(path: Point2D[], y: number) {
+  for (const [index, b] of path.entries()) {
+    const a = path[index - 1];
+    if (a && y >= Math.min(a.y, b.y) && y <= Math.max(a.y, b.y)) {
+      const x =
+        a.y === b.y
+          ? Math.max(a.x, b.x)
+          : Math.round(a.x + ((b.x - a.x) * (y - a.y)) / (b.y - a.y));
+      yield { x, index };
+    }
   }
-  const x =
-    a.y === b.y ? Math.max(a.x, b.x) : Math.round(a.x + ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y));
-  return x <= p.x ? x : -Infinity;
 }
 
-function joinHole(path: Point2D[], hole: VoidRing) {
+function cutTo(path: Point2D[], { first, ring }: VoidRing) {
   let x = -Infinity;
   let index = 0;
-  for (const [i, b] of path.entries()) {
-    const a = path[i - 1];
-    const hit = a ? rayHit(a, b, hole.first) : -Infinity;
-    if (hit > x) {
-      x = hit;
-      index = i;
+  for (const hit of crossings(path, first.y)) {
+    if (hit.x <= first.x && hit.x > x) {
+      ({ x, index } = hit);
     }
   }
   if (!index) {
     throw new Error("Hole outside Gerber region");
   }
-  const bridge = { x, y: hole.first.y };
-  return [...path.slice(0, index), bridge, ...hole.ring, bridge, ...path.slice(index)];
+  return { index, bridge: { x, y: first.y }, ring };
+}
+
+function cutRows(path: Point2D[], ring: Point2D[], pending: VoidRing[]) {
+  const { minY, maxY } = pointsBBox(ring);
+  const vertices = [...path, ...ring, ...pending.flatMap((hole) => hole.ring)];
+  const levels = new Set(vertices.filter((p) => minY <= p.y && p.y <= maxY).map((p) => p.y));
+  const rows = [];
+  let bottom = minY;
+  for (const top of [...levels].toSorted((a, b) => a - b)) {
+    const y = Math.round((top + bottom) / 2);
+    if (bottom < y && y < top) {
+      rows.push({ y, height: top - bottom });
+    }
+    bottom = top;
+  }
+  return rows.toSorted((a, b) => b.height - a.height);
+}
+
+function blocked(first: Point2D, hole: VoidRing) {
+  return (
+    hole.first.x < first.x && [...crossings(hole.ring, first.y)].some((hit) => hit.x < first.x)
+  );
+}
+
+function alternateCut(path: Point2D[], ring: Point2D[], pending: VoidRing[]) {
+  for (const { y } of cutRows(path, ring, pending)) {
+    const [hit] = [...crossings(ring, y)].toSorted((a, b) => a.x - b.x);
+    if (!hit) {
+      throw new Error("Empty Gerber scanline");
+    }
+    const first = { x: hit.x, y };
+    if (!pending.some((hole) => blocked(first, hole))) {
+      const loop = [first, ...ring.slice(hit.index), ...ring.slice(1, hit.index), first];
+      return cutTo(path, { first, ring: loop });
+    }
+  }
+  throw new Error("No unobstructed Gerber cut-in");
+}
+
+function joinHole(path: Point2D[], hole: VoidRing, pending: VoidRing[]) {
+  const cut = cutTo(path, hole);
+  // Gerber §4.10.3 forbids a third segment ending at a cut endpoint.
+  const visits = path.filter((p, i) => i > 0 && p.x === cut.bridge.x && p.y === cut.bridge.y);
+  const { index, bridge, ring } = visits.length > 1 ? alternateCut(path, hole.ring, pending) : cut;
+  return [...path.slice(0, index), bridge, ...ring, bridge, ...path.slice(index)];
 }
 
 // RS-274X unions separate contours. Retrace the bridge exactly to leave the hole unpainted.
@@ -136,8 +187,8 @@ function cutIns(points: Point2D[], holes: Point2D[][]) {
   const rings = voids
     .map((hole) => leftmost(Math.sign(signedArea(hole)) === winding ? hole.toReversed() : hole))
     .toSorted((a, b) => a.first.x - b.first.x);
-  for (const hole of rings) {
-    path = joinHole(path, hole);
+  for (let hole = rings.shift(); hole; hole = rings.shift()) {
+    path = joinHole(path, hole, rings);
   }
   const unique = path.filter((p, i) => p.x !== path[i - 1]?.x || p.y !== path[i - 1]?.y);
   return fromPaths64([unique])[0] ?? [];
