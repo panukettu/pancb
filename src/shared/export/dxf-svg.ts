@@ -1,6 +1,6 @@
 import type { BoardDocument, BoardSlot, ClosedContour, ContourEdge, Point2D } from "../../types.ts";
 import { edgeCuts } from "../art/edge-cuts.ts";
-import { pointsBBox } from "../model/geometry.ts";
+import { boardDrills, pointsBBox } from "../model/geometry.ts";
 
 export function transform(p: Point2D, origin: Point2D, degrees: number, mirror = false) {
   const a = (degrees * Math.PI) / 180;
@@ -159,7 +159,7 @@ function svgBounds(loop: ClosedContour) {
 export function emitSvg(doc: BoardDocument) {
   const { minX, maxY, width, height } = svgBounds(doc.board.outline);
   const paths = mechanicalLoops(doc).map(svgLoop).join(" ");
-  const holes = doc.board.mountingHoles.map(
+  const holes = boardDrills(doc.board).map(
     (h) => `<circle cx="${h.x}" cy="${h.y}" r="${h.drillMm / 2}"/>`,
   );
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}mm" height="${height}mm" viewBox="${minX} ${-maxY} ${width} ${height}"><g transform="scale(1,-1)" fill="none" stroke="black" stroke-width="0.05"><path d="${paths}"/>${holes.join("")}</g></svg>`;
@@ -211,7 +211,7 @@ function dxfLoop(loop: ClosedContour) {
 }
 
 export function emitDxf(doc: BoardDocument) {
-  const holes = doc.board.mountingHoles.flatMap((h) => [
+  const holes = boardDrills(doc.board).flatMap((h) => [
     0,
     "CIRCLE",
     8,

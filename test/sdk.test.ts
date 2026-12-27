@@ -4,7 +4,13 @@ import { join } from "node:path";
 import { contourBBox, createEmptyBoard } from "pancb";
 import { createBoardBuilder, runBoardScript } from "pancb/sdk";
 
-import { buildFabPackage, inspectFabZip } from "../src/shared/export/index.ts";
+import {
+  buildFabPackage,
+  emitExcellonFiles,
+  inspectFabZip,
+  parseExcellon,
+} from "../src/shared/export/index.ts";
+import { exportSpecctraDsn } from "../src/shared/routing/index.ts";
 
 const examples = join(import.meta.dir, "../scripts/examples");
 const dial = join(examples, "radial-dial.ts");
@@ -93,9 +99,11 @@ test("a rotated hanger uses the requested position along the edge and must fit",
   expect(() => sdk.addHangerTab({ ...tab, y: 5 })).toThrow(/straight/i);
   sdk.addHangerTab(tab);
   expect(sdk.drc().violations).toEqual([]);
-  const { board } = sdk.build();
-  expect(contourBBox(board.outline).maxX).toBe(58);
-  expect(board.mountingHoles.filter((h) => h.x === 50).map((h) => h.y)).toEqual([13.2, 12, 10.8]);
+  const doc = sdk.build();
+  expect(contourBBox(doc.board.outline).maxX).toBe(58);
+  const { holes } = parseExcellon(emitExcellonFiles(doc).npth);
+  expect(holes.filter((h) => h.x === 50).map((h) => h.y)).toEqual([13.2, 12, 10.8]);
+  expect(exportSpecctraDsn(doc)).toContain("(circle B.Cu 800 50000 12000)");
 });
 
 test.each(["track", "via", "zone", "keepout"])(

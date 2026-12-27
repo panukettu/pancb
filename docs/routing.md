@@ -44,4 +44,8 @@ ENIG Gold and Raised Mask artwork reserve copper on their own face. A pour clear
 
 ## Specctra interchange
 
-DSN export reserves mounting holes, panel perforations and slots on every copper layer. Circular keepouts cover the larger of the drill and land diameters. Slot polygons cover the rounded ends and the full plated land. They expand further if normal copper spacing would fall short of the copper-to-edge rule. SES import skips consecutive vertices that coincide at board resolution. Refill zones and run DRC after importing a session.
+DSN export reserves mounting holes, panel perforations and slots on every copper layer. A mounting hole reserves the drill diameter and any larger plated land. Each mouse bite gets a separate circular keepout. PanCB adds the difference between copper-to-edge and router clearance on each side when positive. Slot polygons also account for this difference, the rounded ends and any plated land.
+
+The [Cadence SPECCTRA Design Language Reference v10, pp. 15 and 48–49](https://github.com/freerouting/freerouting/blob/master/docs/reference/Cadence_SPECCTRA_Design_Language_Reference_v10_%282000-05%29.md) defines circles by layer, diameter and center, and describes keepout IDs and area clearances.
+
+SES import skips consecutive vertices that coincide at board resolution. Refill zones and run DRC after importing a session.

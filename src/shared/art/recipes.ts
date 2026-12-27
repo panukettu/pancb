@@ -17,6 +17,7 @@ import type {
   TrackSegment,
 } from "../../types.ts";
 import { resolvePadNetId } from "../footprints/pads.ts";
+import { boardDrills, holeDiameter } from "../model/geometry.ts";
 import {
   createHasher,
   hashFootprintOnce,
@@ -372,8 +373,8 @@ function padKeepouts(
 function holeKeepouts(doc: BoardDocument, netMap: Map<string, number>, clipBox?: BBox2D): Paths64 {
   const gap = clearanceFromMap(doc, netMap, undefined);
   const polys: Point2D[][] = [];
-  for (const h of doc.board.mountingHoles) {
-    const radius = Math.max(h.padMm ?? 0, h.drillMm) / 2 + gap;
+  for (const h of boardDrills(doc.board)) {
+    const radius = holeDiameter(h) / 2 + gap;
     if (!clipBox || pointHitsBox(h, radius, clipBox)) {
       polys.push(circlePolygon(h, radius));
     }
@@ -726,11 +727,12 @@ function hashComponents(h: Hasher, doc: BoardDocument): void {
 }
 
 function hashHoles(h: Hasher, doc: BoardDocument): void {
-  mixInt(h, doc.board.mountingHoles.length);
-  for (const m of doc.board.mountingHoles) {
+  const drills = boardDrills(doc.board);
+  mixInt(h, drills.length);
+  for (const m of drills) {
     mixNum(h, m.x);
     mixNum(h, m.y);
-    mixNum(h, Math.max(m.padMm ?? 0, m.drillMm));
+    mixNum(h, holeDiameter(m));
   }
 }
 

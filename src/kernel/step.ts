@@ -6,6 +6,7 @@ import type { AnyShape, Dimension, OcctWasmHandle, Vec3, Shape3D, Edge } from "b
 import type { OcctKernel, ShapeHandle, Color3, XCAFDocument, LabelTag } from "occt-wasm";
 
 import { edgeLoops } from "../shared/export/dxf-svg.ts";
+import { boardDrills } from "../shared/model/geometry.ts";
 import type {
   BoardDocument,
   ClosedContour,
@@ -139,7 +140,7 @@ function boardShape(doc: BoardDocument, scope: Brep.DisposalScope) {
     using tool = slab(loop, t + 2, -1);
     shape = scope.track(cad.unwrap(cad.cut(shape, tool)));
   }
-  for (const hole of board.mountingHoles) {
+  for (const hole of boardDrills(board)) {
     using tool = cad.cylinder(hole.drillMm / 2, t + 2, { at: xyz(hole, -1) });
     shape = scope.track(cad.unwrap(cad.cut(shape, tool)));
   }

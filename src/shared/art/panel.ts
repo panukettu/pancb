@@ -37,7 +37,7 @@ export interface HangerTab {
   tab: PanelFeature;
   mouseBite: PanelFeature;
   outline: Point2D[];
-  drills: MountingHole[];
+  drills: [hanger: MountingHole, ...bites: MountingHole[]];
   slots: BoardSlot[];
 }
 
@@ -224,7 +224,8 @@ export function hangerTabOps(doc: BoardDocument, input: HangerTabInput): BoardOp
   return [
     { op: "set-outline", outline: { start, edges: extended } },
     { op: "add-panel-feature", feature: tab.tab },
-    ...tab.drills.map((hole): BoardOp => ({ op: "add-mounting-hole", hole })),
+    { op: "add-panel-feature", feature: tab.mouseBite },
+    { op: "add-mounting-hole", hole: tab.drills[0] },
     ...tab.slots.map((slot): BoardOp => ({ op: "add-slot", slot })),
   ];
 }
