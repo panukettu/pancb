@@ -20,6 +20,8 @@ The generator reserves 0.15 mm beyond the edge of a 0.15 mm silk stroke. If a sl
 
 Check the selected density against the board rules. At M, the generic SOT-363 and SC-70 have 0.141 mm between opposing lands. LQFP and TQFP at 0.40 mm pitch leave 0.13 mm between adjacent lands at M. These layouts need finer clearance than 0.15 mm. The slide switch at M leaves 0.15 mm between signal lands and fails a 0.20 mm minimum.
 
+The default SON fails copper clearance on `generic-2l`. That profile also flags clearance on the 01005 chip, resistor and capacitor presets, inline TO-92, 0.40 mm pitch LQFP and TQFP, and mask-defined WLCSP. The mid-mount Micro-USB preset fails its copper-to-edge check at the footprint cutout. The mask-defined WLCSP preset also fails both standard JLCPCB and both PCBWay profiles. Check the actual parts and process before using finer rules.
+
 ## Through-hole sizing
 
 [JLCPCB's drilling and annular ring tables](https://jlcpcb.com/capabilities/pcb-capabilities) list 0.45 mm pad hole-to-hole spacing and a 0.25 mm recommended PTH ring with a 0.18 mm absolute minimum for two layers at 1 oz. The dimensions below are nominal. Check the finished hole tolerance with the fabricator. The standard +0.13/−0.08 mm tolerance can exceed a connector drawing's allowance.
@@ -31,6 +33,16 @@ Check the selected density against the board rules. At M, the generic SOT-363 an
 ## Through-hole profile limits
 
 The [JLCPCB FR-4 checks](fabrication.md#jlcpcb-mechanical-checks) use a 0.18 mm minimum radial ring on two layers and 0.15 mm on four layers at 1 oz. The generated 1.27 mm headers, inline TO-92, JST ZH and PH, PicoBlade and generic USB through-hole contacts meet both limits at their default numeric settings. Their rings range from 0.18 to 0.25 mm, below the 0.254 mm minimum for 2 oz on either stackup. A stricter custom rule still applies. Check [the embedded lands and drills](../test/catalog-drc.test.ts) on older projects, which retain their saved geometry.
+
+With the JLCPCB profiles, switching these [starters](../src/shared/model/templates.ts) from 1 oz to 2 oz exposes undersized rings at the listed connectors on both two and four layers.
+
+| Starter                                                        | Affected connector        |
+| -------------------------------------------------------------- | ------------------------- |
+| Half Breadboard + USB-C                                        | USB-C shield J1           |
+| LiPo + Dual Qwiic Sensor Node and OLED + D-Pad Pocket Handheld | JST PH J1                 |
+| 21700 High-Capacity Field Node                                 | Grove J2                  |
+| 4-Port Grove Sensor Hub                                        | Grove J1–J4 and JST PH J5 |
+| Dual MOSFET Motor Driver Base and DC Barrel Bench Power Base   | Barrel jack J1            |
 
 ## Connectors and switches
 
