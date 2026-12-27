@@ -202,6 +202,13 @@ function align(props: Props, g: Gesture, m: Manipulator, delta: Point2D): Previe
 function isReadOnly(props: Pick<UnifiedViewportProps, "proposal" | "readOnly">) {
   return Boolean(props.proposal || props.readOnly);
 }
+function nextPlacement(current: Placement | null | undefined, next: Placement | null | undefined) {
+  if (current?.kind === "part" && next?.kind === "part") {
+    return { ...next, side: current.side, rotDeg: current.rotDeg };
+  }
+  return next;
+}
+
 function activePlacement(props: Props, state: ViewState) {
   return isReadOnly(props) ? null : state.placement;
 }
@@ -584,7 +591,7 @@ class Studio {
       this.cancel();
     }
     if (old.placement !== props.placement) {
-      this.update({ placement: props.placement });
+      this.update({ placement: nextPlacement(this.state.placement, props.placement) });
     }
     if (old.selection !== props.selection && props.selection.length) {
       this.update({ selected: none });

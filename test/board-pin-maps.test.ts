@@ -4,12 +4,12 @@ import { createDesignDraftManager } from "../src/bun/design-draft.ts";
 import { createPcbTools } from "../src/bun/pcb-tools.ts";
 import { runDrc } from "../src/shared/drc/index.ts";
 import {
+  type FootprintParams,
   checkBoardPinCoverage,
   generateDeviceFootprint,
   listFootprintFamilies,
   primitiveBounds,
   searchDevices,
-  type FootprintParams,
 } from "../src/shared/footprints/index.ts";
 import {
   createDeviceComponent,
@@ -17,18 +17,19 @@ import {
   parseBoardDocument,
   serializeBoardDocument,
 } from "../src/shared/model/index.ts";
+import { searchCatalog } from "../src/shared/parts.ts";
 
-function placeMap(query: string, footprintParams: Partial<FootprintParams> = {}) {
-  const match = searchDevices(query)[0]?.device;
-  if (!match) {
-    throw new Error(`No result for ${query}`);
+function placeMap(query: string) {
+  const hit = searchCatalog(query).find(({ device }) => device?.source.kind === "board-convention");
+  if (!hit?.device) {
+    throw new Error(`No board map for ${query}`);
   }
-  expect(match.source.kind).toBe("board-convention");
+  const match = hit.device;
   expect(match.source.manufacturer).toBeUndefined();
   expect(match.source.mpn).toBeUndefined();
   expect(match.source.limitations.length).toBeGreaterThan(0);
   const doc = createEmptyBoard();
-  const placed = createDeviceComponent(doc, match.id, { footprintParams });
+  const placed = createDeviceComponent(doc, match.id, { footprintParams: hit.params });
   const { component, footprint } = placed;
   expect(component.sourcing).toBeUndefined();
   expect(footprint.verified).toBe(false);
@@ -55,7 +56,7 @@ test("all chip sizes find the same nonpolar maps and place the requested physica
       ["resistor", "R1"],
       ["capacitor", "C1"],
     ] as const) {
-      const { device, component, footprint, doc } = placeMap(`${size} ${type}`, { size });
+      const { device, component, footprint, doc } = placeMap(`${size} ${type}`);
       expect(device.id).toBe(`chip-${type}`);
       expect(component.ref).toBe(ref);
       expect(footprint.name).toContain(`CHIP_${size}_`);
@@ -115,12 +116,27 @@ const outlines = [
 for (const [pkg, length, diameter, lead, pitch, drill] of outlines) {
   test(`${pkg} uses a horizontal body, cathode marker and holes sized for the drawing`, () => {
     const { device, footprint } = checkPolarity(`axial ${pkg}`);
-    expect(searchDevices(pkg.replace("-", ""))[0]?.device.id).toBe(device.id);
+    expect(searchDevices(pkg.replace("-", "")).map((hit) => hit.device.id)).toContain(device.id);
     expect(device.packageName).toBe(pkg);
     expect(footprint.family).toBe("axial");
     const body = primitiveBounds(footprint.model3d.detailed.find((p) => p.name === "body")!);
     expect(body.maxX - body.minX).toBeCloseTo(length, 5);
     expect(body.maxY - body.minY).toBeCloseTo(diameter, 5);
+    expect(
+      footprint.graphics.some(({ layer, kind, points }) => {
+        const [a, b] = points ?? [];
+        return (
+          layer === "F.SilkS" &&
+          kind === "line" &&
+          a &&
+          b &&
+          a.x === b.x &&
+          a.x > body.minX &&
+          a.x < 0 &&
+          a.y * b.y < 0
+        );
+      }),
+    ).toBe(true);
     expect(footprint.pads).toMatchObject([
       { shape: "rect", x: -pitch / 2, drillMm: drill, mount: "tht" },
       { shape: "circle", x: pitch / 2, drillMm: drill, mount: "tht" },
@@ -138,6 +154,11 @@ for (const [pkg, length, diameter, lead, pitch, drill] of outlines) {
   });
 }
 
+interface PartHit {
+  partId: string;
+  suggestedParams: Partial<FootprintParams>;
+}
+
 function startDraft() {
   const drafts = createDesignDraftManager();
   const project = { projectDir: null, document: createEmptyBoard(), dirty: false, readOnly: false };
@@ -150,27 +171,47 @@ function startDraft() {
 }
 
 test("MCP search distinguishes 1206 resistor mapping from raw chip geometry", async () => {
-  const { tools } = startDraft();
+  const { tools, drafts, draftId } = startDraft();
   const result = await tools.call("search_parts", { query: "1206 resistor" });
   const { parts } = JSON.parse(result.content[0].text);
   const [mapped] = parts;
-  expect(mapped).toMatchObject({ partId: "chip-resistor", source: { kind: "board-convention" } });
+  expect(mapped).toMatchObject({
+    partId: "chip-resistor",
+    source: { kind: "board-convention" },
+    suggestedParams: { size: "1206" },
+  });
   expect(mapped.fixedMpn).toBeUndefined();
   expect(parts).toContainEqual(expect.objectContaining({ partId: "chip", mapping: "unknown" }));
-  const part = await tools.call("inspect_part", {
-    partId: mapped.partId,
-    params: { size: "1206" },
+  const request = { partId: mapped.partId, params: mapped.suggestedParams };
+  const part = await tools.call("inspect_part", request);
+  const preview = JSON.parse(part.content[0].text);
+  expect(preview.name).toBe("CHIP_1206_3216Metric_N");
+  const resultPlacement = await tools.call("place_components", {
+    draftId,
+    version: 0,
+    components: [request],
   });
-  expect(JSON.parse(part.content[0].text).name).toContain("CHIP_1206_");
+  expect(resultPlacement.isError, resultPlacement.content[0].text).toBeFalsy();
+  const board = drafts.getSnapshot()!.document;
+  expect(board.components[0]).toMatchObject({
+    ref: "R1",
+    deviceId: "chip-resistor",
+    footprintId: preview.footprintId,
+  });
+  expect(board.footprints[preview.footprintId]?.pads).toEqual(preview.pads);
 });
 
 test("axial polarity and drill variants coexist on a reopened board without borrowing pin functions", async () => {
   const { drafts, tools, draftId } = startDraft();
+  const search = await tools.call("search_parts", { query: "DO-41" });
+  const hits: PartHit[] = JSON.parse(search.content[0].text).parts;
+  const mapped = hits.find((hit) => hit.partId === "diode-do-41-k1")!;
+  expect(mapped).toMatchObject({ source: { kind: "board-convention" } });
   const params = { bodyLength: 5.2, bodyDiameter: 2.7, leadDiameter: 0.86, pitch: 10.16 };
   const components = [
     { partId: "axial", params },
     { partId: "axial", params: { ...params, polarized: true, leadDiameter: 0.6 } },
-    { partId: "diode-do-41-k1" },
+    { partId: mapped.partId, params: mapped.suggestedParams },
     { partId: "axial", params: { ...params, polarized: true }, value: "DO-41" },
   ].map((part, i) => ({ ...part, at: { x: 25, y: 8 + 8 * i } }));
   const result = await tools.call("place_components", { draftId, version: 0, components });

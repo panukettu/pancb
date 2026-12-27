@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { getDevice } from "../../shared/footprints/index.ts";
 import { contourBBox, roundedRectContour } from "../../shared/model/index.ts";
 import type {
   ArtItem,
@@ -283,6 +284,24 @@ function Part({ part: p }: PartProps) {
     </>
   );
 }
+export function MpnField({ part }: PartProps) {
+  const device = part.deviceId ? getDevice(part.deviceId) : undefined;
+  if (device?.source.kind === "datasheet") {
+    return (
+      <label>
+        MPN
+        <input readOnly value={part.sourcing?.mpn ?? device.source.mpn} />
+      </label>
+    );
+  }
+  return (
+    <TextField
+      label="MPN"
+      value={part.sourcing?.mpn ?? ""}
+      change={(mpn) => partEdit(part.id, { sourcing: { ...part.sourcing, mpn } })}
+    />
+  );
+}
 function Sourcing({ part: p }: PartProps) {
   const { sourcing, id } = p;
   const offset = studio.doc.footprints[p.footprintId]?.jlcpcbRotationOffsetDeg ?? 0;
@@ -294,11 +313,7 @@ function Sourcing({ part: p }: PartProps) {
         value={sourcing?.lcsc ?? ""}
         change={(lcsc) => partEdit(id, { sourcing: { ...sourcing, lcsc } })}
       />
-      <TextField
-        label="MPN"
-        value={sourcing?.mpn ?? ""}
-        change={(mpn) => partEdit(id, { sourcing: { ...sourcing, mpn } })}
-      />
+      <MpnField part={p} />
       <Field
         label="JLCPCB rotation °"
         value={p.jlcpcbRotationOverrideDeg ?? offset}

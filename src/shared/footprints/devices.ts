@@ -12,6 +12,7 @@ import type {
 } from "../../types.ts";
 import { BOARD_PIN_MAPS } from "./board-pin-maps.ts";
 import { generateFootprint } from "./catalog.ts";
+import { DISCRETE_DEVICES } from "./discrete-devices.ts";
 import type { FootprintParams } from "./ipc7351.ts";
 import {
   findPadNetConflicts,
@@ -228,6 +229,7 @@ const DEVICES: readonly DeviceDefinition[] = [
   TP4057_42_SOT236,
   usb4125("USB4125-GF-A", 1),
   usb4125("USB4125-GF-A-0190", 1.9),
+  ...DISCRETE_DEVICES,
   ...BOARD_PIN_MAPS,
   ...TI_DEVICES,
   ...POWER_DEVICES,

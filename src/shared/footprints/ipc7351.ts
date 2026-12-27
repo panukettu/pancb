@@ -1023,6 +1023,61 @@ function draftSilk(draft: FootprintDraft, keepouts: BBox2D[]): FootprintGraphic[
   return [...silkOutline(expandBox(outline, SILK_BODY_OFFSET), keepouts), ...marks];
 }
 
+const UINT32 = 4_294_967_296;
+const HASH_SEED_1 = 2_166_136_261;
+const HASH_SEED_2 = 374_761_393;
+const HASH_PRIME_1 = 16_777_619;
+const HASH_PRIME_2 = 2_246_822_519;
+const HASH_MIX_1 = 2_246_822_507;
+const HASH_MIX_2 = 3_266_489_917;
+
+function canonicalValue(_key: string, value: unknown): unknown {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return value;
+  }
+  return Object.fromEntries(Object.entries(value).toSorted(([a], [b]) => (a < b ? -1 : 1)));
+}
+
+const toUint32 = (value: number): number => (value < 0 ? value + UINT32 : value);
+
+function hex32(value: number): string {
+  return toUint32(value).toString(16).padStart(8, "0");
+}
+
+function digestHex(input: string): string {
+  let h1 = HASH_SEED_1;
+  let h2 = HASH_SEED_2;
+  for (let i = 0; i < input.length; i += 1) {
+    const code = input.charCodeAt(i);
+    h1 = Math.imul(h1 + code, HASH_PRIME_1);
+    h2 = Math.imul(h2 + code + Math.imul(i + 1, 31), HASH_PRIME_2);
+  }
+  h1 = Math.imul(h1 + Math.trunc(toUint32(h2) / 65_536), HASH_MIX_1);
+  h2 = Math.imul(h2 + Math.trunc(toUint32(h1) / 65_536), HASH_MIX_2);
+  return `${hex32(h1)}${hex32(h2)}`.slice(0, 12);
+}
+
+export function footprintId(footprint: Omit<EmbeddedFootprint, "id">): string {
+  const payload = JSON.stringify(
+    {
+      name: footprint.name,
+      family: footprint.family,
+      mount: footprint.mount,
+      density: footprint.density,
+      jlcpcbRotationOffsetDeg: footprint.jlcpcbRotationOffsetDeg,
+      pin1Pos: footprint.pin1Pos,
+      courtyard: footprint.courtyard,
+      pads: footprint.pads,
+      graphics: footprint.graphics,
+      model3d: footprint.model3d,
+    },
+    canonicalValue,
+  );
+  const base = slug(footprint.name);
+  const digest = digestHex(payload);
+  return base ? `${base}-${digest}` : digest;
+}
+
 /** Turns a generator draft into an embedded footprint: silk, pin-1, courtyard, 3D model, JLC offset. */
 export function assembleFootprint(draft: FootprintDraft): EmbeddedFootprint {
   const padBoxes = draft.pads.map(padBox);
@@ -1035,8 +1090,7 @@ export function assembleFootprint(draft: FootprintDraft): EmbeddedFootprint {
   );
   const keepouts = padBoxes.map((box) => expandBox(box, SILK_PAD_CLEARANCE));
   const pin1 = pin1Of(draft);
-  return {
-    id: slug(draft.name),
+  const footprint: Omit<EmbeddedFootprint, "id"> = {
     name: draft.name,
     family: draft.family,
     mount: draft.mount,
@@ -1054,4 +1108,5 @@ export function assembleFootprint(draft: FootprintDraft): EmbeddedFootprint {
     model3d,
     provenance: { source: "parametric" },
   };
+  return { id: footprintId(footprint), ...footprint };
 }

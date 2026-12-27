@@ -1112,3 +1112,16 @@ test("agent recovers from wrong part, wrong label and wrong pin assignment witho
   ]);
   expect(drafts.getReview()?.proposal.previewDoc.art).toHaveLength(1);
 });
+
+test("package searches keep generic presets alongside matching pin maps", async () => {
+  const { tools } = setup();
+  const dip = await call(tools, "search_parts", { query: "DIP-16" });
+  expect(dip.parts[0]).toMatchObject({ partId: "dip", suggestedParams: { pins: 16 } });
+  const parts = await call(tools, "search_parts", { query: "0805", limit: 2 });
+  expect(parts.parts).toContainEqual(
+    expect.objectContaining({ partId: "chip", suggestedParams: { size: "0805" } }),
+  );
+  expect(parts.parts).toContainEqual(
+    expect.objectContaining({ partId: "chip-resistor", suggestedParams: { size: "0805" } }),
+  );
+});

@@ -1,9 +1,11 @@
-import type { EmbeddedFootprint, IpcDensity, Pad } from "../../types.ts";
+import type { EmbeddedFootprint, FootprintGraphic, IpcDensity, Pad } from "../../types.ts";
 import {
   COLORS,
   DENSITY_PARAM,
   IPC_FILLETS,
   IPC_THT,
+  SILK_BODY_OFFSET,
+  SILK_PAD_CLEARANCE,
   type FootprintDraft,
   type FootprintFamily,
   type FootprintParams,
@@ -14,8 +16,12 @@ import {
   box3d,
   cutoutCylinder,
   densityOf,
+  fmt,
   gullWingGoals,
+  lineGraphic,
   npthPad,
+  num,
+  padBox,
   pick,
   rowPads,
   solveLand,
@@ -324,11 +330,22 @@ const DIODE_PACKAGES: Record<string, DiodePackage> = {
   },
 };
 
+function diodeCathodeBar(pkg: DiodePackage, pads: Pad[]): FootprintGraphic[] {
+  const [pad1] = pads;
+  if (!pad1) {
+    return [];
+  }
+  const x =
+    Math.min(padBox(pad1).minX - SILK_PAD_CLEARANCE, -pkg.body.w / 2 - SILK_BODY_OFFSET) - 0.05;
+  const halfY = pkg.body.h / 2 + SILK_BODY_OFFSET;
+  return [lineGraphic("F.SilkS", { x, y: -halfY }, { x, y: halfY })];
+}
+
 function generateDiode(params: FootprintParams): EmbeddedFootprint {
   const name = text(params, "package");
   const pkg = pick(DIODE_PACKAGES, name);
   const density = densityOf(params);
-  return twoTerminalFootprint({
+  const fp = twoTerminalFootprint({
     name: `D_${name}_${density}`,
     family: "diode",
     packageKey: name,
@@ -338,16 +355,21 @@ function generateDiode(params: FootprintParams): EmbeddedFootprint {
     color: COLORS.body,
     polarized: true,
   });
+  return { ...fp, graphics: [...fp.graphics, ...diodeCathodeBar(pkg, fp.pads)] };
 }
+
+type ToOrientationMark = "flat-bottom" | "tab-top";
 
 interface ToPackage {
   pitch: number;
   lead: number;
   body: Size;
+  bodyY?: number;
   height: number;
   standoff: number;
   tabHole?: number;
   tabLength: number;
+  orientationMark?: ToOrientationMark;
 }
 
 const TO_PACKAGES: Record<string, ToPackage> = {
@@ -358,6 +380,17 @@ const TO_PACKAGES: Record<string, ToPackage> = {
     height: 6.8,
     standoff: 2,
     tabLength: 0,
+    orientationMark: "flat-bottom",
+  },
+  "TO-92-Wide": {
+    pitch: 2.54,
+    lead: 0.77,
+    body: { w: 5.2, h: 4.19 },
+    bodyY: 0.45,
+    height: 7.9,
+    standoff: 2.54,
+    tabLength: 0,
+    orientationMark: "flat-bottom",
   },
   "TO-220": {
     pitch: 2.54,
@@ -367,6 +400,7 @@ const TO_PACKAGES: Record<string, ToPackage> = {
     standoff: 3,
     tabHole: 3.5,
     tabLength: 6.4,
+    orientationMark: "tab-top",
   },
   "TO-247": {
     pitch: 5.45,
@@ -381,9 +415,13 @@ const TO_PACKAGES: Record<string, ToPackage> = {
 
 const TO_BEND = 3.8;
 
-function toPads(pkg: ToPackage, density: IpcDensity): Pad[] {
-  const land = thtLand(pkg.lead, density, pkg.pitch - 0.25);
-  const height = Math.max(land.pad, thtLand(pkg.lead, density).pad);
+function toPads(pkg: ToPackage, density: IpcDensity, leadOverride: number): Pad[] {
+  const lead = leadOverride > 0 ? leadOverride : pkg.lead;
+  const land = thtLand(lead, density, pkg.pitch - 0.25);
+  if (leadOverride > 0 && land.pad - land.drill < 0.2) {
+    throw new Error("TO lead diameter does not fit package pitch");
+  }
+  const height = Math.max(land.pad, thtLand(lead, density).pad);
   return ["1", "2", "3"].map((number, index) =>
     thtPad({
       number,
@@ -401,9 +439,26 @@ function toHoleCenter(pkg: ToPackage): number {
 
 type ToLayout = Pick<FootprintDraft, "body" | "detailed" | "cutoutTools"> & { extraPads: Pad[] };
 
+function toVerticalSilk(pkg: ToPackage): FootprintGraphic[] {
+  if (!pkg.orientationMark) {
+    return [];
+  }
+  const cy = pkg.bodyY ?? 0;
+  const halfW = pkg.body.w / 2 - 0.2;
+  const y =
+    pkg.orientationMark === "flat-bottom" ? cy - pkg.body.h / 2 + 0.25 : cy + pkg.body.h / 2 - 0.35;
+  return [lineGraphic("F.SilkS", { x: -halfW, y }, { x: halfW, y })];
+}
+
 function toVertical(pkg: ToPackage): ToLayout {
   return {
-    body: { size: pkg.body, height: pkg.height, standoff: pkg.standoff, color: COLORS.body },
+    body: {
+      size: pkg.body,
+      ...(pkg.bodyY ? { at: { x: 0, y: pkg.bodyY } } : {}),
+      height: pkg.height,
+      standoff: pkg.standoff,
+      color: COLORS.body,
+    },
     extraPads: [],
   };
 }
@@ -438,16 +493,19 @@ function generateTo(params: FootprintParams): EmbeddedFootprint {
   const name = text(params, "package");
   const pkg = pick(TO_PACKAGES, name);
   const horizontal = text(params, "orientation") === "horizontal";
+  const leadOverride = num(params, "leadDiameter");
+  const leadSuffix = leadOverride > 0 ? `_Lead${fmt(leadOverride)}mm` : "";
   const density = densityOf(params);
   const { extraPads, ...layout } = horizontal ? toHorizontal(pkg) : toVertical(pkg);
   return assembleFootprint({
     ...layout,
-    name: `${name}_${horizontal ? "Horizontal" : "Vertical"}_${density}`,
+    name: `${name}_${horizontal ? "Horizontal" : "Vertical"}${leadSuffix}_${density}`,
     family: "to-tht",
     packageKey: name,
     mount: "tht",
     density,
-    pads: [...toPads(pkg, density), ...extraPads],
+    pads: [...toPads(pkg, density, leadOverride), ...extraPads],
+    graphics: horizontal ? [] : toVerticalSilk(pkg),
     courtyardExcess: IPC_THT[density].courtyard,
     pin1Mark: true,
   });
@@ -521,6 +579,7 @@ export const DISCRETE_FAMILIES: FootprintFamily[] = [
         default: "vertical",
         options: ["vertical", "horizontal"],
       },
+      { key: "leadDiameter", kind: "number", default: 0, min: 0, max: 2 },
       DENSITY_PARAM,
     ],
     generate: generateTo,

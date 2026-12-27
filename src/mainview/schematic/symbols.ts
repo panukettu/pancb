@@ -1,4 +1,5 @@
 import { CONNECTOR_FAMILIES } from "../../shared/footprints/connectors.ts";
+import { getDevice, padMatchesPin } from "../../shared/footprints/index.ts";
 import type { ComponentInstance, EmbeddedFootprint } from "../../types.ts";
 import type { SymbolKind } from "./types.ts";
 
@@ -78,16 +79,34 @@ const usbC = new Map([
 const ap2112 = numbered("VIN GND EN NC VOUT");
 
 export function pinNames(fp: EmbeddedFootprint, component: ComponentInstance) {
+  const device = component.deviceId ? getDevice(component.deviceId) : undefined;
+  if (device) {
+    return new Map(
+      device.pins
+        .filter(
+          (pin) =>
+            pin.number !== pin.name &&
+            fp.pads.some(
+              (pad) => padMatchesPin(pad, pin.number) && padMatchesPin(pad, pin.landNumber),
+            ),
+        )
+        .map((pin) => [pin.number, pin.name]),
+    );
+  }
+  return templatePinNames(fp, component);
+}
+
+function templatePinNames(fp: EmbeddedFootprint, component: ComponentInstance) {
   if (fp.provenance?.source !== "parametric") {
     return undefined;
   }
-  if (fp.family === "module" && fp.id === "pico-2w") {
+  if (fp.family === "module" && fp.name === "Pico-2W") {
     return pico;
   }
   if (fp.family === "usb-c") {
     return usbC;
   }
-  if (fp.id === "sot-23-5-n" && component.value === "AP2112K-3.3") {
+  if (fp.name === "SOT-23-5_N" && component.value === "AP2112K-3.3") {
     return ap2112;
   }
   return undefined;
