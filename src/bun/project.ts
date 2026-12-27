@@ -484,10 +484,10 @@ function readConfig(path: string): unknown {
   }
 }
 
+const savedSettings = z.object(appSettingsSchema.shape).partial();
+
 export function loadUserSettings(configDir: string): AppSettings {
-  const parsed = appSettingsSchema
-    .partial()
-    .safeParse(readConfig(paths.join(configDir, "settings.json")));
+  const parsed = savedSettings.safeParse(readConfig(paths.join(configDir, "settings.json")));
   return mergeSettings(parsed.data ?? {});
 }
 
