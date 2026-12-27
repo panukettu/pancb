@@ -1,12 +1,5 @@
-import type {
-  BoardDocument,
-  BoardLayer,
-  ComponentInstance,
-  Pad,
-  PanelFeature,
-  Point2D,
-} from "../../types.ts";
-import { mouseBites } from "../routing/board-area.ts";
+import type { BoardDocument, BoardLayer, ComponentInstance, Pad, Point2D } from "../../types.ts";
+import { boardDrills } from "../model/geometry.ts";
 import { transform } from "./dxf-svg.ts";
 
 export function placedLayer(layer: BoardLayer, bottom: boolean): BoardLayer {
@@ -72,14 +65,6 @@ function drillPad(p: Pad, ref: string): Hit[] {
   ];
 }
 
-function bites(feature: PanelFeature): Hit[] {
-  return mouseBites(feature).map(({ center, diameterMm }) => ({
-    start: center,
-    diameter: diameterMm,
-    plated: false,
-  }));
-}
-
 export function padsOf(doc: BoardDocument, c: ComponentInstance) {
   const fp = doc.footprints[c.footprintId];
   if (!fp) {
@@ -89,13 +74,12 @@ export function padsOf(doc: BoardDocument, c: ComponentInstance) {
 }
 
 function hits(doc: BoardDocument): Hit[] {
-  const { mountingHoles, slots, panelFeatures } = doc.board;
+  const { slots } = doc.board;
   return [
-    ...mountingHoles.map((h) => ({ start: h, diameter: h.drillMm, plated: h.plated })),
+    ...boardDrills(doc.board).map((h) => ({ start: h, diameter: h.drillMm, plated: h.plated })),
     ...slots.map((s) => ({ start: s.start, end: s.end, diameter: s.widthMm, plated: s.plated })),
     ...doc.routes.vias.map((v) => ({ start: v, diameter: v.drillMm, plated: true })),
     ...doc.components.flatMap((c) => padsOf(doc, c).flatMap((p) => drillPad(p, c.ref))),
-    ...panelFeatures.flatMap(bites),
   ];
 }
 

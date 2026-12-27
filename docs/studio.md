@@ -43,7 +43,7 @@ For generic LEDs, diodes and polarized axial parts, the cathode stripe and minus
 
 Turning on plating for a mounting hole adds a copper ring of 0.50 mm on each side of the drill, or the board minimum if larger. Editing the drill preserves the pad diameter. Check the ring again after resizing. Turning plating off removes the land and mask openings. NPTH means non-plated through hole.
 
-Plated board slots have a fixed 0.30 mm ring. DRC checks the full drill path, including the rounded ends, against board material, holes and other slots. A missing or undersized plated land fails the annular ring check. See [footprint geometry](footprint-geometry.md) for mask openings and package limits.
+Plated board slots have a fixed 0.30 mm ring. DRC checks the full drill path, including the rounded ends, against board material, holes and other slots. Each mouse bite in a panel feature counts as a non-plated drill. A missing or undersized plated land fails the annular ring check. See [footprint geometry](footprint-geometry.md) for mask openings and package limits.
 
 ## Artwork and fabrication layers
 

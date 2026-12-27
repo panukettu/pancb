@@ -2,14 +2,17 @@ import { difference, EndType, FillRule, inflatePaths, JoinType, union } from "cl
 
 import type {
   BBox2D,
+  BoardDocument,
   BoardSlot,
   ClosedContour,
   ContourEdge,
+  MountingHole,
   Nm,
+  PanelFeature,
   Point2D,
   PointNm,
 } from "../../types.ts";
-import { pointToNm, nmToPoint } from "./units.ts";
+import { localToBoard, pointToNm, nmToPoint } from "./units.ts";
 
 const originPoint = { x: 0, y: 0 };
 const defaultTolerance = 0.005;
@@ -17,6 +20,24 @@ const turn = Math.PI * 2;
 export const SLOT_RING_MM = 0.3;
 type Arc = Extract<ContourEdge, { kind: "arc" }>;
 type Cubic = Extract<ContourEdge, { kind: "bezier" }>;
+
+export function mouseBites(feature: PanelFeature): MountingHole[] {
+  if (feature.kind !== "mouse-bite") {
+    return [];
+  }
+  const count = feature.holeCount ?? 5;
+  const pitch = feature.holePitchMm ?? 1;
+  return Array.from({ length: count }, (_, i) => ({
+    ...localToBoard({ x: (i - (count - 1) / 2) * pitch, y: 0 }, { ...feature, side: "top" }),
+    id: feature.id,
+    drillMm: feature.holeDiameterMm ?? 0.5,
+    plated: false,
+  }));
+}
+
+export function boardDrills(board: BoardDocument["board"]) {
+  return [...board.mountingHoles, ...board.panelFeatures.flatMap(mouseBites)];
+}
 
 export function slotLands(slots: BoardSlot[]) {
   return slots

@@ -31,7 +31,7 @@ import type {
   Via,
 } from "../../types.ts";
 import { resolvePadNetId } from "../footprints/pads.ts";
-import { SLOT_RING_MM } from "../model/geometry.ts";
+import { boardDrills, SLOT_RING_MM } from "../model/geometry.ts";
 
 export const MM_TO_NM = 1_000_000;
 export const rule = FillRule.NonZero;
@@ -555,7 +555,7 @@ export function routeCopper(doc: BoardDocument): Copper[] {
   const pads = doc.components.flatMap(
     (c) => doc.footprints[c.footprintId]?.pads.map((pad) => padCopper(doc, c, pad)) ?? [],
   );
-  const holes = doc.board.mountingHoles.map((h) => holeCopperItem(layers, h));
+  const holes = boardDrills(doc.board).map((h) => holeCopperItem(layers, h));
   const slots = doc.board.slots.map((s) => slotCopperItem(layers, s));
   return [...pads, ...trackAndViaCopper(doc), ...holes, ...slots];
 }
@@ -1098,7 +1098,7 @@ function copperStamp(doc: BoardDocument): string {
   hashComponents(h, doc);
   hashTracks(h, doc.routes.tracks);
   hashVias(h, doc.routes.vias);
-  hashMountingHoles(h, doc.board.mountingHoles);
+  hashMountingHoles(h, boardDrills(doc.board));
   hashSlots(h, doc.board.slots);
   hashZones(h, doc);
   return `${h.h1}:${h.h2}:${h.n}`;

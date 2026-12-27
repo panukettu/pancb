@@ -152,3 +152,35 @@ test("copper-clearing artwork cannot remove a mounting land", () => {
   expect(errors(apply(doc, holeOps(doc, center, 2, true)))).toContain("art-cuts-copper");
   expect(errors(apply(doc, holeOps(doc, center, 2)))).toEqual([]);
 });
+
+test("plated slot copper must clear the edge of a second slot", () => {
+  const blank = createEmptyBoard();
+  const plated = apply(blank, slotOps(blank, center, 0, 6, 1, true));
+  const close = apply(plated, slotOps(plated, { x: 20, y: 21.53 }));
+  expect(errors(close)).toEqual(["copper-to-edge"]);
+  expect(errors(apply(plated, slotOps(plated, { x: 20, y: 21.61 })))).toEqual([]);
+});
+
+test("each panel perforation is a non-plated drill for DRC and export", () => {
+  const doc = createEmptyBoard();
+  const bites = {
+    id: "tab",
+    kind: "mouse-bite" as const,
+    ...center,
+    widthMm: 4,
+    heightMm: 1,
+    rotDeg: 90,
+    holeCount: 3,
+    holePitchMm: 1,
+    holeDiameterMm: 0.4,
+  };
+  doc.board.panelFeatures = [bites];
+  expect(errors(doc)).toEqual([]);
+  expect(errors(apply(doc, holeOps(doc, { x: 20, y: 21.75 }, 0.4)))).toContain("hole-to-hole");
+  expect(parseExcellon(emitExcellonFiles(doc).npth).holes.map((h) => h.y)).toEqual([19, 20, 21]);
+  expect(emitKicadPcb(doc).match(/np_thru_hole circle/g)).toHaveLength(3);
+  bites.y = 1.1;
+  expect(errors(doc)).toContain("hole-to-edge");
+  bites.holeDiameterMm = 0.1;
+  expect(errors(doc)).toContain("drill-size");
+});

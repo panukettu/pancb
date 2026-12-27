@@ -1,7 +1,8 @@
 import { difference, type Path64, type Paths64 } from "clipper2-ts";
 
-import type { BoardDocument, BoardSlot, PanelFeature, Point2D } from "../../types.ts";
+import type { BoardDocument, Point2D } from "../../types.ts";
 import { EDGE_STROKE_MM, edgeCuts } from "../art/edge-cuts.ts";
+import { mouseBites } from "../model/geometry.ts";
 import {
   boxContains,
   boxesOverlap,
@@ -12,7 +13,6 @@ import {
   polygon,
   rule,
   stroke,
-  transform,
   type Box64,
 } from "./connectivity.ts";
 
@@ -88,39 +88,27 @@ function safeOuterBoxes(outer: Paths64): Box64[] {
   return candidates.filter((c) => difference([rectPath64(c)], outer, rule).length === 0);
 }
 
-export function mouseBites(feature: PanelFeature) {
-  if (feature.kind !== "mouse-bite") {
-    return [];
-  }
-  const count = feature.holeCount ?? 5;
-  const pitch = feature.holePitchMm ?? 1;
-  return Array.from({ length: count }, (_, i) => ({
-    center: transform(feature, { x: (i - (count - 1) / 2) * pitch, y: 0 }, feature.rotDeg),
-    diameterMm: feature.holeDiameterMm ?? 0.5,
-  }));
-}
+type BoardTools = Pick<BoardDocument["board"], "slots" | "panelFeatures">;
 
 /** Everything the fab removes from inside the outline, whichever feature draws it. */
-function boardCuts(doc: BoardDocument, slots: BoardSlot[]): Paths64 {
-  const { cutouts, panelFeatures } = doc.board;
+function boardCuts(doc: BoardDocument, { slots, panelFeatures }: BoardTools): Paths64 {
+  const { cutouts } = doc.board;
   const { loops, strokes } = edgeCuts(doc);
   return [
     ...[...cutouts.map(contourPoints), ...loops].flatMap(polygon),
     ...slots.flatMap((s) => stroke([s.start, s.end], s.widthMm)),
     ...strokes.flatMap((points) => stroke(points, EDGE_STROKE_MM)),
-    ...panelFeatures
-      .flatMap(mouseBites)
-      .flatMap(({ center, diameterMm }) => circle(center, diameterMm / 2)),
+    ...panelFeatures.flatMap(mouseBites).flatMap((h) => circle(h, h.drillMm / 2)),
   ];
 }
 
 export function boardAreaIndex(
   doc: BoardDocument,
   margin: number,
-  slots = doc.board.slots,
+  tools: BoardTools = doc.board,
 ): BoardAreaIndex {
   const outer = offset(polygon(contourPoints(doc.board.outline)), -margin);
-  const obstacles = boardCuts(doc, slots).flatMap((path) => offset([path], margin));
+  const obstacles = boardCuts(doc, tools).flatMap((path) => offset([path], margin));
   const area = obstacles.length > 0 ? difference(outer, obstacles, rule) : outer;
   return {
     area,

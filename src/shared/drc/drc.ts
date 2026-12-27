@@ -346,12 +346,16 @@ function unplated(i: Copper) {
 
 function edgeIndex(scan: Scan, item: Copper): BoardAreaIndex {
   if (unplated(item)) {
-    scan.drillArea ??= boardAreaIndex(scan.doc, 0, []);
+    scan.drillArea ??= boardAreaIndex(scan.doc, 0, { slots: [], panelFeatures: [] });
     return scan.drillArea;
   }
   if (item.slot) {
-    scan.slotArea ??= boardAreaIndex(scan.doc, scan.doc.rules.minCopperToEdgeMm, []);
-    return scan.slotArea;
+    const { board, rules } = scan.doc;
+    const slots = board.slots.filter((slot) => slot.id !== item.id);
+    return boardAreaIndex(scan.doc, rules.minCopperToEdgeMm, {
+      slots,
+      panelFeatures: board.panelFeatures,
+    });
   }
   return scan.areaIndex;
 }
@@ -673,7 +677,6 @@ interface Scan {
   netClearance: Map<string, number>;
   netMinWidth: Map<string, number>;
   drillArea?: BoardAreaIndex;
-  slotArea?: BoardAreaIndex;
   offsets: Map<Paths64, Map<number, Paths64>>;
   previous?: Cache;
   current?: Cache;

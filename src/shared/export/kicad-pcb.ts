@@ -10,7 +10,7 @@ import type {
   TrackSegment,
 } from "../../types.ts";
 import { resolvePadNetId } from "../footprints/pads.ts";
-import { SLOT_RING_MM } from "../model/geometry.ts";
+import { boardDrills, SLOT_RING_MM } from "../model/geometry.ts";
 import { nmToPoint, pointToNm } from "../model/units.ts";
 import { closedEdges, edgeLoops, slotContour } from "./dxf-svg.ts";
 import { placePad, placedLayer } from "./excellon.ts";
@@ -190,7 +190,7 @@ function boardSlot(slot: BoardSlot) {
 }
 
 export function emitKicadPcb(doc: BoardDocument) {
-  const { mountingHoles, outline, cutouts, slots } = doc.board;
+  const { outline, cutouts, slots } = doc.board;
   const nets = new Map(doc.nets.map((n, i) => [n.id, i + 1]));
   return [
     `(kicad_pcb (version 20240108) (generator "pancb") (general (thickness ${doc.stackup.thicknessMm}))`,
@@ -199,7 +199,7 @@ export function emitKicadPcb(doc: BoardDocument) {
     ...doc.nets.map((n, i) => `(net ${i + 1} ${quote(n.name)})`),
     ...[outline, ...cutouts, ...edgeLoops(doc)].flatMap(profile),
     ...slots.flatMap(boardSlot),
-    ...mountingHoles.map(mountingHole),
+    ...boardDrills(doc.board).map(mountingHole),
     ...doc.components.map((c) => footprint(doc, c, nets)),
     ...routes(doc, nets),
     ")",
