@@ -1,9 +1,11 @@
-import type { EmbeddedFootprint, IpcDensity, Pad } from "../../types.ts";
+import type { EmbeddedFootprint, FootprintGraphic, IpcDensity, Pad } from "../../types.ts";
 import {
   COLORS,
   DENSITY_PARAM,
   IPC_FILLETS,
   IPC_THT,
+  SILK_BODY_OFFSET,
+  SILK_PAD_CLEARANCE,
   type FootprintDraft,
   type FootprintFamily,
   type FootprintParams,
@@ -15,7 +17,9 @@ import {
   cutoutCylinder,
   densityOf,
   gullWingGoals,
+  lineGraphic,
   npthPad,
+  padBox,
   pick,
   rowPads,
   solveLand,
@@ -324,11 +328,22 @@ const DIODE_PACKAGES: Record<string, DiodePackage> = {
   },
 };
 
+function diodeCathodeBar(pkg: DiodePackage, pads: Pad[]): FootprintGraphic[] {
+  const [pad1] = pads;
+  if (!pad1) {
+    return [];
+  }
+  const x =
+    Math.min(padBox(pad1).minX - SILK_PAD_CLEARANCE, -pkg.body.w / 2 - SILK_BODY_OFFSET) - 0.05;
+  const halfY = pkg.body.h / 2 + SILK_BODY_OFFSET;
+  return [lineGraphic("F.SilkS", { x, y: -halfY }, { x, y: halfY })];
+}
+
 function generateDiode(params: FootprintParams): EmbeddedFootprint {
   const name = text(params, "package");
   const pkg = pick(DIODE_PACKAGES, name);
   const density = densityOf(params);
-  return twoTerminalFootprint({
+  const fp = twoTerminalFootprint({
     name: `D_${name}_${density}`,
     family: "diode",
     packageKey: name,
@@ -338,16 +353,21 @@ function generateDiode(params: FootprintParams): EmbeddedFootprint {
     color: COLORS.body,
     polarized: true,
   });
+  return { ...fp, graphics: [...fp.graphics, ...diodeCathodeBar(pkg, fp.pads)] };
 }
+
+type ToOrientationMark = "flat-bottom" | "tab-top";
 
 interface ToPackage {
   pitch: number;
   lead: number;
   body: Size;
+  bodyY?: number;
   height: number;
   standoff: number;
   tabHole?: number;
   tabLength: number;
+  orientationMark?: ToOrientationMark;
 }
 
 const TO_PACKAGES: Record<string, ToPackage> = {
@@ -358,15 +378,27 @@ const TO_PACKAGES: Record<string, ToPackage> = {
     height: 6.8,
     standoff: 2,
     tabLength: 0,
+    orientationMark: "flat-bottom",
+  },
+  "TO-92-Wide": {
+    pitch: 2.54,
+    lead: 0.77,
+    body: { w: 5.2, h: 4.19 },
+    bodyY: 0.45,
+    height: 7.9,
+    standoff: 2.54,
+    tabLength: 0,
+    orientationMark: "flat-bottom",
   },
   "TO-220": {
     pitch: 2.54,
-    lead: 1,
+    lead: 1.18,
     body: { w: 10, h: 4.5 },
     height: 18.4,
     standoff: 3,
     tabHole: 3.5,
     tabLength: 6.4,
+    orientationMark: "tab-top",
   },
   "TO-247": {
     pitch: 5.45,
@@ -401,9 +433,26 @@ function toHoleCenter(pkg: ToPackage): number {
 
 type ToLayout = Pick<FootprintDraft, "body" | "detailed" | "cutoutTools"> & { extraPads: Pad[] };
 
+function toVerticalSilk(pkg: ToPackage): FootprintGraphic[] {
+  if (!pkg.orientationMark) {
+    return [];
+  }
+  const cy = pkg.bodyY ?? 0;
+  const halfW = pkg.body.w / 2 - 0.2;
+  const y =
+    pkg.orientationMark === "flat-bottom" ? cy - pkg.body.h / 2 + 0.25 : cy + pkg.body.h / 2 - 0.35;
+  return [lineGraphic("F.SilkS", { x: -halfW, y }, { x: halfW, y })];
+}
+
 function toVertical(pkg: ToPackage): ToLayout {
   return {
-    body: { size: pkg.body, height: pkg.height, standoff: pkg.standoff, color: COLORS.body },
+    body: {
+      size: pkg.body,
+      ...(pkg.bodyY ? { at: { x: 0, y: pkg.bodyY } } : {}),
+      height: pkg.height,
+      standoff: pkg.standoff,
+      color: COLORS.body,
+    },
     extraPads: [],
   };
 }
@@ -448,6 +497,7 @@ function generateTo(params: FootprintParams): EmbeddedFootprint {
     mount: "tht",
     density,
     pads: [...toPads(pkg, density), ...extraPads],
+    graphics: horizontal ? [] : toVerticalSilk(pkg),
     courtyardExcess: IPC_THT[density].courtyard,
     pin1Mark: true,
   });
