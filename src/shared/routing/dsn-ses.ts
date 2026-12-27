@@ -10,12 +10,14 @@ import type {
   Via,
 } from "../../types.ts";
 import { edgeCuts } from "../art/edge-cuts.ts";
+import { mechanicalRules } from "../drc/profiles.ts";
 import { resolvePadNetId } from "../footprints/pads.ts";
 import { holeDiameter, mouseBites, SLOT_RING_MM } from "../model/geometry.ts";
 import {
   clearance,
   contourPoints,
   copperLayers,
+  getBoardCopper,
   nm,
   padLayers,
   padShape,
@@ -149,6 +151,30 @@ function drillKeepouts(doc: BoardDocument, edge: number) {
   );
 }
 
+function npthWireKeepouts(doc: BoardDocument) {
+  const { npthTrackGap } = mechanicalRules(doc);
+  if (npthTrackGap <= doc.rules.minClearanceMm) {
+    return [];
+  }
+  const mounts = new Set(doc.board.mountingHoles.map((h) => h.id));
+  const rule = `(rule (clearance ${um(npthTrackGap)} (type area_wire)))`;
+  return getBoardCopper(doc).route.flatMap(({ id, pad, drill, layers }) => {
+    if (drill?.kind !== "npth") {
+      return [];
+    }
+    if (!pad && !mounts.has(id) && doc.rules.minCopperToEdgeMm >= npthTrackGap) {
+      return [];
+    }
+    const { start, end, diameterMm } = drill;
+    return layers.map((layer) => {
+      const shape = end
+        ? `(path ${layer} ${um(diameterMm)} ${xy(start)} ${xy(end)})`
+        : `(circle ${layer} ${um(diameterMm)} ${xy(start)})`;
+      return `(wire_keepout ${shape} ${rule})`;
+    });
+  });
+}
+
 function mechanicalKeepouts(doc: BoardDocument) {
   const layers = copperLayers(doc);
   const edge = Math.max(0, doc.rules.minCopperToEdgeMm - doc.rules.minClearanceMm);
@@ -159,7 +185,7 @@ function mechanicalKeepouts(doc: BoardDocument) {
       layers.map((l) => `(keepout ${quote(slot.id)} (polygon ${l} 0 ${coords(ring)}))`),
     );
   });
-  return [...drillKeepouts(doc, edge), ...slots];
+  return [...drillKeepouts(doc, edge), ...slots, ...npthWireKeepouts(doc)];
 }
 
 function structure(doc: BoardDocument, vias: Map<string, Via>) {

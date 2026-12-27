@@ -37,8 +37,11 @@ PanCB uses the **Drilling** and **Traces** tables in [JLCPCB’s rigid PCB capab
 | Plated slot width                           | 0.50 mm                              | 0.35 mm                              |
 | Non-plated slot width                       | 1.00 mm                              | 1.00 mm                              |
 | Round non-plated hole diameter              | 0.50 mm                              | 0.50 mm                              |
+| Non-plated hole (NPTH) to track             | 0.20 mm                              | 0.20 mm                              |
 | Pad hole to pad hole                        | 0.45 mm                              | 0.45 mm                              |
 | Via hole to via hole                        | 0.20 mm                              | 0.20 mm                              |
+
+Measure NPTH clearance from the drilled edge to the nearest edge of a track on any copper layer. Exactly 0.20 mm passes unless a stricter board, net or edge rule applies. DRC, routing and automatic footprint placement use the same minimum for board and footprint drills, including slot ends. This limit applies only to tracks beside non-plated drills. Plated holes, via lands, pads and pours keep their existing clearances.
 
 The layer-specific PTH values take precedence over the table’s general heading. They cover plated pads, mounting lands and plated slots. DRC measures the narrowest ring, including slot ends, and the distance between drill edges along the complete tool paths, even on a shared terminal. PanCB uses the pad spacing for pairs of plated lands. Mixed pairs and pairs involving non-plated holes keep the board gap because these rows give no separate minimum for them.
 

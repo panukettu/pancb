@@ -15,10 +15,12 @@ import { artShapePaths, compileAllArt, type CompiledArtLayer } from "../art/reci
 import { mechanicalRules } from "../drc/profiles.ts";
 import { boardAreaIndex, isInsideBoardArea, type BoardAreaIndex } from "./board-area.ts";
 import {
+  OFFSET_MARGIN_MM,
   SpatialIndex,
   circle,
   clearance,
   distance,
+  drillPaths,
   getBoardCopper,
   keepoutCopper,
   netClearanceMap,
@@ -29,7 +31,9 @@ import {
   rule,
   toMm,
   toNm,
+  trackNearDrill,
   trackShape,
+  type Drill,
 } from "./connectivity.ts";
 import { invalidateZonesForBounds } from "./pours.ts";
 
@@ -108,9 +112,10 @@ interface Passage {
   areaIndex: BoardAreaIndex;
   obstacles: SpatialIndex<Block>;
 }
-interface Block {
+export interface Block {
   id: string;
   paths: Paths64;
+  npth?: { drill: Drill; gapMm: number; viaPaths: Paths64 };
 }
 function artPaths(doc: BoardDocument, entry: CompiledArtLayer, source?: ArtItem): Paths64 {
   if (entry.polarity === "dark" && source) {
@@ -168,13 +173,25 @@ export function routingObstacles(
   const board = getBoardCopper(doc);
   const netMap = netClearanceMap(doc);
   const reqGap = Math.max(doc.rules.minClearanceMm, netMap.get(netId) ?? 0, gapMm);
+  const { npthTrackGap } = mechanicalRules(doc);
   const items = [...board.route, ...board.zone, ...keepoutCopper(doc)];
-  const blocks = items.filter((i) => i.layers.includes(layer) && i.netId !== netId);
+  const blocks = items.filter(
+    (i) => i.layers.includes(layer) && (i.netId !== netId || i.drill?.kind === "npth"),
+  );
   return [
-    ...blocks.map((i) => ({
-      id: i.id,
-      paths: offset(i.paths, Math.max(reqGap, netMap.get(i.netId) ?? 0)),
-    })),
+    ...blocks.map((i) => {
+      const gap = Math.max(reqGap, netMap.get(i.netId) ?? 0);
+      const paths = offset(i.paths, gap);
+      if (i.drill?.kind === "npth") {
+        const trackGap = Math.max(gap, npthTrackGap);
+        return {
+          id: i.id,
+          paths: drillPaths(i.drill, trackGap),
+          npth: { drill: i.drill, gapMm: trackGap, viaPaths: paths },
+        };
+      }
+      return { id: i.id, paths };
+    }),
     ...artObstacles(doc, (l) => l === layer, reqGap, netMap, netId),
   ];
 }
@@ -195,7 +212,12 @@ function collisions(space: Passage, segments: TrackSegment[]) {
     ) {
       return null;
     }
-    for (const block of space.obstacles.nearBox(box).filter((b) => overlaps(path, b.paths))) {
+    const hitsTrack = space.obstacles
+      .nearBox(box, 2 * OFFSET_MARGIN_MM)
+      .filter(({ npth, paths }) =>
+        npth ? trackNearDrill(t, npth.drill, npth.gapMm) : overlaps(path, paths),
+      );
+    for (const block of hitsTrack) {
       hits.add(block);
     }
   }

@@ -340,6 +340,7 @@ function cubic(a: Point2D, b: Point2D, c: Point2D, d: Point2D, t: number) {
 }
 
 type Curve = Pick<TrackSegment, "start" | "end" | "kind" | "mid" | "cp1" | "cp2">;
+export type TrackPath = Curve & Pick<TrackSegment, "widthMm">;
 export function trackPoints({ start, end, kind, mid, cp1, cp2 }: Curve) {
   if (kind === "arc" && mid) {
     return arcPoints(start, mid, end);
@@ -404,8 +405,9 @@ export function copperBounds(item: Copper): Box64 {
   return pathsBounds(item.paths);
 }
 
-export function drillPaths({ start, end, diameterMm }: Drill) {
-  return end ? stroke([start, end], diameterMm) : circle(start, diameterMm / 2);
+export function drillPaths({ start, end, diameterMm }: Drill, marginMm = 0) {
+  const radius = diameterMm / 2 + marginMm;
+  return end ? stroke([start, end], 2 * radius) : circle(start, radius);
 }
 
 function padDrill(pad: Pad, point: Point2D, angle: number): Drill | undefined {
@@ -470,12 +472,11 @@ export function padGeometry(doc: BoardDocument, c: ComponentPose, pad: Pad) {
   const bottom = c.side === "bottom";
   const angle = c.rotDeg + (bottom ? -pad.rotDeg : pad.rotDeg);
   const paths = placePadPaths(padShape(pad), point, angle, bottom);
-  return { point, angle, paths, layers: padLayers(doc, pad, bottom) };
+  return { point, paths, layers: padLayers(doc, pad, bottom), drill: padDrill(pad, point, angle) };
 }
 
 function padCopper(doc: BoardDocument, c: ComponentInstance, pad: Pad): Copper {
-  const { point, angle, paths, layers } = padGeometry(doc, c, pad);
-  const drill = padDrill(pad, point, angle);
+  const { point, paths, layers, drill } = padGeometry(doc, c, pad);
   const npth = pad.mount === "npth";
   return {
     id: c.id,
@@ -670,6 +671,16 @@ export function segmentToSegmentDist(a1: Point2D, a2: Point2D, b1: Point2D, b2: 
     pointToSegmentDist(b1, a1, a2),
     pointToSegmentDist(b2, a1, a2),
   );
+}
+
+export function trackNearDrill(track: TrackPath, drill: Drill, gapMm: number) {
+  const { start, end = start, diameterMm } = drill;
+  const radii = (track.widthMm + diameterMm) / 2;
+  const points = trackPoints(track);
+  return points.some((point, i) => {
+    const next = points[i + 1];
+    return next && nm(segmentToSegmentDist(point, next, start, end) - radii) < nm(gapMm);
+  });
 }
 
 export function pointToPrimitiveGap(p: Point2D, radiusMm: number, b: Copper): number | undefined {

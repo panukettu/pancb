@@ -9,8 +9,10 @@ import type {
   EmbeddedFootprint,
   Keepout,
   Point2D,
+  TrackSegment,
 } from "../../types.ts";
 import { footprintSilk, silkPadHits } from "../drc/drc.ts";
+import { mechanicalRules } from "../drc/profiles.ts";
 import { generateDeviceFootprint, getDevice } from "../footprints/devices.ts";
 import type { FootprintParams } from "../footprints/ipc7351.ts";
 import { boardAreaIndex, isInsideBoardArea } from "../routing/board-area.ts";
@@ -19,6 +21,7 @@ import {
   SpatialIndex,
   circle,
   copperLayers,
+  drillPaths,
   netClearanceMap,
   padGeometry,
   padLayers,
@@ -29,6 +32,7 @@ import {
   stroke,
   touches,
   trackAndViaCopper,
+  trackNearDrill,
 } from "../routing/connectivity.ts";
 import { expandCopper } from "../routing/pours.ts";
 import { artObstacles } from "../routing/router.ts";
@@ -74,8 +78,13 @@ function singleFace(part: EmbeddedFootprint) {
   );
 }
 
+interface PlacementObstacle {
+  paths: Paths64;
+  track?: { segment: TrackSegment; clearanceMm: number };
+}
+
 function componentObstacles(doc: BoardDocument, oppositeAllowed?: BoardSide) {
-  const items = [];
+  const items: PlacementObstacle[] = [];
   const pads = [];
   const silk = [];
   for (const component of doc.components) {
@@ -103,7 +112,11 @@ function copperObstacles(
   );
   const routes = trackAndViaCopper(doc)
     .filter((item) => item.layers.some((l) => layers.has(l)))
-    .map((item) => ({ paths: expandCopper(item, Math.max(gap, gaps.get(item.netId) ?? 0)) }));
+    .map((item) => {
+      const clearanceMm = Math.max(gap, gaps.get(item.netId) ?? 0);
+      const track = item.track && { segment: item.track, clearanceMm };
+      return { paths: expandCopper(item, clearanceMm), track };
+    });
   const slots = slotLands(doc.board.slots).map(({ start, end, widthMm }) => ({
     paths: stroke([start, end], widthMm + 2 * gap),
   }));
@@ -138,15 +151,39 @@ function obstacles(
       items.push({ paths: polygon(shape) });
     }
   }
-  return { index: new SpatialIndex(items), pads, silk };
+  const holes = footprint.pads.filter((p) => p.mount === "npth");
+  const { npthTrackGap } = mechanicalRules(doc);
+  return { index: new SpatialIndex(items), pads, silk, holes, npthTrackGap };
 }
 
-function clearsSilk(
+function clearsTracks(
+  doc: BoardDocument,
+  pose: ComponentPose,
+  { holes, index, npthTrackGap }: ReturnType<typeof obstacles>,
+) {
+  return holes.every((pad) => {
+    const { drill } = padGeometry(doc, pose, pad);
+    if (!drill) {
+      return true;
+    }
+    return !index
+      .near(drillPaths(drill), npthTrackGap)
+      .some(
+        ({ track }) =>
+          track && trackNearDrill(track.segment, drill, Math.max(npthTrackGap, track.clearanceMm)),
+      );
+  });
+}
+
+function clearsFootprint(
   doc: BoardDocument,
   footprint: EmbeddedFootprint,
   pose: ComponentPose,
   existing: ReturnType<typeof obstacles>,
 ) {
+  if (!clearsTracks(doc, pose, existing)) {
+    return false;
+  }
   const gap = doc.rules.minSilkToPadMm;
   const silk = footprintSilk(pose, footprint.graphics);
   if (silk.some((s) => silkPadHits(s, existing.pads, gap).length)) {
@@ -171,7 +208,7 @@ export function openSpot(
     if (
       !existing.index.near(paths).some((item) => touches(paths, item.paths)) &&
       (isInsideBoardArea(area, pathsBounds(paths)) || !difference(paths, area.area, rule).length) &&
-      clearsSilk(doc, footprint, pose, existing)
+      clearsFootprint(doc, footprint, pose, existing)
     ) {
       return nmToPoint(pointToNm(at));
     }

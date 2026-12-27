@@ -4,6 +4,7 @@ import type { BoardDocument, CopperLayer, Point2D } from "../../types.ts";
 import { mechanicalRules } from "../drc/profiles.ts";
 import { boardAreaIndex, isInsideBoardArea, type BoardAreaIndex } from "./board-area.ts";
 import {
+  OFFSET_MARGIN_MM,
   drillPaths,
   getBoardCopper,
   nm,
@@ -11,14 +12,11 @@ import {
   segmentToSegmentDist,
   SpatialIndex,
   toNm,
+  trackNearDrill,
   type Box64,
+  type TrackPath,
 } from "./connectivity.ts";
-import { routingObstacles } from "./router.ts";
-
-interface Obstacle {
-  id: string;
-  paths: Paths64;
-}
+import { routingObstacles, type Block } from "./router.ts";
 
 interface Capsule {
   start: Point2D;
@@ -92,7 +90,7 @@ export interface Dimensions {
 }
 
 export class RouteSpace {
-  private readonly obstacles: SpatialIndex<Obstacle>;
+  private readonly obstacles: SpatialIndex<Block>;
   private readonly area: BoardAreaIndex;
   private readonly vias: ReturnType<typeof viaObstacles>;
   private readonly hits = new Map<string, Set<string>>();
@@ -118,20 +116,26 @@ export class RouteSpace {
     return false;
   }
 
-  private clear(shape: Capsule, index: SpatialIndex<Obstacle>, code: string) {
-    const hit = index.nearBox(shape.box).find((i) => collision(shape, i.paths));
+  private clear(shape: Capsule, index: SpatialIndex<Block>, code: string, track?: TrackPath) {
+    const hit = index.nearBox(shape.box, track ? OFFSET_MARGIN_MM : 0).find(({ paths, npth }) => {
+      if (npth && track) {
+        return trackNearDrill(track, npth.drill, npth.gapMm);
+      }
+      return collision(shape, npth?.viaPaths ?? paths);
+    });
     return hit ? this.blocked(code, hit.id) : true;
   }
 
-  private fits(shape: Capsule) {
+  private fits(shape: Capsule, track?: TrackPath) {
     if (!isInsideBoardArea(this.area, shape.box) && collision(shape, this.area.area, true)) {
       return this.blocked("copper-to-edge", "Edge.Cuts");
     }
-    return this.clear(shape, this.obstacles, "clearance");
+    return this.clear(shape, this.obstacles, "clearance", track);
   }
 
   track(start: Point2D, end: Point2D) {
-    return this.fits(capsule(start, end, this.sizes.widthMm));
+    const { widthMm } = this.sizes;
+    return this.fits(capsule(start, end, widthMm), { start, end, widthMm, kind: "line" });
   }
 
   via(at: Point2D) {

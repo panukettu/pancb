@@ -53,6 +53,7 @@ import {
   stroke,
   toMm,
   toNm,
+  trackNearDrill,
   transform,
   type BoardCopperCache,
   type Box64,
@@ -560,8 +561,7 @@ function drillSpacing(scan: Scan, a: Copper, b: Copper) {
   return undefined;
 }
 
-function clearanceViolation(scan: Scan, a: Copper, b: Copper): DrcViolation[] {
-  const gap = pairClearance(scan, a.netId, b.netId);
+function copperClearance(scan: Scan, a: Copper, b: Copper, gap: number): DrcViolation[] {
   if (tooFar(a, b, gap)) {
     return [];
   }
@@ -571,6 +571,19 @@ function clearanceViolation(scan: Scan, a: Copper, b: Copper): DrcViolation[] {
   }
   const code = a.kind === "art" || b.kind === "art" ? "art-clearance" : "clearance";
   return [issue(code, `Copper spacing below ${gap} mm`, a, b, "error", toMm(hit))];
+}
+
+function clearanceViolation(scan: Scan, a: Copper, b: Copper): DrcViolation[] {
+  const gap = pairClearance(scan, a.netId, b.netId);
+  const hole = a.track ? b : a;
+  const track = a.track ?? b.track;
+  if (!track || hole.drill?.kind !== "npth") {
+    return copperClearance(scan, a, b, gap);
+  }
+  const minimum = Math.max(gap, scan.mechanical.npthTrackGap);
+  return trackNearDrill(track, hole.drill, minimum)
+    ? [issue("clearance", `NPTH to track spacing below ${minimum} mm`, a, b, "error", hole.point)]
+    : [];
 }
 
 function spacing(scan: Scan, a: Copper, b: Copper): DrcViolation[] {
@@ -729,7 +742,7 @@ function checkLocal(scan: Scan, item: Copper, order: number) {
 
 function searchRadius(doc: BoardDocument, mechanical: Scan["mechanical"]) {
   const gaps = doc.nets.map((n) => n.clearanceMm ?? 0);
-  return Math.max(doc.rules.minClearanceMm, mechanical.padGap, mechanical.viaGap, ...gaps);
+  return Math.max(mechanical.npthTrackGap, mechanical.padGap, mechanical.viaGap, ...gaps);
 }
 
 function netMinWidthMap(doc: BoardDocument): Map<string, number> {

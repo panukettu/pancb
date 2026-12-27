@@ -68,7 +68,8 @@ test("toggling plating adds the displayed ring on every copper and mask film, th
   expect(exportSpecctraDsn(plated).match(/\(circle \S+ 3000 20000 20000\)/g)).toHaveLength(4);
   const unplated = toggle(plated, id, "Plated");
   expect(emitIpc356(unplated)).not.toContain("317N/C");
-  expect(exportSpecctraDsn(unplated).match(/\(circle \S+ 2000 20000 20000\)/g)).toHaveLength(4);
+  const dsn = exportSpecctraDsn(unplated);
+  expect(dsn.match(/\(keepout "[^"]+" \(circle \S+ 2000 20000 20000\)/g)).toHaveLength(4);
   expect(emitKicadPcb(unplated)).toContain(
     'np_thru_hole circle (at 0 0) (size 2 2) (drill 2) (layers "*.Cu")',
   );

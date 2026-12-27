@@ -650,6 +650,26 @@ test("forced crossing uses two legal plated switches and breaks if either is rem
   }
 });
 
+test("JLCPCB routing detours at 0.199 mm from an NPTH but can switch layers at a 0.16 mm via land gap", () => {
+  const doc = board();
+  doc.meta.fabProfileId = "jlcpcb-2l-std";
+  doc.rules = getFabProfile(doc.meta.fabProfileId);
+  doc.components[1]!.side = "bottom";
+  doc.keepouts.push(
+    { id: "left", layer: "B.Cu", shape: rect(0, 0, 8.5, 5.25) },
+    { id: "right", layer: "F.Cu", shape: rect(9.5, 0, 10.5, 20) },
+    { id: "low", layer: "all-copper", shape: rect(8.5, 0, 1, 4.5) },
+  );
+  doc.board.mountingHoles.push(
+    { id: "track", x: 5, y: 5.524, drillMm: 0.5, plated: false },
+    { id: "via", x: 9, y: 5.71, drillMm: 0.5, plated: false },
+  );
+  const done = routed(doc, routing.routeNet(doc, "a"));
+  expect(done.routes.tracks.length).toBeGreaterThan(2);
+  expect(done.routes.vias).toMatchObject([{ x: 9, y: 5 }]);
+  expect(runDrc(done).violations).toEqual([]);
+});
+
 test("JLCPCB switches retain the via ring floor with custom rules and heavy copper", () => {
   const doc = crossing();
   doc.meta.fabProfileId = "jlcpcb-2l-adv";
