@@ -79,6 +79,8 @@ Right-drag on the board or drag the view cube to orbit. You can tilt in either d
 
 ## Check and export
 
+If an older two-layer board opens read-only with inner copper or keepouts, [recover it on a copy](saving.md#recovering-inner-copper-on-a-two-layer-board).
+
 Selecting a fab profile in Studio or calling the SDK’s `fabProfile` sets the layer count and design rules together. Move or remove inner-layer copper and keepouts before switching to two layers. Run **DRC** and click a violation to find it. Resolve errors and unrouted connections. **JLCPCB ZIP** and **PCBWay ZIP** write local packages. **All export options** includes a generic target, optional KiCad and IPC-D-356 outputs, and STEP modes. Check the ZIP and placement data before ordering. The [fabrication checklist](fabrication.md) explains layers, drill files, BOMs, offsets and limitations.
 
 Use **Export STEP (Shapr3D)** for enclosure fit with cutout tools. The desktop STEP options also support board-only and detailed assembly models. Check the reported bounds and placeholders against real parts before machining.

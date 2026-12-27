@@ -17,6 +17,7 @@ import { artCopper, artShapePaths, compileAllArt } from "../art/recipes.ts";
 import { deviceSourcingIssue } from "../footprints/devices.ts";
 import { findPadNetConflicts } from "../footprints/pads.ts";
 import { SLOT_RING_MM } from "../model/geometry.ts";
+import { INNER_LAYER_ERROR, stackupConflict } from "../model/stackup.ts";
 import { boardAreaIndex, isInsideBoardArea, type BoardAreaIndex } from "../routing/board-area.ts";
 import {
   ANALYTICAL_SAFETY_MM,
@@ -848,6 +849,11 @@ function check(
   const board = getBoardCopper(doc);
   const items = [...board.route, ...board.zone, ...artCopper(doc)];
   const { violations, unroutedCount } = electrical(board);
+  const conflict = stackupConflict(doc);
+  if (conflict) {
+    const { id, layer, point = doc.meta.datum } = conflict;
+    violations.push(issue("invalid-stackup", INNER_LAYER_ERROR, { id, point, layers: [layer] }));
+  }
   violations.push(
     ...componentChecks(doc),
     ...localChecks(doc, items, previous, current),
