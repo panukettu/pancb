@@ -17,7 +17,6 @@ import {
   circlePolygon,
   framePoint,
   fromPaths64,
-  offsetPaths,
   type PolygonWithHoles,
   polygonsWithHoles,
   roundedRectPolygon,
@@ -404,8 +403,7 @@ function stencilPieces({ outer, holes }: PolygonWithHoles): Point2D[][] {
 }
 
 function pasteWindows(pad: Pad, shape: Paths64): FootprintGraphic[] {
-  const paths = pad.pasteMarginMm ? offsetPaths(shape, pad.pasteMarginMm) : shape;
-  const windows = polygonsWithHoles(fromPaths64(paths), false).flatMap(stencilPieces);
+  const windows = polygonsWithHoles(fromPaths64(shape), false).flatMap(stencilPieces);
   return windows.flatMap((ring) => {
     const points = ring.map((p) => framePoint(pad, p));
     return pad.layers.map((layer): FootprintGraphic => ({

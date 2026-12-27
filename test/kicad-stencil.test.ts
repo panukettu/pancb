@@ -21,9 +21,10 @@ function child(node: SExpr[], tag: string) {
   return children(node, tag)[0]!;
 }
 
-function importedStencil(primitive: string, margin: number) {
+function importedStencil(primitive: string, margin: number, copper = false) {
+  const layers = copper ? '"F.Cu" "F.Paste"' : '"F.Paste"';
   const result = importKicadMod(`(footprint Window
-    (pad "" smd custom (at 0 0) (size 0.1 0.1) (layers "F.Paste")
+    (pad "" smd custom (at 0 0) (size 0.1 0.1) (layers ${layers})
       (solder_paste_margin ${margin}) (options (anchor circle))
       (primitives (gr_poly ${primitive}))))`);
   if (!result.ok) throw new Error(result.unsupportedPrimitives.join());
@@ -39,11 +40,16 @@ function importedStencil(primitive: string, margin: number) {
   const film = parseGerber(new TextDecoder().decode(files["Window.GTP"]));
   const pcb = parseSExpr(new TextDecoder().decode(files["Window.kicad_pcb"]));
   const fp = child(pcb, "footprint");
+  const gerber = film.regions.flatMap((r) => r.contours);
+  if (copper) {
+    expect(Number(child(child(fp, "pad"), "solder_paste_margin")[1])).toBe(margin);
+    return [gerber];
+  }
   expect(children(fp, "pad")).toHaveLength(0);
   const polygons = children(fp, "fp_poly").map((poly) =>
     children(child(poly, "pts"), "xy").map((point) => boardPoint(fp, point)),
   );
-  return [polygons, film.regions.flatMap((r) => r.contours)];
+  return [polygons, gerber];
 }
 
 test("an unfilled 2 mm KiCad paste square retains its 0.2 mm stroke and open center", () => {
@@ -57,13 +63,16 @@ test("an unfilled 2 mm KiCad paste square retains its 0.2 mm stroke and open cen
   }
 });
 
-test("a paste margin closing the neck of a C-shaped window preserves its interior void", () => {
+test("KiCad paste margin closes a narrow gap only on a copper pad and keeps its void", () => {
   const window = `(pts (xy -0.5 -2) (xy 3 -2) (xy 3 -0.1) (xy 2 -0.1)
     (xy 2 -1) (xy 0.5 -1) (xy 0.5 1) (xy 2 1) (xy 2 0.1) (xy 3 0.1)
     (xy 3 2) (xy -0.5 2)) (width 0) (fill yes)`;
-  for (const film of importedStencil(window, 0.15)) {
-    expect(film.some((poly) => pointInPolygon({ x: 11, y: 10 }, poly))).toBe(false);
-    expect(film.some((poly) => pointInPolygon({ x: 12.5, y: 10 }, poly))).toBe(true);
+  for (const copper of [false, true]) {
+    for (const film of importedStencil(window, 0.15, copper)) {
+      expect(film.some((poly) => pointInPolygon({ x: 11, y: 10 }, poly))).toBe(false);
+      expect(film.some((poly) => pointInPolygon({ x: 12.5, y: 10 }, poly))).toBe(copper);
+      expect(film.some((poly) => pointInPolygon({ x: 12.5, y: 11 }, poly))).toBe(true);
+    }
   }
 });
 
