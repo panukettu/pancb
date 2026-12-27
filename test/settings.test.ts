@@ -85,3 +85,17 @@ test("unknown preferences leave saved settings and the automatic update opt-out 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("one invalid preference falls back independently across load and strict saves", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pancb-settings-"));
+  const prefs = { autoUpdate: false, units: "mil", showToolLabels: false };
+  try {
+    writeFileSync(join(dir, "settings.json"), JSON.stringify({ ...prefs, gridMm: -1 }));
+    expect(loadUserSettings(dir)).toMatchObject({ ...prefs, gridMm: 0.5 });
+    saveUserSettings(dir, { showTips: false });
+    expect(() => saveUserSettings(dir, { gridMm: -1, autoUpdate: true })).toThrow();
+    expect(loadUserSettings(dir)).toMatchObject({ ...prefs, gridMm: 0.5, showTips: false });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

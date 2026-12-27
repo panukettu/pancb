@@ -832,6 +832,61 @@ function ipcLines(doc: BoardDocument) {
   return decoder.decode(files["Dial.ipc"]).split("\r\n").filter(Boolean);
 }
 
+test("IPC refuses colliding long references instead of assigning both contacts to one part", () => {
+  const doc = dial();
+  component(doc, "U1").ref = "HEADER1";
+  component(doc, "U2").ref = "HEADER2";
+  expect(() => ipcLines(doc)).toThrow(/IPC-D-356A.*HEADER1.*reference.*6/i);
+});
+
+test.each([
+  ["U1", "12345", /U1.*12345.*pin.*4/i],
+  ["VIA", "1", /VIA.*reserved/i],
+  ["U 1", "1", /U 1.*reference.*ASCII/i],
+] as const)("IPC refuses ambiguous contact %s pin %s", (ref, number, problem) => {
+  const doc = dial();
+  component(doc, "U1").ref = ref;
+  doc.footprints["SOT-23"]!.pads[0]!.number = number;
+  expect(() => ipcLines(doc)).toThrow(problem);
+});
+
+test("IPC keeps both physical SMD contacts with the same full reference, pin and net", () => {
+  const doc = dial();
+  doc.stackup.layers = 4;
+  Object.assign(component(doc, "U1"), { ref: "HEADER", pinNets: { A123: "gnd" } });
+  Object.assign(doc.footprints["SOT-23"]!.pads[0]!, {
+    number: "A123",
+    layers: ["F.Cu", "B.Cu", "F.Mask", "B.Mask"],
+  });
+  const records = ipcLines(doc).filter((l) => l.slice(20, 26) === "HEADER");
+  expect(records.map((l) => l.slice(38, 41)).sort()).toEqual(["A01", "A04"]);
+  for (const line of records) {
+    expect(line).toHaveLength(80);
+    expect(line.slice(0, 38)).toBe("327GND              HEADER-A123       ");
+    expect(line.slice(41, 57)).toBe("X+003937Y+007480");
+    expect(line.slice(72, 74)).toBe("S0");
+  }
+});
+
+test("an oversized IPC slot names the failing field and still exports as plated G85 with IPC off", () => {
+  const doc = dial();
+  const slot = { id: "shield-tab", start: p(5, 5), end: p(35, 5), widthMm: 1, plated: true };
+  doc.board.slots.push(slot);
+  expect(() => ipcLines(doc)).toThrow(
+    /IPC-D-356A.*slot shield-tab.*X size.*31\.6.*25\.39746.*disable IPC/i,
+  );
+  component(doc, "U1").ref = "HEADER1";
+  const { zipBytes } = buildFabPackage(doc, {
+    target: "generic",
+    drcErrors: 0,
+    includeIpc356: false,
+  });
+  expect(unzipSync(zipBytes)["Dial.ipc"]).toBeUndefined();
+  expect(inspectFabZip(zipBytes).drills["Dial-PTH.drl"]?.slots).toMatchObject([
+    { start: slot.start, end: slot.end, widthMm: 1 },
+  ]);
+});
+
 test("IPC aliases retain distinct nets on pads and vias without shadowing a short name", () => {
   const doc = dial();
   const names = ["shared_prefix_001", "shared_prefix_002", "N0001", "N/C", "A B", "A_B"];
@@ -896,6 +951,76 @@ test("IPC records locate rotated lands and the plated mounting hole in fixed col
   expect(holes[0]?.slice(32, 74)).toBe("D1000PA00X+010000Y+005000X2000Y0000R000 S0");
   expect(lines.every((l) => l.length === 80)).toBe(true);
 });
+
+function bridges(contour: Point2D[]) {
+  const edges = contour.slice(1).map((end, i) => ({ start: contour[i]!, end }));
+  const pairs = [];
+  for (const { start, end } of edges) {
+    expect(start).not.toEqual(end);
+    if (start.x >= end.x || start.y !== end.y) continue;
+    const reverse = edges.filter(
+      (e) =>
+        e.start.x === end.x && e.end.x === start.x && e.start.y === end.y && e.end.y === start.y,
+    );
+    if (reverse.length) {
+      expect(reverse).toHaveLength(1);
+      pairs.push([start.x, end.x, start.y]);
+    }
+  }
+  return pairs;
+}
+
+interface CutInCase {
+  label: string;
+  notch: Point2D[];
+  holes: Point2D[][];
+  cuts: number[][];
+  area: number;
+}
+
+const alignedHole = [p(15, 10), p(20, 10), p(20, 15), p(15, 15)];
+const cutInCases: CutInCase[] = [
+  {
+    label: "a notch wall",
+    notch: [p(5, 0), p(5, 10), p(10, 10), p(10, 0)],
+    holes: [alignedHole],
+    cuts: [[10, 15, 10]],
+    area: 525,
+  },
+  {
+    label: "an aligned hole edge",
+    notch: [],
+    holes: [alignedHole, [p(5, 2), p(10, 2), p(10, 10), p(5, 10)]],
+    cuts: [
+      [0, 5, 2],
+      [10, 15, 10],
+    ],
+    area: 535,
+  },
+  {
+    label: "a tangent vertex",
+    notch: [p(5, 0), p(8, 10), p(11, 0)],
+    holes: [alignedHole],
+    cuts: [[8, 15, 10]],
+    area: 545,
+  },
+];
+test.each(cutInCases)(
+  "Gerber cut-ins stop at $label in both windings",
+  ({ notch, holes, cuts, area }) => {
+    const outline = [p(0, 0), ...notch, p(30, 0), p(30, 20), p(0, 20)];
+    for (const points of [outline, outline.toReversed()]) {
+      const files = emitGerberLayers(createEmptyBoard("Cuts"), {
+        artLayers: [{ layer: "F.Cu", polarity: "dark", points, holes }],
+      });
+      const regions = parseGerber(files["Cuts.GTL"]!).regions;
+      expect(regions).toHaveLength(1);
+      const contour = regions[0]!.contours[0]!;
+      expect(bridges(contour).toSorted()).toEqual(cuts.toSorted());
+      expect(polygonArea(contour)).toBe(area);
+    }
+  },
+);
 
 test("Gerber cut-ins subtract same-direction holes from externally supplied artwork", () => {
   const points = [p(20, 5), p(30, 5), p(30, 10), p(20, 10)];
