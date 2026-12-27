@@ -5,6 +5,7 @@ import { runDrc } from "../src/shared/drc/index.ts";
 import {
   emitExcellonFiles,
   emitGerberLayers,
+  emitIpc356,
   emitKicadPcb,
   parseExcellon,
   parseGerber,
@@ -16,6 +17,7 @@ import {
   createEmptyBoard,
   rectContour,
 } from "../src/shared/model/index.ts";
+import { exportSpecctraDsn } from "../src/shared/routing/index.ts";
 import type { BoardDocument, BoardOp } from "../src/types.ts";
 
 function apply(doc: BoardDocument, ops: BoardOp[]) {
@@ -60,7 +62,11 @@ test("toggling plating adds the displayed ring on every copper and mask film, th
     { ...center, diameterMm: 2 },
   ]);
   expect(emitKicadPcb(plated)).toContain("thru_hole circle (at 0 0) (size 3 3) (drill 2)");
+  expect(emitIpc356(plated)).toContain("MD0787PA00X+007874Y+007874X1181Y0000R000 S0");
+  expect(exportSpecctraDsn(plated).match(/\(circle \S+ 3000 20000 20000\)/g)).toHaveLength(4);
   const unplated = toggle(plated, id, "Plated");
+  expect(emitIpc356(unplated)).not.toContain("317N/C");
+  expect(exportSpecctraDsn(unplated).match(/\(circle \S+ 2000 20000 20000\)/g)).toHaveLength(4);
   expect(emitKicadPcb(unplated)).toContain(
     'np_thru_hole circle (at 0 0) (size 2 2) (drill 2) (layers "*.Cu")',
   );
@@ -183,4 +189,26 @@ test("each panel perforation is a non-plated drill for DRC and export", () => {
   expect(errors(doc)).toContain("hole-to-edge");
   bites.holeDiameterMm = 0.1;
   expect(errors(doc)).toContain("drill-size");
+});
+
+test("IPC describes the plated slot tool and rotated land as a mechanical test feature", () => {
+  const doc = createEmptyBoard();
+  const plated = apply(doc, slotOps(doc, center, 90, 6, 1, true));
+  const records = emitIpc356(plated)
+    .split("\r\n")
+    .filter((l) => l.startsWith("317N/C"));
+  expect(records).toHaveLength(1);
+  expect(records[0]!.slice(31, 74)).toBe("MD0394PA00X+007874Y+007874X2992Y0630R090 S0");
+});
+
+test("DSN reserves the whole plated slot land on every copper layer", () => {
+  const doc = createEmptyBoard();
+  doc.stackup.layers = 4;
+  const plated = apply(doc, slotOps(doc, center, 0, 6, 1, true));
+  const dsn = exportSpecctraDsn(plated);
+  for (const layer of ["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"]) {
+    const paths = dsn.split(`(polygon ${layer} 0 `)[1]!.split(")")[0]!.split(" ").map(Number);
+    const ys = paths.filter((_, i) => i % 2 === 1);
+    expect([Math.min(...ys), Math.max(...ys)]).toEqual([19200, 20800]);
+  }
 });

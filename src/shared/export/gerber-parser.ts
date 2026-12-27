@@ -1,6 +1,7 @@
 import { unzipSync, strFromU8 } from "fflate";
 
 import type { BBox2D, Point2D } from "../../types.ts";
+import { arcExtrema } from "./dxf-svg.ts";
 
 type Polarity = "dark" | "clear";
 
@@ -60,32 +61,6 @@ function extend(box: BBox2D, p: Point2D, r = 0) {
 function finish(box: BBox2D) {
   if (!Number.isFinite(box.minX)) {
     extend(box, { x: 0, y: 0 });
-  }
-}
-
-function angle(center: Point2D, p: Point2D) {
-  return Math.atan2(p.y - center.y, p.x - center.x);
-}
-
-function sweep(value: number) {
-  return (value + Math.PI * 2) % (Math.PI * 2);
-}
-
-function boundArc(box: BBox2D, arc: Arc) {
-  const { start, end, center, clockwise } = arc;
-  const r = Math.hypot(start.x - center.x, start.y - center.y);
-  const a = angle(center, start);
-  const sign = clockwise ? -1 : 1;
-  const full = Math.PI * 2;
-  const span = sweep(sign * (angle(center, end) - a)) || full;
-  for (let i = 0; i < 4; i += 1) {
-    const t = (i * Math.PI) / 2;
-    if (sweep(sign * (t - a)) <= span) {
-      extend(box, {
-        x: center.x + Math.round(Math.cos(t)) * r,
-        y: center.y + Math.round(Math.sin(t)) * r,
-      });
-    }
   }
 }
 
@@ -203,7 +178,9 @@ function addArc(state: Reader, line: Draw, command: string) {
   const x = start.x + numberField(/I(?<i>[-+.\d]+)/.exec(command)?.groups?.["i"], state.scale);
   const y = start.y + numberField(/J(?<j>[-+.\d]+)/.exec(command)?.groups?.["j"], state.scale);
   const arc = { ...line, center: { x, y }, clockwise: mode === 2 };
-  boundArc(result.bbox, arc);
+  for (const point of arcExtrema(arc)) {
+    extend(result.bbox, point);
+  }
   const owner = region ?? result;
   owner.arcs.push(arc);
 }

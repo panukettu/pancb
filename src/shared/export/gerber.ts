@@ -12,7 +12,7 @@ import type {
 import { fromPaths64, offsetPaths, polygonsWithHoles, toPaths64 } from "../art/geometry.ts";
 import { compileAllArt } from "../art/recipes.ts";
 import { textGeometryPolygons } from "../art/typography.ts";
-import { slotLands } from "../model/geometry.ts";
+import { polygonArea, signedArea, slotLands } from "../model/geometry.ts";
 import { getBoardCopper } from "../routing/connectivity.ts";
 import { circleThrough, closedEdges, transform } from "./dxf-svg.ts";
 import { padsOf, placedLayer } from "./excellon.ts";
@@ -129,7 +129,13 @@ function joinHole(path: Point2D[], hole: VoidRing) {
 // RS-274X unions separate contours. Retrace the bridge exactly to leave the hole unpainted.
 function cutIns(points: Point2D[], holes: Point2D[][]) {
   let path = close(points);
-  const rings = holes.map(leftmost).toSorted((a, b) => a.first.x - b.first.x);
+  if (!holes.length) {
+    return path;
+  }
+  const winding = Math.sign(signedArea(path));
+  const rings = holes
+    .map((hole) => leftmost(Math.sign(signedArea(hole)) === winding ? hole.toReversed() : hole))
+    .toSorted((a, b) => a.first.x - b.first.x);
   for (const hole of rings) {
     path = joinHole(path, hole);
   }
@@ -276,18 +282,6 @@ interface Pour {
   filled: boolean;
 }
 
-function ringArea(ring: Point2D[]) {
-  let sum = 0;
-  let a = ring.at(-1);
-  for (const b of ring) {
-    if (a) {
-      sum += a.x * b.y - b.x * a.y;
-    }
-    a = b;
-  }
-  return Math.abs(sum) / 2;
-}
-
 function inside(path: Point2D[], p: Point2D) {
   let odd = false;
   let a = path.at(-1);
@@ -302,7 +296,7 @@ function inside(path: Point2D[], p: Point2D) {
 
 function drawPour(plot: Plot, paths: Point2D[][]) {
   const sorted = paths
-    .map((path) => ({ path, area: ringArea(path) }))
+    .map((path) => ({ path, area: polygonArea(path) }))
     .toSorted((a, b) => b.area - a.area);
   const rings: Pour[] = [];
   for (const { path, area } of sorted) {

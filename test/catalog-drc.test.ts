@@ -153,3 +153,13 @@ test("a wide NPTH mask opening can violate the dam even when the bores are far a
   }));
   expect(errors(doc)).toEqual(["mask-sliver"]);
 });
+
+test("the SOT-89 tab has the 0.50 mm land chamfers on copper, mask and paste", () => {
+  const { doc } = placed("power-tab", { package: "SOT-89" });
+  const films = emitGerberLayers(doc);
+  for (const ext of ["GTL", "GTS", "GTP"]) {
+    const contour = parseGerber(films[`Test.${ext}`]!).regions[0]!.contours[0]!;
+    expect(contour).toContainEqual({ x: 27.15, y: 18.885 });
+    expect(contour).toContainEqual({ x: 27.65, y: 20.615 });
+  }
+});

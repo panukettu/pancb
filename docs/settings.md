@@ -6,7 +6,7 @@ Use **←** and **→** on the tabs, **Tab** to move through controls and **Esc*
 
 ## General
 
-Changes apply immediately. The desktop app saves preferences in `~/.config/pancb/settings.json`. Preferences stay with the user across projects and leave the board, its history and its saved files alone.
+Changes apply immediately. The desktop app saves preferences in `~/.config/pancb/settings.json`. It ignores unrecognized keys when loading the file and writes only known preferences on save. Preferences stay with the user across projects and leave the board, its history and its saved files alone.
 
 - **Tool labels**, **Keyboard shortcuts** and **Hover tips** default to on. On smaller windows, the header hides labels and keycaps as space runs out. Hover or focus a tool for its explanation and shortcut. Hiding shortcut hints leaves the keys and the Keybindings reference active.
 - **Working units**, **Grid** and **Snap to grid** share the Board readout's settings. Switching units preserves the physical grid pitch.

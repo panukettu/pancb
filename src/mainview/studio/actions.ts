@@ -10,7 +10,12 @@ import {
 } from "../../shared/footprints/index.ts";
 import { contourBBox, rectContour, roundedRectContour } from "../../shared/model/index.ts";
 import { createComponent, nextRef } from "../../shared/model/placement.ts";
-import { deviceCatalog, searchCatalog, type CatalogMatch } from "../../shared/parts.ts";
+import {
+  deviceCatalog,
+  rawPartPrefix,
+  searchCatalog,
+  type CatalogMatch,
+} from "../../shared/parts.ts";
 import type {
   ArtGeometry,
   ArtItem,
@@ -48,13 +53,6 @@ export const PART_CATEGORIES: Record<PartCategory, FamilyGroup[]> = {
   Passives: ["smd-passives", "tht-passives"],
   ICs: ["leaded-ics", "arrays", "discretes"],
   Mechanical: ["mechanical"],
-};
-const REF_PREFIX: Record<PartCategory, string> = {
-  "HMI & Synth": "SW",
-  Connectors: "J",
-  Passives: "R",
-  ICs: "U",
-  Mechanical: "H",
 };
 export const FINISH_PRESETS: FinishPreset[] = [
   {
@@ -234,7 +232,7 @@ export function placePartOps(
 ): BoardOp[] {
   const embedded = Object.hasOwn(doc.footprints, footprint.id);
   const component = createComponent(doc, footprint, {
-    prefix: REF_PREFIX[category],
+    prefix: rawPartPrefix(footprint, PART_CATEGORIES[category][0]),
     side,
     at,
     rotDeg,

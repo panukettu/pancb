@@ -56,3 +56,16 @@ test("workspace preferences survive reopening and leave existing boards alone", 
     rmSync(configDir, { recursive: true, force: true });
   }
 });
+
+test("unknown preferences leave saved settings and the automatic update opt-out intact", () => {
+  const dir = mkdtempSync(join(tmpdir(), "pancb-settings-"));
+  const prefs = { autoUpdate: false, gridMm: 0.254, units: "mil" };
+  try {
+    writeFileSync(join(dir, "settings.json"), JSON.stringify({ ...prefs, otherPreference: 1 }));
+    expect(loadUserSettings(dir)).toMatchObject(prefs);
+    saveUserSettings(dir, { showTips: false });
+    expect(loadUserSettings(dir)).toMatchObject({ ...prefs, showTips: false });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

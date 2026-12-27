@@ -8,6 +8,7 @@ import type {
   ContourEdge,
   MountingHole,
   Nm,
+  Pad,
   PanelFeature,
   Point2D,
   PointNm,
@@ -43,6 +44,25 @@ export function slotLands(slots: BoardSlot[]) {
   return slots
     .filter((s) => s.plated)
     .map(({ start, end, widthMm }) => ({ start, end, widthMm: widthMm + 2 * SLOT_RING_MM }));
+}
+
+export function platedSlotPad({ start, end, widthMm }: BoardSlot): Pad {
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const slotLengthMm = Math.hypot(dx, dy) + widthMm;
+  return {
+    number: "",
+    x: (start.x + end.x) / 2,
+    y: (start.y + end.y) / 2,
+    rotDeg: (Math.atan2(dy, dx) * 180) / Math.PI,
+    shape: "oval",
+    mount: "tht",
+    drillMm: widthMm,
+    slotLengthMm,
+    widthMm: slotLengthMm + 2 * SLOT_RING_MM,
+    heightMm: widthMm + 2 * SLOT_RING_MM,
+    layers: ["F.Cu", "B.Cu", "F.Mask", "B.Mask"],
+  };
 }
 
 function line(contour: ClosedContour, to: Point2D) {

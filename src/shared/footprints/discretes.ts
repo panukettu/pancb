@@ -187,8 +187,8 @@ function sot89Pads(): Pad[] {
     { x: -2.65, y: -0.48 },
     { x: -0.65, y: -0.48 },
     { x: -0.015, y: -1.115 },
-    { x: 2.35, y: -1.115 },
-    { x: 2.65, y: -0.815 },
+    { x: 2.15, y: -1.115 },
+    { x: 2.65, y: -0.615 },
   ];
   const upper = lower.toReversed().map(({ x, y }) => ({ x, y: -y }));
   return [...outer, { ...tab, polygon: [...lower, ...upper] }];

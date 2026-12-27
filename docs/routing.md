@@ -41,3 +41,7 @@ The grid and retry limits can leave feasible connections open. The [routing fixt
 Higher priorities fill first. At equal priority the smaller zone ID in lexicographic order fills first, independent of list order. Different nets on the same layer keep the largest applicable board, net and zone clearance from each other.
 
 ENIG Gold and Raised Mask artwork reserve copper on their own face. A pour clears isolated artwork and foreign nets, including any larger net clearance. Non-isolated artwork on the same net can meet the pour. Refilling leaves the zone outlines and priority settings unchanged.
+
+## Specctra interchange
+
+DSN export reserves mounting holes, panel perforations and slots on every copper layer. Circular keepouts cover the larger of the drill and land diameters. Slot polygons cover the rounded ends and the full plated land. They expand further if normal copper spacing would fall short of the copper-to-edge rule. SES import skips consecutive vertices that coincide at board resolution. Refill zones and run DRC after importing a session.

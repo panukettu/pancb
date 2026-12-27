@@ -10,7 +10,7 @@ import type {
   TrackSegment,
 } from "../../types.ts";
 import { resolvePadNetId } from "../footprints/pads.ts";
-import { boardDrills, SLOT_RING_MM } from "../model/geometry.ts";
+import { boardDrills, platedSlotPad } from "../model/geometry.ts";
 import { nmToPoint, pointToNm } from "../model/units.ts";
 import { closedEdges, edgeLoops, slotContour } from "./dxf-svg.ts";
 import { placePad, placedLayer } from "./excellon.ts";
@@ -177,16 +177,9 @@ function boardSlot(slot: BoardSlot) {
   if (!slot.plated) {
     return profile(slotContour(slot));
   }
-  const { start, end, widthMm } = slot;
-  const center = { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
-  const dx = end.x - start.x;
-  const dy = end.y - start.y;
-  const angle = (Math.atan2(dy, dx) * 180) / Math.PI;
-  const length = Math.hypot(dx, dy) + widthMm;
-  const size = `${length + 2 * SLOT_RING_MM} ${widthMm + 2 * SLOT_RING_MM}`;
-  return [
-    `(footprint "PlatedSlot" (layer "F.Cu") (at ${xy(center)}) (pad "1" thru_hole oval (at 0 0 ${angle}) (size ${size}) (drill oval ${length} ${widthMm}) (layers "*.Cu" "*.Mask")))`,
-  ];
+  const pad = platedSlotPad(slot);
+  const local = padEntry({ ...pad, x: 0, y: 0 }, 0, "");
+  return [`(footprint "PlatedSlot" (layer "F.Cu") (at ${xy(pad)}) ${local})`];
 }
 
 export function emitKicadPcb(doc: BoardDocument) {

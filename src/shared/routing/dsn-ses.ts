@@ -11,13 +11,16 @@ import type {
 } from "../../types.ts";
 import { edgeCuts } from "../art/edge-cuts.ts";
 import { resolvePadNetId } from "../footprints/pads.ts";
+import { boardDrills, SLOT_RING_MM } from "../model/geometry.ts";
 import {
   clearance,
   contourPoints,
   copperLayers,
+  nm,
   padLayers,
   padShape,
   pointsMm,
+  stroke,
   trackPoints,
 } from "./connectivity.ts";
 import { insertLayerSwitchVia } from "./router.ts";
@@ -125,6 +128,24 @@ function boundaries(doc: BoardDocument) {
   });
   return [bounds, ...rings];
 }
+
+function mechanicalKeepouts(doc: BoardDocument) {
+  const layers = copperLayers(doc);
+  const holes = boardDrills(doc.board).flatMap((h) => {
+    const diameter = um(Math.max(h.padMm ?? 0, h.drillMm));
+    return layers.map((l) => `(keepout ${quote(h.id)} (circle ${l} ${diameter} ${xy(h)}))`);
+  });
+  const edge = doc.rules.minCopperToEdgeMm - doc.rules.minClearanceMm;
+  const slots = doc.board.slots.flatMap((slot) => {
+    const extra = Math.max(edge, slot.plated ? SLOT_RING_MM : 0);
+    const paths = stroke([slot.start, slot.end], slot.widthMm + 2 * extra);
+    return pointsMm(paths).flatMap((ring) =>
+      layers.map((l) => `(keepout ${quote(slot.id)} (polygon ${l} 0 ${coords(ring)}))`),
+    );
+  });
+  return [...holes, ...slots];
+}
+
 function structure(doc: BoardDocument, vias: Map<string, Via>) {
   const layers = copperLayers(doc).map((l) => `(layer ${l} (type signal))`);
   const edges = boundaries(doc);
@@ -133,6 +154,7 @@ function structure(doc: BoardDocument, vias: Map<string, Via>) {
       .filter((l) => k.layer === "all-copper" || k.layer === l)
       .map((l) => `(keepout ${quote(k.id)} (polygon ${l} 0 ${coords(k.shape)}))`),
   );
+  keepouts.push(...mechanicalKeepouts(doc));
   const via = vias.size ? `(via ${[...vias.keys()].map(quote).join(" ")})` : "";
   return `(structure ${layers.join("\n")} ${edges.join("\n")} ${keepouts.join("\n")} ${via}
 (rule (width ${um(doc.rules.minTrackWidthMm)}) (clearance ${um(doc.rules.minClearanceMm)})))`;
@@ -271,18 +293,20 @@ function wire(ctx: Context, node: Scope): BoardOp[] {
   for (let i = 5; i < path.args.length; i += 2) {
     const start = position(ctx, path.args, i - 2);
     const end = position(ctx, path.args, i);
-    ops.push({
-      op: "add-track",
-      track: {
-        id: crypto.randomUUID(),
-        netId: ctx.netId,
-        kind: "line",
-        layer,
-        widthMm,
-        start,
-        end,
-      },
-    });
+    if (nm(start.x) !== nm(end.x) || nm(start.y) !== nm(end.y)) {
+      ops.push({
+        op: "add-track",
+        track: {
+          id: crypto.randomUUID(),
+          netId: ctx.netId,
+          kind: "line",
+          layer,
+          widthMm,
+          start,
+          end,
+        },
+      });
+    }
   }
   return ops;
 }

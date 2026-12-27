@@ -13,7 +13,9 @@ import {
 import { generateFootprint } from "../src/shared/footprints/index.ts";
 import {
   applyBoardPatch,
+  polygonArea,
   createComponent,
+  createEmptyBoard,
   createDeviceComponent,
 } from "../src/shared/model/index.ts";
 import type { BoardDocument, EmbeddedFootprint, ComponentInstance, Point2D } from "../src/types.ts";
@@ -811,3 +813,145 @@ test("JLCPCB BOM keeps canonical manufacturer and exact MPN for known datasheet 
     false,
   );
 });
+
+function ipcLines(doc: BoardDocument) {
+  const { files } = buildFabPackage(doc, { target: "generic", drcErrors: 0, includeIpc356: true });
+  return decoder.decode(files["Dial.ipc"]).split("\r\n").filter(Boolean);
+}
+
+test("IPC aliases retain distinct nets on pads and vias without shadowing a short name", () => {
+  const doc = dial();
+  const names = ["shared_prefix_001", "shared_prefix_002", "N0001", "N/C", "A B", "A_B"];
+  doc.nets = names.map((name, i) => ({ id: String(i), name, netClass: "default" }));
+  component(doc, "U1").pinNets = { "1": "0" };
+  component(doc, "U2").pinNets = { "1": "1" };
+  doc.routes.vias = doc.nets.map(({ id }, i) => ({
+    id: `via-${id}`,
+    netId: id,
+    x: (i + 1) * 2.54,
+    y: 2.54,
+    layers: ["F.Cu", "B.Cu"],
+    diameterMm: 0.6,
+    drillMm: 0.3,
+  }));
+  const lines = ipcLines(doc);
+  const aliases = new Map(
+    lines
+      .filter((l) => l.startsWith("P  NNAME"))
+      .map((l) => [l.slice(8, 13).trimEnd(), l.slice(14, 72).trimEnd()]),
+  );
+  expect([...aliases.values()]).toContain("shared_prefix_001");
+  expect(lines.findIndex((l) => l.startsWith("P  IMAGE PRIMARY"))).toBeGreaterThan(0);
+  const vias = lines
+    .filter((l) => l.startsWith("317"))
+    .toSorted((a, b) => Number(a.slice(42, 49)) - Number(b.slice(42, 49)));
+  const signals = vias.map((l) => l.slice(3, 17).trimEnd());
+  expect(new Set(signals).size).toBe(names.length);
+  expect(signals).not.toContain("N/C");
+  expect(signals.map((s) => aliases.get(s) ?? s)).toEqual(names);
+  for (const [i, ref] of ["U1", "U2"].entries()) {
+    expect(
+      lines
+        .find((l) => l.slice(20, 26).trim() === ref)
+        ?.slice(3, 17)
+        .trim(),
+    ).toBe(signals[i]);
+  }
+});
+
+test("IPC records locate rotated lands and the plated mounting hole in fixed columns", () => {
+  const doc = dial();
+  doc.stackup.layers = 4;
+  doc.footprints["SOT-23"]!.pads[0]!.rotDeg = 25;
+  Object.assign(component(doc, "U2"), { side: "top", rotDeg: -40 });
+  doc.board.mountingHoles.push({
+    id: "mount",
+    plated: true,
+    x: 25.4,
+    y: 12.7,
+    drillMm: 2.54,
+    padMm: 5.08,
+  });
+  const lines = ipcLines(doc);
+  const bottom = lines.find((l) => l.startsWith("327") && l.includes("U1"))!;
+  const top = lines.find((l) => l.startsWith("327") && l.includes("U2"))!;
+  expect(bottom.slice(20, 41)).toBe("U1    -1          A04");
+  expect(bottom.slice(67, 74)).toBe("R065 S1");
+  expect(top.slice(67, 74)).toBe("R345 S2");
+  const holes = lines.filter((l) => l.startsWith("317"));
+  expect(holes).toHaveLength(1);
+  expect(holes[0]?.slice(32, 74)).toBe("D1000PA00X+010000Y+005000X2000Y0000R000 S0");
+  expect(lines.every((l) => l.length === 80)).toBe(true);
+});
+
+test("Gerber cut-ins subtract same-direction holes from externally supplied artwork", () => {
+  const points = [p(20, 5), p(30, 5), p(30, 10), p(20, 10)];
+  const holes = [[p(22, 6), p(25, 6), p(25, 8), p(22, 8)]];
+  const layers = emitGerberLayers(dial(), {
+    artLayers: [{ layer: "F.Cu", polarity: "dark", points, holes }],
+  });
+  const contour = parseGerber(layers["Dial.GTL"]!).regions[0]!.contours[0]!;
+  expect(polygonArea(contour)).toBe(44);
+});
+
+test("SVG view box includes the extrema along a major arc in either direction", () => {
+  const doc = dial();
+  for (const [start, to] of [
+    [p(3, 4), p(4, 3)],
+    [p(4, 3), p(3, 4)],
+  ] as const) {
+    doc.board.outline = { start, edges: [{ kind: "arc", mid: p(-3, -4), to }] };
+    expect(emitSvg(doc)).toContain('viewBox="-5 -5 10 10"');
+  }
+});
+
+test("SVG width and height exclude extrema beyond a clockwise arc crossing the negative X axis", () => {
+  const doc = dial();
+  doc.board.outline = {
+    start: p(-4, -3),
+    edges: [{ kind: "arc", mid: p(-5, 0), to: p(-4, 3) }],
+  };
+  expect(emitSvg(doc)).toContain('viewBox="-5 -3 1 6"');
+});
+
+test.each(["pcbway", "jlcpcb"] as const)(
+  "%s refuses a contradictory fixed order code despite a clean supplied DRC count",
+  (target) => {
+    const doc = createEmptyBoard();
+    const { component: register, footprint: soic } = createDeviceComponent(doc, "ti-sn74hc595dr", {
+      at: p(30, 10),
+    });
+    doc.footprints[soic.id] = soic;
+    doc.components = [register];
+    register.value = "SN74HC164DR";
+    expect(() => buildFabPackage(doc, { target, drcErrors: 0 })).toThrow(
+      /SN74HC164DR.*SN74HC595DR/,
+    );
+    register.value = "LED driver";
+    register.sourcing = { mpn: "OTHER" };
+    expect(() => buildFabPackage(doc, { target, drcErrors: 0 })).toThrow(/OTHER.*SN74HC595DR/);
+    delete register.sourcing;
+    const { files } = buildFabPackage(doc, { target, drcErrors: 0 });
+    expect(decoder.decode(files[`bom-${target}.csv`])).toContain("SN74HC595DR");
+  },
+);
+
+test.each(["pcbway", "jlcpcb"] as const)(
+  "%s groups cleared and unset LCSC codes while preserving specified choices",
+  (target) => {
+    const doc = createEmptyBoard();
+    for (const id of ["ti-sn74hc595dr", "chip-resistor"]) {
+      for (const lcsc of [undefined, "", "C123"]) {
+        const { component: c, footprint: fp } = createDeviceComponent(doc, id, { at: p(30, 10) });
+        if (lcsc !== undefined) c.sourcing = { ...c.sourcing, lcsc };
+        doc.footprints[fp.id] = fp;
+        doc.components.push(c);
+      }
+    }
+    const { files, report } = buildFabPackage(doc, { target, drcErrors: 0 });
+    const bom = decoder.decode(files[`bom-${target}.csv`]);
+    expect(report.bomRows).toBe(4);
+    expect(bom).toContain('"U1,U2"');
+    expect(bom).toContain('"R1,R2"');
+  },
+);

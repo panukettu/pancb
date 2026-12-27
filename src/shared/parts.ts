@@ -1,4 +1,4 @@
-import type { BoardDocument, BoardOp, DeviceDefinition } from "../types.ts";
+import type { BoardDocument, BoardOp, DeviceDefinition, EmbeddedFootprint } from "../types.ts";
 import {
   isPackageVariant,
   listFootprintFamilies,
@@ -6,13 +6,58 @@ import {
   type FootprintFamilyInfo,
 } from "./footprints/catalog.ts";
 import { listDevices, searchDevices } from "./footprints/devices.ts";
-import type { FootprintParams } from "./footprints/ipc7351.ts";
+import type { FamilyGroup, FootprintParams } from "./footprints/ipc7351.ts";
 import type { DevicePlacementResult } from "./model/placement.ts";
 import { sameBoardItem } from "./model/schema.ts";
 
 export const partFamilies: ReadonlyMap<string, FootprintFamilyInfo> = new Map(
   listFootprintFamilies().map((f) => [f.id, f]),
 );
+
+const familyPrefixes: Record<string, string> = {
+  "chip-array": "RN",
+  tantalum: "C",
+  "smd-electrolytic": "C",
+  "radial-cap": "C",
+  "molded-inductor": "L",
+  "smd-led": "D",
+  "tht-led": "D",
+  diode: "D",
+  "to-tht": "Q",
+  "power-tab": "Q",
+  ec11: "ENC",
+  potentiometer: "RV",
+  fader: "RV",
+  display: "DS",
+  crystal: "Y",
+  "cr2032-holder": "BT",
+  "battery-holder": "BT",
+  "mems-mic": "MK",
+  fiducial: "FID",
+  "test-point": "TP",
+  "solder-jumper": "JP",
+  "edge-finger": "J",
+  "touch-pad": "TP",
+};
+
+const groupPrefixes: Record<FamilyGroup, string> = {
+  "leaded-ics": "U",
+  arrays: "U",
+  discretes: "U",
+  connectors: "J",
+  "smd-passives": "R",
+  "tht-passives": "R",
+  hmi: "SW",
+  mechanical: "H",
+};
+
+export function rawPartPrefix(fp: EmbeddedFootprint, fallbackGroup?: FamilyGroup) {
+  if (fp.family === "sot" && fp.pads.length === 3) {
+    return "Q";
+  }
+  const group = partFamilies.get(fp.family)?.group ?? fallbackGroup;
+  return familyPrefixes[fp.family] ?? (group ? groupPrefixes[group] : "U");
+}
 
 export interface CatalogMatch {
   family: FootprintFamilyInfo;

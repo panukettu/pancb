@@ -13,10 +13,11 @@ import {
   availableParams,
   catalogPlacementOps,
   partFamilies,
+  rawPartPrefix,
   searchCatalog,
 } from "../../shared/parts.ts";
 import { padLayers, resolvePadPosition } from "../../shared/routing/connectivity.ts";
-import type { BoardDocument, BoardOp, ComponentInstance, EmbeddedFootprint } from "../../types.ts";
+import type { BoardDocument, BoardOp, ComponentInstance } from "../../types.ts";
 import { component, edit, fail, id, location, stamp, tool, RequestError } from "./contract.ts";
 
 const parameter = z.union([z.string(), z.number(), z.boolean(), z.array(z.string())]);
@@ -114,17 +115,6 @@ function search(query: string, limit: number) {
     );
 }
 
-function prefix(fp: EmbeddedFootprint) {
-  if (fp.family.endsWith("-led")) {
-    return "D";
-  }
-  const group = partFamilies.get(fp.family)?.group;
-  if (group === "connectors") {
-    return "J";
-  }
-  return group?.endsWith("passives") ? "R" : "U";
-}
-
 function origin(doc: BoardDocument, at: Placement["at"], op: number) {
   if (!at || !("relativeTo" in at)) {
     return at;
@@ -152,7 +142,7 @@ function build(doc: BoardDocument, p: Placement, op: number) {
   }
   const footprint = catalogPart(p, op);
   const c = createComponent(doc, doc.footprints[footprint.id] ?? footprint, {
-    prefix: prefix(footprint),
+    prefix: rawPartPrefix(footprint),
     ...options,
   });
   return { footprint, component: c };

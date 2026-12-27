@@ -12,12 +12,15 @@ import type {
 } from "../../types.ts";
 import {
   circlePolygon,
+  framePoint,
   fromPaths64,
+  offsetPaths,
   roundedRectPolygon,
   strokePaths,
   toPaths64,
   unionPaths,
 } from "../art/geometry.ts";
+import { arcPoints, padShape } from "../routing/connectivity.ts";
 import { deriveMount } from "./editor.ts";
 import {
   COURTYARD_WIDTH,
@@ -259,9 +262,35 @@ function anchorShape(node: SList): Point2D[] {
     : circlePolygon({ x: 0, y: 0 }, width / 2);
 }
 
+function polygonVertex(node: SList): Point2D {
+  if (numbers(node).length !== 2) {
+    throw new Error("Expected two coordinates in KiCad polygon");
+  }
+  return pointOf(node);
+}
+
+function polygonSegment(node: SList): Point2D[] {
+  if (headOf(node) === "xy") {
+    return [polygonVertex(node)];
+  }
+  const start = childOf(node, "start");
+  const mid = childOf(node, "mid");
+  const end = childOf(node, "end");
+  if (headOf(node) !== "arc" || !start || !mid || !end) {
+    throw new Error(`Invalid KiCad polygon segment: ${headOf(node)}`);
+  }
+  return arcPoints(polygonVertex(start), polygonVertex(mid), polygonVertex(end));
+}
+
+function polygonPoints(node: SList) {
+  return lists(childOf(node, "pts"))
+    .flatMap(polygonSegment)
+    .filter((p, i, points) => p.x !== points[i - 1]?.x || p.y !== points[i - 1]?.y);
+}
+
 /** KiCad draws the anchor, the polygon and the polygon's stroke as one piece of copper. */
 function customCopper(node: SList, primitive: SList, ctx: ImportContext): Point2D[] {
-  const points = lists(childOf(primitive, "pts")).map(pointOf);
+  const points = polygonPoints(primitive);
   const width = strokeWidth(primitive);
   const stroked = width > 0 ? strokePaths([points], width, true) : [];
   const copper = unionPaths([
@@ -325,6 +354,27 @@ function parsePad(node: SList, ctx: ImportContext): Pad[] {
   return [alignSlot(pad, drillOf(node, ctx), ctx)];
 }
 
+function pasteOnly(pad: Pad) {
+  return (
+    pad.mount === "smd" && pad.layers.length > 0 && pad.layers.every((l) => l.endsWith(".Paste"))
+  );
+}
+
+function pasteWindows(pad: Pad): FootprintGraphic[] {
+  const shape = padShape(pad);
+  const paths = pad.pasteMarginMm ? offsetPaths(shape, pad.pasteMarginMm) : shape;
+  return fromPaths64(paths).flatMap((ring) => {
+    const points = ring.map((p) => framePoint(pad, p));
+    return pad.layers.map((layer): FootprintGraphic => ({
+      kind: "polygon",
+      layer,
+      points,
+      widthMm: 0,
+      fill: true,
+    }));
+  });
+}
+
 function strokeWidth(node: SList): number {
   const [width = 0] = numbers(childOf(childOf(node, "stroke"), "width") ?? childOf(node, "width"));
   return mm(width);
@@ -379,7 +429,7 @@ const GRAPHIC_PARSERS: Record<string, (node: SList) => GraphicShape> = {
   }),
   fp_poly: (node) => ({
     kind: "polygon",
-    points: lists(childOf(node, "pts")).map(pointOf),
+    points: polygonPoints(node),
     fill: isFilled(node),
   }),
   fp_text: (node) => {
@@ -389,10 +439,28 @@ const GRAPHIC_PARSERS: Record<string, (node: SList) => GraphicShape> = {
   },
 };
 
+function hidden(node: SList | undefined) {
+  const hide = childOf(node, "hide");
+  const flagStart = node && headOf(node) === "fp_text" ? 2 : 0;
+  return atoms(node).includes("hide", flagStart) || (hide && !atoms(hide).includes("no"));
+}
+
+function omitText(node: SList, ctx: ImportContext) {
+  if (hidden(node) || hidden(childOf(node, "effects"))) {
+    return true;
+  }
+  const [kind, value] = atoms(node);
+  if (kind === "reference" || ["REF**", "%R", "${REFERENCE}"].includes(value ?? "")) {
+    ctx.warnings.push("omitted footprint reference text");
+    return true;
+  }
+  return false;
+}
+
 function parseGraphic(node: SList, ctx: ImportContext): FootprintGraphic[] {
   const parse = GRAPHIC_PARSERS[headOf(node)];
   const [layer] = layersOf(atoms(childOf(node, "layer")), ctx);
-  if (!parse || !layer) {
+  if (!parse || !layer || (headOf(node) === "fp_text" && omitText(node, ctx))) {
     return [];
   }
   return [{ ...parse(node), layer, widthMm: strokeWidth(node) }];
@@ -529,9 +597,13 @@ function buildFootprint(
   options: KicadImportOptions,
 ): EmbeddedFootprint {
   const [name = "unnamed"] = atoms(root);
-  const pads = childrenOf(root, "pad").flatMap((node) => parsePad(node, ctx));
-  const parsed = lists(root).flatMap((node) => parseGraphic(node, ctx));
-  const courtyard = courtyardFrom(parsed, pads, ctx);
+  const lands = childrenOf(root, "pad").flatMap((node) => parsePad(node, ctx));
+  const pads = lands.filter((pad) => !pasteOnly(pad));
+  const parsed = [
+    ...lists(root).flatMap((node) => parseGraphic(node, ctx)),
+    ...lands.filter(pasteOnly).flatMap(pasteWindows),
+  ];
+  const courtyard = courtyardFrom(parsed, lands, ctx);
   const pin1 = pads.find((pad) => pad.number === "1");
   const model = parseModel(childrenOf(root, "model"), ctx);
   return {

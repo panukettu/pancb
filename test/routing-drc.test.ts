@@ -1215,3 +1215,37 @@ test("a shortcut closing two airwires cannot sever an existing ground connection
   expect(done.routes.vias).toHaveLength(2);
   expect(runDrc(done).errors).toBe(0);
 });
+
+test("DSN protects drilled holes, plated lands and the rounded ends of slots on every copper layer", () => {
+  const doc = board();
+  doc.stackup.layers = 4;
+  doc.board.mountingHoles.push(
+    { id: "np", x: 3, y: 9, drillMm: 2, plated: false },
+    { id: "pth", x: 17, y: 9, drillMm: 2, plated: true, padMm: 3 },
+  );
+  doc.board.slots.push({ id: "slot", start: p(7, 8), end: p(11, 12), widthMm: 2, plated: false });
+  const dsn = exportSpecctraDsn(doc);
+  for (const layer of ["F.Cu", "In1.Cu", "In2.Cu", "B.Cu"]) {
+    expect(dsn).toContain(`(keepout "np" (circle ${layer} 2000 3000 9000))`);
+    expect(dsn).toContain(`(keepout "pth" (circle ${layer} 3000 17000 9000))`);
+    const slot = dsn.split(`(keepout "slot" (polygon ${layer} 0 `)[1]?.split(")")[0];
+    const xy = slot!.split(" ").map(Number);
+    const path = xy.flatMap((x, i) => (i % 2 ? [] : [p(x, xy[i + 1]!)]));
+    expect(inside([path], 6500, 7500)).toBe(true);
+    expect(inside([path], 11500, 12500)).toBe(true);
+    expect(inside([path], 11000, 8000)).toBe(false);
+  }
+});
+
+test("repeated SES vertices import as an applicable connected route", () => {
+  const doc = board();
+  const ses =
+    '(session x (routes (unit mm) (network_out (net "Net A" (wire (path F.Cu 0.25 3 5 3 5 9 5 9 5 15 5 15 5))))))';
+  const ops = importSpecctraSes(doc, ses);
+  const result = applyBoardPatch(doc, { baseRevision: doc.revision, ops });
+  if (!result.ok) {
+    throw new Error(result.error);
+  }
+  expect(result.document.routes.tracks).toHaveLength(2);
+  expect(runDrc(result.document)).toMatchObject({ errors: 0, unroutedCount: 0 });
+});

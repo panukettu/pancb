@@ -11,6 +11,7 @@ import {
   emitExcellonFiles,
   emitGerberLayers,
   emitSvg,
+  emitIpc356,
   parseExcellon,
   parseGerber,
 } from "../src/shared/export/index.ts";
@@ -18,8 +19,14 @@ import {
   generateDeviceFootprint,
   generateFootprint,
   importKicadMod,
+  validateFootprint,
 } from "../src/shared/footprints/index.ts";
-import { applyBoardPatch, createEmptyBoard, rectContour } from "../src/shared/model/index.ts";
+import {
+  applyBoardPatch,
+  createEmptyBoard,
+  polygonArea,
+  rectContour,
+} from "../src/shared/model/index.ts";
 import { resolvePadPosition } from "../src/shared/routing/index.ts";
 import type {
   ArtItem,
@@ -455,4 +462,56 @@ test("logic inputs named A and MOSFET body-diode prose do not trigger polarity d
     const plus = markDoc(fp, { id: "D1", deviceId, side: "top", rotDeg: 0 }, "polarity");
     assertMarkCloserToPad(plus.baseDoc, plus.doc, plus.part, "2", "1");
   }
+});
+
+test("KiCad polygon arcs round both the copper pad and the offset silkscreen", () => {
+  const shape = "(pts (xy -1 -1) (arc (start 1 -1) (mid 2 0) (end 1 1)) (xy -1 1))";
+  const result = importKicadMod(`(footprint Rounded
+    (fp_poly (pts (xy 4 2) (arc (start 6 2) (mid 7 3) (end 6 4)) (xy 4 4))
+      (layer F.SilkS) (fill solid) (width 0))
+    (pad 1 smd custom (at 0 0) (size 0.2 0.2) (layers F.Cu)
+      (primitives (gr_poly ${shape} (width 0) (fill yes)))))`);
+  if (!result.ok) throw new Error(result.unsupportedPrimitives.join());
+  const doc = board();
+  place(doc, result.footprint, { id: "U1" });
+  for (const [layer, x, y] of [
+    ["GTL", 19, 19],
+    ["GTO", 24, 16],
+  ] as const) {
+    const ring = gerber(doc, layer).regions[0]!.contours[0]!;
+    expect(Math.min(...ring.map((p) => p.x))).toBe(x);
+    expect(Math.max(...ring.map((p) => p.x))).toBeCloseTo(x + 3, 2);
+    expect(Math.min(...ring.map((p) => p.y))).toBe(y);
+    expect(polygonArea(ring)).toBeCloseTo(4 + Math.PI / 2, 2);
+  }
+});
+
+test("hidden text and KiCad reference placeholders never print on silk", () => {
+  const result = importKicadMod(`(footprint Placeholder
+    (fp_text reference "REF**" (at 0 -2) (layer F.SilkS))
+    (fp_text value "DEVICE" (at 0 2) (layer F.SilkS) hide)
+    (fp_text user "SECRET" (at 0 4) (layer F.SilkS) (hide yes))
+    (fp_text user "HIDDEN" (at 0 6) (layer F.SilkS) (effects (font (size 1 1)) hide))
+    (pad 1 smd rect (at 0 0) (size 1 1) (layers F.Cu)))`);
+  if (!result.ok) throw new Error(result.unsupportedPrimitives.join());
+  const doc = board();
+  place(doc, result.footprint, { id: "U1" });
+  expect(gerber(doc, "GTO").regions.filter((r) => r.polarity === "dark")).toHaveLength(0);
+});
+
+test("KiCad paste windows make stencil openings without adding electrical pins", () => {
+  const result = importKicadMod(`(footprint Stencil
+    (pad 1 smd rect (at 2 1) (size 3 3) (layers F.Cu F.Mask))
+    (pad "" smd rect (at 2 1 90) (size 2 1) (layers F.Paste)))`);
+  if (!result.ok) throw new Error(result.unsupportedPrimitives.join());
+  const doc = board();
+  place(doc, result.footprint, { id: "U1", side: "bottom" });
+  expect(validateFootprint(result.footprint).filter((i) => i.severity === "error")).toEqual([]);
+  expect(gerber(doc, "GBP").bbox).toEqual({ minX: 17.5, maxX: 18.5, minY: 18, maxY: 20 });
+  expect(gerber(doc, "GBL").padCount).toBe(1);
+  expect(
+    emitIpc356(doc)
+      .split("\r\n")
+      .filter((line) => line.startsWith("327")),
+  ).toHaveLength(1);
 });

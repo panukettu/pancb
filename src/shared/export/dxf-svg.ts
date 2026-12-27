@@ -1,5 +1,6 @@
 import type { BoardDocument, BoardSlot, ClosedContour, ContourEdge, Point2D } from "../../types.ts";
 import { edgeCuts } from "../art/edge-cuts.ts";
+import { pointsBBox } from "../model/geometry.ts";
 
 export function transform(p: Point2D, origin: Point2D, degrees: number, mirror = false) {
   const a = (degrees * Math.PI) / 180;
@@ -101,22 +102,58 @@ function svgLoop(loop: ClosedContour) {
   return `${path}Z`;
 }
 
+function radians(center: Point2D, p: Point2D) {
+  return Math.atan2(p.y - center.y, p.x - center.x);
+}
+
+function sweep(value: number) {
+  const turn = 2 * Math.PI;
+  return ((value % turn) + turn) % turn;
+}
+
+interface ArcSpan {
+  start: Point2D;
+  end: Point2D;
+  center: Point2D;
+  clockwise: boolean;
+}
+
+export function arcExtrema(arc: ArcSpan) {
+  const points: Point2D[] = [];
+  const { start, end, center, clockwise } = arc;
+  const r = Math.hypot(start.x - center.x, start.y - center.y);
+  const a = radians(center, start);
+  const sign = clockwise ? -1 : 1;
+  const full = Math.PI * 2;
+  const span = sweep(sign * (radians(center, end) - a)) || full;
+  for (let i = 0; i < 4; i += 1) {
+    const t = (i * Math.PI) / 2;
+    if (sweep(sign * (t - a)) <= span) {
+      points.push({
+        x: center.x + Math.round(Math.cos(t)) * r,
+        y: center.y + Math.round(Math.sin(t)) * r,
+      });
+    }
+  }
+  return points;
+}
+
 function svgBounds(loop: ClosedContour) {
+  let { start } = loop;
   const points = [loop.start];
   for (const e of loop.edges) {
     if (e.kind === "arc") {
-      points.push(e.mid);
+      const { center, clockwise } = circleThrough(start, e.mid, e.to);
+      points.push(...arcExtrema({ start, center, end: e.to, clockwise }));
     }
     if (e.kind === "bezier") {
       points.push(e.cp1, e.cp2);
     }
     points.push(e.to);
+    start = e.to;
   }
-  const xs = points.map((p) => p.x);
-  const ys = points.map((p) => p.y);
-  const minX = Math.min(...xs);
-  const maxY = Math.max(...ys);
-  return { minX, maxY, width: Math.max(...xs) - minX, height: maxY - Math.min(...ys) };
+  const { minX, maxX, minY, maxY } = pointsBBox(points);
+  return { minX, maxY, width: maxX - minX, height: maxY - minY };
 }
 
 export function emitSvg(doc: BoardDocument) {
@@ -133,7 +170,7 @@ function pointCodes(p: Point2D, i = 0) {
 }
 
 function angle(p: Point2D, center: Point2D) {
-  return ((Math.atan2(p.y - center.y, p.x - center.x) * 180) / Math.PI + 360) % 360;
+  return ((radians(center, p) * 180) / Math.PI + 360) % 360;
 }
 
 function dxfEdge(from: Point2D, e: ContourEdge) {
