@@ -205,7 +205,9 @@ export function transform(origin: Point2D, pt: Point2D, deg: number, mirror = fa
   };
 }
 
-export function resolvePadPosition(component: ComponentInstance, pad: Point2D): Point2D {
+export type ComponentPose = Pick<ComponentInstance, "x" | "y" | "side" | "rotDeg">;
+
+export function resolvePadPosition(component: ComponentPose, pad: Point2D): Point2D {
   return toMm(toNm(transform(component, pad, component.rotDeg, component.side === "bottom")));
 }
 
@@ -443,11 +445,16 @@ function padDrillRadius(pad: Pad): number | undefined {
   return pad.drillMm && !pad.slotLengthMm ? pad.drillMm / 2 : undefined;
 }
 
-function padCopper(doc: BoardDocument, c: ComponentInstance, pad: Pad): Copper {
+export function padGeometry(doc: BoardDocument, c: ComponentPose, pad: Pad) {
   const point = resolvePadPosition(c, pad);
   const bottom = c.side === "bottom";
   const angle = c.rotDeg + (bottom ? -pad.rotDeg : pad.rotDeg);
   const paths = placePadPaths(padShape(pad), point, angle, bottom);
+  return { point, angle, paths, layers: padLayers(doc, pad, bottom) };
+}
+
+function padCopper(doc: BoardDocument, c: ComponentInstance, pad: Pad): Copper {
+  const { point, angle, paths, layers } = padGeometry(doc, c, pad);
   const drill = padDrill(pad, point, angle);
   const npth = pad.mount === "npth";
   return {
@@ -457,7 +464,7 @@ function padCopper(doc: BoardDocument, c: ComponentInstance, pad: Pad): Copper {
     kind: npth ? "hole" : "pad",
     point,
     pad,
-    layers: padLayers(doc, pad, bottom),
+    layers,
     paths: npth && drill ? drill : paths,
     drill,
     radiusMm: padCircleRadius(pad, npth),

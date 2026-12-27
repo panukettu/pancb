@@ -10,12 +10,15 @@ import type {
   Keepout,
   Point2D,
 } from "../../types.ts";
+import { footprintSilk, silkPadHits } from "../drc/drc.ts";
 import { generateDeviceFootprint, getDevice } from "../footprints/devices.ts";
 import type { FootprintParams } from "../footprints/ipc7351.ts";
 import { boardAreaIndex, isInsideBoardArea } from "../routing/board-area.ts";
 import {
+  type ComponentPose,
   SpatialIndex,
   circle,
+  padGeometry,
   padLayers,
   pathsBounds,
   polygon,
@@ -43,25 +46,36 @@ function* spiral(doc: BoardDocument) {
   }
 }
 
-type Pose = Pick<ComponentInstance, "x" | "y" | "side" | "rotDeg">;
-
-function courtyard(footprint: EmbeddedFootprint, pose: Pose): Paths64 {
+function courtyard(footprint: EmbeddedFootprint, pose: ComponentPose): Paths64 {
   const { minX, minY, maxX, maxY } = footprint.courtyard;
   const corners = rectangle(minX, minY, maxX - minX, maxY - minY);
   return [corners.map((p) => pointToNm(localToBoard(p, pose)))];
+}
+
+function placedPads(doc: BoardDocument, footprint: EmbeddedFootprint, pose: ComponentPose) {
+  return footprint.pads.filter((p) => p.mount !== "npth").map((p) => padGeometry(doc, pose, p));
+}
+
+function componentObstacles(doc: BoardDocument) {
+  const items = [];
+  const pads = [];
+  const silk = [];
+  for (const component of doc.components) {
+    const part = doc.footprints[component.footprintId];
+    if (part) {
+      items.push({ paths: courtyard(part, component) });
+      pads.push(...placedPads(doc, part, component));
+      silk.push(...footprintSilk(component, part.graphics));
+    }
+  }
+  return { items, pads: new SpatialIndex(pads), silk };
 }
 
 function obstacles(doc: BoardDocument, footprint: EmbeddedFootprint, side: BoardSide) {
   const layers = new Set<Keepout["layer"]>(
     footprint.pads.flatMap((pad) => padLayers(doc, pad, side === "bottom")),
   );
-  const items = [];
-  for (const component of doc.components) {
-    const part = doc.footprints[component.footprintId];
-    if (part) {
-      items.push({ paths: courtyard(part, component) });
-    }
-  }
+  const { items, pads, silk } = componentObstacles(doc);
   for (const hole of doc.board.mountingHoles) {
     items.push({ paths: circle(hole, (hole.padMm ?? hole.drillMm) / 2) });
   }
@@ -70,7 +84,22 @@ function obstacles(doc: BoardDocument, footprint: EmbeddedFootprint, side: Board
       items.push({ paths: polygon(shape) });
     }
   }
-  return new SpatialIndex(items);
+  return { index: new SpatialIndex(items), pads, silk };
+}
+
+function clearsSilk(
+  doc: BoardDocument,
+  footprint: EmbeddedFootprint,
+  pose: ComponentPose,
+  existing: ReturnType<typeof obstacles>,
+) {
+  const gap = doc.rules.minSilkToPadMm;
+  const silk = footprintSilk(pose, footprint.graphics);
+  if (silk.some((s) => silkPadHits(s, existing.pads, gap).length)) {
+    return false;
+  }
+  const pads = new SpatialIndex(placedPads(doc, footprint, pose));
+  return !existing.silk.some((s) => silkPadHits(s, pads, gap).length);
 }
 
 export function openSpot(
@@ -80,12 +109,14 @@ export function openSpot(
   rotDeg = 0,
 ): Point2D {
   const area = boardAreaIndex(doc, doc.rules.minCopperToEdgeMm);
-  const index = obstacles(doc, footprint, side);
+  const existing = obstacles(doc, footprint, side);
   for (const at of spiral(doc)) {
-    const paths = courtyard(footprint, { ...at, side, rotDeg });
+    const pose = { ...at, side, rotDeg };
+    const paths = courtyard(footprint, pose);
     if (
-      !index.near(paths).some((item) => touches(paths, item.paths)) &&
-      (isInsideBoardArea(area, pathsBounds(paths)) || !difference(paths, area.area, rule).length)
+      !existing.index.near(paths).some((item) => touches(paths, item.paths)) &&
+      (isInsideBoardArea(area, pathsBounds(paths)) || !difference(paths, area.area, rule).length) &&
+      clearsSilk(doc, footprint, pose, existing)
     ) {
       return nmToPoint(pointToNm(at));
     }
