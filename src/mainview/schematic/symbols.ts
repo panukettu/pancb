@@ -100,13 +100,13 @@ function templatePinNames(fp: EmbeddedFootprint, component: ComponentInstance) {
   if (fp.provenance?.source !== "parametric") {
     return undefined;
   }
-  if (fp.family === "module" && fp.id === "pico-2w") {
+  if (fp.family === "module" && fp.name === "Pico-2W") {
     return pico;
   }
   if (fp.family === "usb-c") {
     return usbC;
   }
-  if (fp.id === "sot-23-5-n" && component.value === "AP2112K-3.3") {
+  if (fp.name === "SOT-23-5_N" && component.value === "AP2112K-3.3") {
     return ap2112;
   }
   return undefined;
