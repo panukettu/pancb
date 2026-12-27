@@ -81,10 +81,10 @@ function smdDiode(pkg: string): DeviceDefinition {
     description: "Polarized SMD diode with cathode K on pad 1 and anode A on pad 2",
     packageName: pkg,
     footprintFamily: "diode",
-    footprintParams: pkg === "SOD-523" ? { package: pkg, density: "N" } : { package: pkg },
+    footprintParams: { package: pkg },
     keywords: [key.replace("-", ""), "smd", "k1", "a2"],
     source: evidence(
-      "PanCB generateDiode uses polarized twoTerminalFootprint with pad 1 on the left",
+      "PanCB generateDiode marks the left land as cathode pad 1",
       "src/shared/footprints/discretes.ts",
       "For two-terminal polarized diodes. Check the actual package dimensions and cathode mark.",
     ),

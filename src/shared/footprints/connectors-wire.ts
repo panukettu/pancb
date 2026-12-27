@@ -228,7 +228,7 @@ const PICOBLADE: WireSeries = {
   pitches: ["1.25"],
   pins: ["2", "3", "4", "6", "8"],
   styles: ["vertical", "right-angle"],
-  tht: { drill: 0.5, pad: { w: 0.85, h: 1.3 } },
+  tht: { drill: 0.5, pad: { w: 1, h: 1.3 } },
   smd: {
     vertical: {
       pad: { w: 0.8, h: 1.3 },
@@ -258,7 +258,7 @@ const JST_ZH: WireSeries = {
   pitches: ["1.50"],
   pins: ["2", "3", "4", "5", "6"],
   styles: ["vertical", "right-angle"],
-  tht: { lead: 0.5, pad: { w: 1, h: 1.35 } },
+  tht: { drill: 0.7, pad: { w: 1.2, h: 1.35 } },
   smd: {
     vertical: {
       pad: { w: 0.7, h: 3.7 },
@@ -288,7 +288,7 @@ const JST_PH: WireSeries = {
   pitches: ["2.00"],
   pins: ["2", "3", "4", "6"],
   styles: ["vertical", "right-angle"],
-  tht: { lead: 0.6, pad: { w: 1.2, h: 1.75 } },
+  tht: { drill: 0.75, pad: { w: 1.2, h: 1.75 } },
   smd: {
     vertical: {
       pad: { w: 1, h: 5.5 },

@@ -7,6 +7,7 @@ import {
   type FootprintFamily,
   type FootprintParams,
   type ParamSpec,
+  type ThtLand,
   assembleFootprint,
   box3d,
   densityOf,
@@ -21,15 +22,14 @@ import {
   thtPad,
 } from "./ipc7351.ts";
 
-interface HeaderPitch {
-  lead: number;
+type HeaderPitch = {
   pin: number;
   housing: number;
   pinLength: number;
-}
+} & ({ lead: number } | { land: ThtLand });
 
 const HEADER_PITCHES: Record<string, HeaderPitch> = {
-  "1.27": { lead: 0.45, pin: 0.4, housing: 1.5, pinLength: 3 },
+  "1.27": { land: { drill: 0.7, pad: 1.07 }, pin: 0.4, housing: 1.5, pinLength: 3 },
   "2.0": { lead: 0.6, pin: 0.5, housing: 2, pinLength: 4 },
   "2.54": { lead: 0.8, pin: 0.64, housing: 2.5, pinLength: 6 },
 };
@@ -69,7 +69,8 @@ function headerPads(plan: HeaderPlan, density: IpcDensity): Pad[] {
   if (plan.style === "smd") {
     return smdHeaderPads(plan, points);
   }
-  const land = thtLand(plan.spec.lead, density, plan.pitch - 0.3);
+  const land =
+    "land" in plan.spec ? plan.spec.land : thtLand(plan.spec.lead, density, plan.pitch - 0.3);
   return points.map((at, i) =>
     thtPad({
       number: String(i + 1),
