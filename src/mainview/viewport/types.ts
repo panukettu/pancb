@@ -100,6 +100,7 @@ export interface UnifiedViewportProps {
   cameraRequest: { preset: CameraPreset; nonce: number } | null;
   onSelect: (ids: string[], target?: ActiveSelectionTarget) => void;
   onDispatch: (ops: BoardOp[], label?: string) => void;
+  onError: (message: string) => void;
   onCursorMove: (point: Point2D | null) => void;
   onHoverChange: (target: HoverTarget) => void;
   onRouteHint: (hint: RouteSessionHint) => void;

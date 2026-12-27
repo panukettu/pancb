@@ -24,6 +24,7 @@ import type { BoardDocument, BoardOp, CopperLayer, Point2D } from "../../types.t
 import { findAlignmentGuides, snapPointToGrid, type AlignmentGuide } from "../canvas2d/spatial.ts";
 import { diffMarkers, type DiffMarker } from "../canvas2d/webgl-renderer.ts";
 import { commitPendingField } from "../pending-field.ts";
+import { cursorLabel } from "../studio/view-model.ts";
 import { studioRenderer } from "./board-scene.ts";
 import {
   fitStudioCamera,
@@ -285,6 +286,20 @@ function layerOf(route: Route) {
 function routeOps(doc: BoardDocument, r: Route) {
   const board = searchBoard(doc, r.pad.netId ?? "");
   return buildDirectRouteOps(board, r.pad, r.end, r.layer, r.vias);
+}
+function finishRoute(props: Props, ops: BoardOp[]) {
+  const result = refillRouteOps(props.doc, ops);
+  if ("splitNetId" in result) {
+    const net = props.doc.nets.find((n) => n.id === result.splitNetId)?.name ?? "existing copper";
+    props.onError(
+      `Route rejected. Refilling the pour would disconnect ${net}. Route around it or switch layers.`,
+    );
+  } else if ("issue" in result) {
+    const at = cursorLabel(result.issue, props.units);
+    props.onError(`Route rejected. ${result.issue.message} near ${at}. Move the path or its vias.`);
+  } else {
+    props.onDispatch(result.ops, "Route pads");
+  }
 }
 function routeTarget(props: Props, camera: Camera, r: Route, p: Point2D): Route {
   const side = layerOf(r) === "B.Cu" ? "bottom" : "top";
@@ -983,12 +998,10 @@ class Studio {
     }
     this.drag(g, pos, p);
     const { ops, route } = this.state;
-    if (route && !route.destination) {
-      return;
-    }
-    const edits = route ? refillRouteOps(this.props.doc, ops) : ops;
-    if (edits.length) {
-      this.props.onDispatch(edits, route ? "Route pads" : `Edit ${g.target.kind}`);
+    if (route?.destination && ops.length) {
+      finishRoute(this.props, ops);
+    } else if (!route && ops.length) {
+      this.props.onDispatch(ops, `Edit ${g.target.kind}`);
     }
   }
   private resetEdit() {

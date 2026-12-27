@@ -5,6 +5,7 @@ import type {
   BoardOp,
   ConnectivityReport,
   DrcReport,
+  DrcViolation,
   Net,
 } from "../../types.ts";
 import { runDrc } from "../drc/drc.ts";
@@ -280,15 +281,15 @@ function joined(doc: BoardDocument, { from, to }: Pair) {
   return a && b && groups.root(a) === groups.root(b);
 }
 
-function splitsCopper(before: BoardDocument, after: BoardDocument) {
+function splitCopper(before: BoardDocument, after: BoardDocument) {
   if (!before.routes.zones.length) {
-    return false;
+    return undefined;
   }
   const original = getBoardCopper(before);
   const next = getBoardCopper(after);
   const items = Map.groupBy(next.route, (item) => item.id);
   const groups = new Map<Copper, Copper>();
-  return original.route.some((item) => {
+  return original.route.find((item) => {
     const matched = items.get(item.id)?.find((i) => i.pad === item.pad);
     if (!matched) {
       return true;
@@ -303,19 +304,23 @@ function splitsCopper(before: BoardDocument, after: BoardDocument) {
   });
 }
 
-export function refillRouteOps(doc: BoardDocument, ops: BoardOp[]): BoardOp[] {
+type RouteRefill = { ops: BoardOp[] } | { splitNetId: string } | { issue: DrcViolation };
+
+export function refillRouteOps(doc: BoardDocument, ops: BoardOp[]): RouteRefill {
   if (doc.stackup.layers !== 2 || !doc.routes.zones.length || !ops.length) {
-    return ops;
+    return { ops };
   }
   const before = initial(doc);
   const after = append(before.doc, {
     tracks: ops.flatMap((op) => (op.op === "add-track" ? [op.track] : [])),
     vias: ops.flatMap((op) => (op.op === "add-via" ? [op.via] : [])),
   });
-  if (splitsCopper(before.doc, after) || newErrors(before.drc, runDrc(after)).length) {
-    return [];
+  const split = splitCopper(before.doc, after);
+  if (split) {
+    return { splitNetId: split.netId };
   }
-  return operations(doc, after);
+  const [issue] = newErrors(before.drc, runDrc(after));
+  return issue ? { issue } : { ops: operations(doc, after) };
 }
 
 function refillBlocker(doc: BoardDocument, path: Path, gap = 0) {
@@ -352,7 +357,7 @@ function acceptRoute(state: State, pair: Pair, doc: BoardDocument) {
   if (
     !joined(doc, pair) ||
     drc.unroutedCount >= state.drc.unroutedCount ||
-    splitsCopper(state.doc, doc)
+    splitCopper(state.doc, doc)
   ) {
     state.blockers.push({
       ...endpoints(pair),

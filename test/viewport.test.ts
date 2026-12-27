@@ -54,15 +54,20 @@ import {
   resizeBoardOutline,
 } from "../src/mainview/viewport/hit-test.ts";
 import { ViewCube } from "../src/mainview/viewport/ViewCube.tsx";
+import { runDrc } from "../src/shared/drc/index.ts";
 import { padsOf } from "../src/shared/export/excellon.ts";
 import { generateFootprint } from "../src/shared/footprints/index.ts";
 import {
   applyBoardPatch,
+  createComponent,
   createDialReferenceBoard,
   createEmptyBoard,
   createStarterTemplate,
+  rectContour,
+  sampleContour,
   STARTER_TEMPLATES,
 } from "../src/shared/model/index.ts";
+import { fillAllZones, insertLayerSwitchVia } from "../src/shared/routing/index.ts";
 import type { BoardDocument, BoardOp } from "../src/types.ts";
 
 const doc = createDialReferenceBoard();
@@ -222,6 +227,16 @@ test("crossing the floor updates grid z in place without rebuilding the 3D scene
   updateStudioFloor(scene, doc, "bottom");
   expect(grid?.position.z).toBeCloseTo(doc.stackup.thicknessMm + 0.5, 5);
 });
+const pointerScript = `
+  function pointer(type, x, y, button = 0) {
+    const canvas = document.querySelector("canvas");
+    canvas.setPointerCapture = () => {};
+    const pos = screen(x, y);
+    flushSync(() => canvas.dispatchEvent(new PointerEvent(type, {
+      pointerId: 1, clientX: pos.x, clientY: pos.y, button,
+    })));
+  }
+`;
 const browserEntry = `
   import { createRoot } from "react-dom/client";
   import { flushSync } from "react-dom";
@@ -249,14 +264,7 @@ const browserEntry = `
     root.render(<UnifiedViewport {...props} focusPoint={focusPoint} {...options} />));
   const top = fitStudioCamera(doc, 960, 720);
   const screen = (x, y) => boardToScreenPoint(top, {x, y, z: doc.stackup.thicknessMm});
-  function pointer(type, x, y, button = 0) {
-    const canvas = document.querySelector("canvas");
-    canvas.setPointerCapture = () => {};
-    const pos = screen(x, y);
-    flushSync(() => canvas.dispatchEvent(new PointerEvent(type, {
-      pointerId: 1, clientX: pos.x, clientY: pos.y, button,
-    })));
-  }
+  ${pointerScript}
   function drag(x, y, toX, toY, button) {
     pointer("pointerdown", x, y, button);
     pointer("pointermove", toX, toY, button);
@@ -276,17 +284,123 @@ const browserEntry = `
     updateStudioView, boardToScreenPoint, fitStudioCamera, screenPoint: screen, pointer, drag, zoom,
   });
 `;
-async function loadViewport(view: Bun.WebView) {
+async function viewportScript(entry: string) {
   const { outputs } = await Bun.build({
     entrypoints: ["./viewport-browser.tsx"],
-    files: { "./viewport-browser.tsx": browserEntry },
+    files: { "./viewport-browser.tsx": entry },
     format: "iife",
     target: "browser",
     minify: true,
   });
-  await view.navigate("data:text/html,<body style=margin:0>");
-  await view.evaluate(`(() => { ${await outputs[0]?.text()} })()`);
+  return outputs[0]!;
 }
+async function loadViewport(view: Bun.WebView) {
+  const script = await viewportScript(browserEntry);
+  await view.navigate("data:text/html,<body style=margin:0>");
+  await view.evaluate(`(() => { ${await script.text()} })()`);
+}
+
+function routeBoard() {
+  const board = createEmptyBoard();
+  board.nets = [
+    { id: "s", name: "Signal", netClass: "signal" },
+    { id: "g", name: "GND", netClass: "power" },
+  ];
+  const pad = generateFootprint("test-point");
+  board.footprints[pad.id] = pad;
+  for (const [x, y, net] of [
+    [18, 20, "s"],
+    [46, 20, "s"],
+    [32, 10, "g"],
+    [32, 30, "g"],
+  ] as const) {
+    board.components.push(
+      createComponent(board, pad, {
+        prefix: "TP",
+        at: { x, y },
+        pinNets: { "1": net },
+      }),
+    );
+  }
+  board.routes.vias.push(insertLayerSwitchVia(board, "s", { x: 24, y: 20 }, "F.Cu", "B.Cu"));
+  board.routes.zones.push({
+    id: "pour",
+    netId: "g",
+    layer: "F.Cu",
+    priority: 1,
+    clearanceMm: 0.15,
+    outline: sampleContour(rectContour(30, 0, 4, 40)),
+    thermalStyle: "solid",
+    thermalGapMm: 0.3,
+    thermalSpokeMm: 0.2,
+    fillStyle: "solid",
+    removeIslands: false,
+  });
+  return fillAllZones(board);
+}
+
+function routeEntry(board: BoardDocument) {
+  return `
+    import { createRoot } from "react-dom/client";
+    import { flushSync } from "react-dom";
+    import { App } from "./src/mainview/App.tsx";
+    import { studio } from "./src/mainview/store.ts";
+    import { boardToScreenPoint, fitStudioCamera } from "./src/mainview/viewport/camera.ts";
+    const doc = ${JSON.stringify(board)};
+    studio.replace({ ...studio.getState().project, document: doc });
+    flushSync(() => createRoot(document.querySelector("#root")).render(<App/>));
+    const camera = fitStudioCamera(doc, innerWidth, innerHeight, "top", studio.getState().panDrawerOpen);
+    const screen = (x, y) => boardToScreenPoint(camera, {x, y, z: doc.stackup.thicknessMm});
+    ${pointerScript}
+    window.board = () => studio.doc;
+    window.route = (...vias) => {
+      pointer("pointerdown", 18, 20);
+      for (const x of vias) {
+        pointer("pointermove", x, 20);
+        flushSync(() => document.dispatchEvent(new KeyboardEvent("keydown", {key:"e"})));
+      }
+      pointer("pointermove", 46, 20);
+      const preview = document.querySelector(".hints")?.textContent;
+      pointer("pointerup", 46, 20);
+      return {preview, error: document.querySelector("[role=alert]")?.textContent ?? ""};
+    };
+  `;
+}
+
+interface RouteAttempt {
+  preview: string;
+  error: string;
+}
+
+test.each([
+  ["the ground pour would split", "route()", /disconnect.*GND.*switch layers/i],
+  ["a via violates drill spacing", "route(24.5, 40)", /holes too close.*X .*Y .*mm/i],
+] as const)("drag routing reports when %s and lets the user retry", async (_, drag, reason) => {
+  const board = routeBoard();
+  await using server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    routes: {
+      "/": new Response(Bun.file("src/mainview/index.html")),
+      "/index.css": new Response(Bun.file("src/mainview/index.css")),
+      "/index.js": new Response(await viewportScript(routeEntry(board)), {
+        headers: { "content-type": "text/javascript" },
+      }),
+    },
+  });
+  using view = new Bun.WebView({ width: 960, height: 720 });
+  await view.navigate(server.url.href);
+  const { preview, error } = await view.evaluate<RouteAttempt>(drag);
+  expect(preview).toMatch(/ROUTING Signal.*[1-9] seg/);
+  expect(error).toMatch(reason);
+  expect(await view.evaluate("board().revision")).toEqual(board.revision);
+  expect(await view.evaluate("board().routes")).toEqual(board.routes);
+  expect(await view.evaluate("route(26, 40).error")).toBe("");
+  const done = await view.evaluate<BoardDocument>("board()");
+  expect(done.revision).toBe(board.revision + 1);
+  expect(runDrc(done)).toMatchObject({ errors: 0, unroutedCount: 0 });
+});
+
 const editBurst = `(() => {
     const pending = new Map();
     let id = 0;
