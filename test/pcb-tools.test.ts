@@ -1125,3 +1125,39 @@ test("package searches keep generic presets alongside matching pin maps", async 
     expect.objectContaining({ partId: "chip-resistor", suggestedParams: { size: "0805" } }),
   );
 });
+
+test("package pin counts exclude unrelated digits in manufacturer codes", async () => {
+  const { tools } = setup();
+  const { parts } = await call(tools, "search_parts", { query: "SOIC 16" });
+  expect(parts[0]).toMatchObject({ partId: "soic", suggestedParams: { pins: 16 } });
+  expect(parts).toContainEqual(expect.objectContaining({ fixedMpn: "SN74HC595D" }));
+  for (const part of parts.slice(1)) {
+    expect(part.packageName, part.partId).toBe("SOIC-16");
+  }
+});
+
+test("chip searches carry the selected size into placement and reject conflicting sizes", async () => {
+  const { tools } = setup();
+  const board = await call(tools, "inspect_board", {});
+  const { parts } = await call(tools, "search_parts", { query: "01005 capacitor" });
+  const [{ partId, suggestedParams }] = parts;
+  const placed = await call(tools, "place_components", {
+    ...token(board),
+    components: [{ partId, params: suggestedParams, at: { x: 12, y: 14 } }],
+  });
+  expect(placed.components[0]).toMatchObject({
+    deviceId: "chip-capacitor",
+    footprintId: "chip-01005-0402metric-n",
+  });
+  const conflicting = await call(tools, "search_parts", { query: "resistor 0805 0603" });
+  expect(conflicting.parts).toEqual([]);
+});
+
+test("spaced axial outlines exclude other diodes and the unsized axial family", async () => {
+  const { tools } = setup();
+  const { parts } = await call(tools, "search_parts", { query: "DO 41" });
+  expect(parts).toContainEqual(expect.objectContaining({ fixedMpn: "1N4007G" }));
+  for (const part of parts) {
+    expect(part.packageName, part.partId).toStartWith("DO-41");
+  }
+});
