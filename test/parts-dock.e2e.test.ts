@@ -9,7 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createAppController } from "../src/bun/app-controller.ts";
 import { NetlistPanel } from "../src/mainview/panels/NetlistPanel.tsx";
 import { studio } from "../src/mainview/store.ts";
-import { generateDeviceFootprint } from "../src/shared/footprints/index.ts";
+import { generateDeviceFootprint, generateFootprint } from "../src/shared/footprints/index.ts";
 import type { BoardPatch } from "../src/types.ts";
 
 const root = mkdtempSync(join(tmpdir(), "pancb-parts-"));
@@ -136,7 +136,7 @@ test("a named charger retains its package, pose, sourcing and pin names through 
     ref: "U1",
     value: "TP4057",
     deviceId: "toppwr-tp4057-42-sot236",
-    footprintId: "sot-23-6-m",
+    footprintId: generateDeviceFootprint("toppwr-tp4057-42-sot236", { density: "M" }).id,
     sourcing: { mpn: "TP4057-42-SOT236" },
     rotDeg: 90,
     side: "bottom",
@@ -217,7 +217,7 @@ test("Devices includes board maps and applies an unlocked size from search", asy
     ref: "C1",
     deviceId: "chip-capacitor",
     value: "capacitor",
-    footprintId: "chip-1206-3216metric-n",
+    footprintId: generateDeviceFootprint("chip-capacitor", { size: "1206" }).id,
   });
 });
 
@@ -285,4 +285,46 @@ test("placing a device rejects incompatible embedded lands without overwriting t
   const { document } = app.getProject();
   expect(document.components).toHaveLength(0);
   expect(document.footprints[footprint.id]?.pads).toEqual(footprint.pads);
+});
+
+test("the wizard reuses an identical generic parametric footprint without minting a UUID", async () => {
+  await view.evaluate(
+    '[...document.querySelectorAll(".sheet button")].find(b=>b.innerText.includes("Wizard")).click()',
+  );
+  await view.evaluate(
+    'document.querySelector(".sheet label input[type=search]").scrollIntoView({block:"center"})',
+  );
+  await view.click(".sheet label input[type=search]", { timeout: 1000 });
+  await view.type("SOIC");
+  await view.evaluate(
+    '[...document.querySelectorAll(".results button")].find(b=>b.innerText==="SOIC").click()',
+  );
+  await view.evaluate(
+    'document.querySelector(".sheet button.primary").scrollIntoView({block:"center"})',
+  );
+  await view.click(".sheet button.primary", { timeout: 1500 });
+  await view.evaluate("window.flush()");
+  await open("Parts");
+  await view.evaluate(
+    '[...document.querySelectorAll(".sheet button")].find(b=>b.innerText.includes("Wizard")).click()',
+  );
+  await view.evaluate(
+    'document.querySelector(".sheet label input[type=search]").scrollIntoView({block:"center"})',
+  );
+  await view.click(".sheet label input[type=search]", { timeout: 1000 });
+  await view.type("SOIC");
+  await view.evaluate(
+    '[...document.querySelectorAll(".results button")].find(b=>b.innerText==="SOIC").click()',
+  );
+  await view.evaluate(
+    'document.querySelector(".sheet button.primary").scrollIntoView({block:"center"})',
+  );
+  await view.click(".sheet button.primary", { timeout: 1500 });
+  await view.evaluate("window.flush()");
+
+  const { document } = app.getProject();
+  const expectedId = generateFootprint("soic").id;
+  expect(document.components).toHaveLength(2);
+  expect(document.components.map((c) => c.footprintId)).toEqual([expectedId, expectedId]);
+  expect(Object.keys(document.footprints)).toEqual([expectedId]);
 });

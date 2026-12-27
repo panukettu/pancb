@@ -1,6 +1,12 @@
 import type { BodyPrimitive3D, Pad, Point2D } from "../../types.ts";
 import { usbCModel } from "../footprints/connectors.ts";
-import { assembleFootprint, box3d, cutoutBox, cylinder3d } from "../footprints/ipc7351.ts";
+import {
+  assembleFootprint,
+  box3d,
+  cutoutBox,
+  cylinder3d,
+  withFootprintId,
+} from "../footprints/ipc7351.ts";
 import { hole, PITCH } from "./templates-grid.ts";
 
 interface Socket {
@@ -135,5 +141,5 @@ export function moduleSocket(spec: Socket) {
     cutoutTools: [plug],
   });
   fp.model3d.envelopes = solids;
-  return fp;
+  return withFootprintId(fp);
 }

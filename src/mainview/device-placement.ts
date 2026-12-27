@@ -4,9 +4,14 @@ import {
   generateFootprint,
   type FootprintParams,
 } from "../shared/footprints/index.ts";
-import { createDeviceComponent, type DevicePlacementOptions } from "../shared/model/index.ts";
+import {
+  createComponent,
+  createDeviceComponent,
+  sameBoardItem,
+  type DevicePlacementOptions,
+} from "../shared/model/index.ts";
 import { catalogPlacementOps, type CatalogMatch } from "../shared/parts.ts";
-import type { BoardDocument, BoardOp } from "../types.ts";
+import type { BoardDocument, BoardOp, BoardSide, EmbeddedFootprint } from "../types.ts";
 import { message } from "./store.ts";
 
 export function partPreview(
@@ -36,4 +41,37 @@ export function devicePlacementOps(
     throw new Error(`The embedded lands differ from ${placement.footprint.name}`);
   }
   return ops;
+}
+
+function canReuseParametric(
+  existing: EmbeddedFootprint | undefined,
+  fp: EmbeddedFootprint,
+  reuseParametric: boolean,
+) {
+  return (
+    reuseParametric &&
+    existing !== undefined &&
+    fp.provenance?.source === "parametric" &&
+    sameBoardItem(existing, fp)
+  );
+}
+
+export function embedFootprintOps(
+  doc: BoardDocument,
+  fp: EmbeddedFootprint,
+  side: BoardSide,
+  reuseParametric = false,
+): BoardOp[] {
+  const existing = Object.hasOwn(doc.footprints, fp.id) ? doc.footprints[fp.id] : undefined;
+  if (canReuseParametric(existing, fp, reuseParametric) && existing) {
+    return [
+      { op: "add-component", component: createComponent(doc, existing, { prefix: "U", side }) },
+    ];
+  }
+  const footprint = existing ? { ...fp, id: crypto.randomUUID() } : fp;
+  const component = createComponent(doc, footprint, { prefix: "U", side });
+  return [
+    { op: "upsert-footprint", footprint },
+    { op: "add-component", component },
+  ];
 }

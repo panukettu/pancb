@@ -13,29 +13,18 @@ import {
   type ParamSpec,
   type ParamValue,
 } from "../../shared/footprints/index.ts";
-import { createComponent } from "../../shared/model/placement.ts";
 import { availableParams, searchCatalog, type CatalogMatch } from "../../shared/parts.ts";
-import type { BoardOp, BoardSide, EmbeddedFootprint, PadShape, Point2D } from "../../types.ts";
+import type { EmbeddedFootprint, PadShape, Point2D } from "../../types.ts";
 import { padPolygon } from "../canvas2d/spatial.ts";
-import { devicePlacementOps, partPreview } from "../device-placement.ts";
+import { devicePlacementOps, embedFootprintOps, partPreview } from "../device-placement.ts";
 import { attempt, message, studio, useStudioStore } from "../store.ts";
 import { Choice, Field, Position, TextField, Toggle } from "./InspectorPanel.tsx";
 
-function embedOps(fp: EmbeddedFootprint, side: BoardSide): BoardOp[] {
-  const footprint = Object.hasOwn(studio.doc.footprints, fp.id)
-    ? { ...fp, id: crypto.randomUUID() }
-    : fp;
-  const component = createComponent(studio.doc, footprint, { prefix: "U", side });
-  return [
-    { op: "upsert-footprint", footprint },
-    { op: "add-component", component },
-  ];
-}
 function embed({ fp, draft }: PreviewProps) {
   const side = studio.getState().activeLayer === "B.Cu" ? "bottom" : "top";
   const ops = draft?.device
     ? devicePlacementOps(studio.doc, draft.device.id, { side, footprintParams: draft.params })
-    : embedOps(fp, side);
+    : embedFootprintOps(studio.doc, fp, side, Boolean(draft));
   const added = ops.find((op) => op.op === "add-component");
   if (added && studio.edit(ops)) {
     studio.setTool("select");

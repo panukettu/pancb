@@ -1,5 +1,6 @@
 import type { BoardDocument } from "../../types.ts";
 import { generateFootprint } from "../footprints/catalog.ts";
+import { withFootprintId } from "../footprints/ipc7351.ts";
 import { grid, label, line, PITCH, place, trace } from "./templates-grid.ts";
 import { moduleSocket } from "./templates-socket.ts";
 
@@ -96,10 +97,16 @@ function gpioPower(doc: BoardDocument) {
   }
 }
 
+function rpiHeader() {
+  const header = generateFootprint("header", { rows: 2, pinsPerRow: 20 });
+  return withFootprintId({
+    ...header,
+    graphics: header.graphics.filter((g) => g.layer !== "F.SilkS"),
+  });
+}
+
 export function raspberryPi(doc: BoardDocument) {
-  const fp = generateFootprint("header", { rows: 2, pinsPerRow: 20 });
-  fp.graphics = fp.graphics.filter((g) => g.layer !== "F.SilkS");
-  place(doc, fp, {
+  place(doc, rpiHeader(), {
     ref: "J1",
     x: 32.5,
     y: 26.5,

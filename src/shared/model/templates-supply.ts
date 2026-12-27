@@ -1,11 +1,12 @@
 import type { BoardDocument } from "../../types.ts";
 import { generateFootprint } from "../footprints/catalog.ts";
-import { pin1Dot, type FootprintParams } from "../footprints/ipc7351.ts";
+import { footprintId, pin1Dot, type FootprintParams } from "../footprints/ipc7351.ts";
 import { label, line, place, trace } from "./templates-grid.ts";
 
 function component(family: string, params: Partial<FootprintParams>) {
   const fp = generateFootprint(family, params);
   fp.graphics = fp.graphics.filter((g) => g.layer !== "F.SilkS");
+  fp.id = footprintId(fp);
   return fp;
 }
 
@@ -61,6 +62,7 @@ function resistors(doc: BoardDocument) {
 function regulatorParts(doc: BoardDocument) {
   const ldo = component("sot", { package: "SOT-23-5" });
   ldo.graphics.push(pin1Dot({ x: -1.15, y: 1.8 }));
+  ldo.id = footprintId(ldo);
   place(doc, ldo, {
     ref: "U1",
     value: "AP2112K-3.3",
@@ -87,6 +89,7 @@ function regulatorParts(doc: BoardDocument) {
   });
   const led = component("smd-led", { size: "0603" });
   led.graphics.push(pin1Dot({ x: -1.9, y: 0 }));
+  led.id = footprintId(led);
   place(doc, led, { ref: "D1", value: "Green", x: 8.5, y: 17, pinNets: { 1: "GND", 2: "LED" } });
 }
 
