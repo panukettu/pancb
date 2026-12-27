@@ -16,6 +16,7 @@ import {
   type FilletGoals,
   type FootprintFamily,
   type FootprintParams,
+  type Land,
   type LandFamily,
   type Range,
   type Size,
@@ -52,18 +53,35 @@ export interface TwoTerminalPackage {
   height: number;
 }
 
-interface ChipSize extends TwoTerminalPackage {
+type PassivePackage =
+  | TwoTerminalPackage
+  | {
+      body: Size;
+      height: number;
+      pattern: Land | Record<IpcDensity, Land>;
+    };
+
+function passiveLand(pkg: PassivePackage, goals: FilletGoals, density: IpcDensity): Land {
+  if ("pattern" in pkg) {
+    return "rowSpan" in pkg.pattern ? pkg.pattern : pkg.pattern[density];
+  }
+  return solveLand(pkg, goals);
+}
+
+type ChipSize = PassivePackage & {
   metric: string;
   lands: LandFamily;
-}
+};
 
 const CHIP_SIZES: Record<string, ChipSize> = {
   "01005": {
     metric: "0402",
     lands: "chip-small",
-    span: tol(0.4, 0.02),
-    lead: tol(0.1, 0.03),
-    width: tol(0.2, 0.02),
+    pattern: {
+      L: { length: 0.12, width: 0.2, rowSpan: 0.32 },
+      N: { length: 0.15, width: 0.22, rowSpan: 0.33 },
+      M: { length: 0.18, width: 0.23, rowSpan: 0.34 },
+    },
     body: { w: 0.4, h: 0.2 },
     height: 0.13,
   },
@@ -146,22 +164,21 @@ export interface TwoTerminalSpec {
   family: string;
   packageKey: string;
   density: IpcDensity;
-  pkg: TwoTerminalPackage;
+  pkg: PassivePackage;
   goals: FilletGoals;
   color: string;
   polarized: boolean;
 }
 
-/** Two-terminal SMD land pattern (chips, molded bodies, SOD/SMx diodes) from the IPC land solve. */
 export function twoTerminalFootprint(spec: TwoTerminalSpec): EmbeddedFootprint {
-  const land = solveLand(spec.pkg, spec.goals);
+  const land = passiveLand(spec.pkg, spec.goals, spec.density);
   return assembleFootprint({
     name: spec.name,
     family: spec.family,
     packageKey: spec.packageKey,
     mount: "smd",
     density: spec.density,
-    pads: twoTerminalPads(land),
+    pads: twoTerminalPads(land, "pattern" in spec.pkg ? "rect" : "roundrect"),
     body: { size: spec.pkg.body, height: spec.pkg.height, color: spec.color },
     courtyardExcess: spec.goals.courtyard,
     pin1Mark: spec.polarized,
@@ -246,24 +263,28 @@ function generateChipArray(params: FootprintParams): EmbeddedFootprint {
   });
 }
 
-interface TantalumCase extends TwoTerminalPackage {
+type TantalumCase = PassivePackage & {
   eia: string;
-}
+};
 
 const TANTALUM_CASES: Record<string, TantalumCase> = {
   A: {
     eia: "3216-18",
-    span: tol(3.2, 0.2),
-    lead: tol(0.8, 0.15),
-    width: tol(1.2, 0.1),
+    pattern: {
+      L: { length: 1.42, width: 1.13, rowSpan: 2.4 },
+      N: { length: 1.8, width: 1.23, rowSpan: 2.62 },
+      M: { length: 2.2, width: 1.35, rowSpan: 2.82 },
+    },
     body: { w: 3.2, h: 1.6 },
     height: 1.8,
   },
   B: {
     eia: "3528-21",
-    span: tol(3.5, 0.2),
-    lead: tol(0.8, 0.15),
-    width: tol(2.2, 0.1),
+    pattern: {
+      L: { length: 1.42, width: 2.13, rowSpan: 2.7 },
+      N: { length: 1.8, width: 2.23, rowSpan: 2.92 },
+      M: { length: 2.21, width: 2.35, rowSpan: 3.13 },
+    },
     body: { w: 3.5, h: 2.8 },
     height: 2.1,
   },
@@ -369,27 +390,21 @@ function generateSmdCan(params: FootprintParams): EmbeddedFootprint {
   });
 }
 
-const MOLDED_INDUCTORS: Record<string, TwoTerminalPackage> = {
+const MOLDED_INDUCTORS: Record<string, PassivePackage> = {
   "2520": {
-    span: tol(2.5, 0.2),
-    lead: tol(0.6, 0.2),
-    width: tol(1.8, 0.2),
+    pattern: { length: 0.9, width: 2.2, rowSpan: 1.9 },
     body: { w: 2.5, h: 2 },
     height: 1.2,
   },
   "3225": {
-    span: tol(3.2, 0.2),
-    lead: tol(0.8, 0.2),
-    width: tol(2.2, 0.2),
+    pattern: { length: 0.9, width: 2.7, rowSpan: 2.5 },
     body: { w: 3.2, h: 2.5 },
-    height: 1.5,
+    height: 2,
   },
   "4040": {
-    span: tol(4, 0.2),
-    lead: tol(1, 0.2),
-    width: tol(3, 0.2),
+    pattern: { length: 0.96, width: 3.4, rowSpan: 2.37 },
     body: { w: 4, h: 4 },
-    height: 2,
+    height: 2.1,
   },
   "5050": {
     span: tol(5, 0.2),
@@ -475,7 +490,7 @@ function generateSmdLed(params: FootprintParams): EmbeddedFootprint {
   const goals = IPC_FILLETS[chip.lands][density];
   const land = reverse
     ? { rowSpan: 2 * reverse.padX, length: reverse.pad.w, width: reverse.pad.h }
-    : solveLand(chip, goals);
+    : passiveLand(chip, goals, density);
   const pads = twoTerminalPads(land);
   const window = { w: chip.body.w, h: chip.body.h };
   return assembleFootprint({

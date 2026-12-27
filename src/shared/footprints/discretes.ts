@@ -151,30 +151,53 @@ function generateSot(params: FootprintParams): EmbeddedFootprint {
   });
 }
 
-interface TabbedPackage {
+interface TabbedLeads {
   leads: string[];
-  pitch: number;
   span: Range;
   lead: Range;
   width: Range;
   tab: string;
   tabLength: Range;
   tabWidth: Range;
+}
+
+type TabbedPackage = {
+  pitch: number;
   body: Size;
   bodyX: number;
   height: number;
+} & (TabbedLeads | { pattern: () => Pad[] });
+
+function sot89Pads(): Pad[] {
+  const outer = rowPads({
+    side: "left",
+    numbers: ["1", "", "3"],
+    pitch: 1.5,
+    offset: 1.65,
+    land: { w: 2, h: 0.9 },
+    shape: "rect",
+  });
+  const tab = smdPad({
+    number: "2",
+    at: { x: 0, y: 0 },
+    size: { w: 5.3, h: 2.23 },
+    shape: "polygon",
+  });
+  const lower = [
+    { x: -2.65, y: -0.48 },
+    { x: -0.65, y: -0.48 },
+    { x: -0.015, y: -1.115 },
+    { x: 2.35, y: -1.115 },
+    { x: 2.65, y: -0.815 },
+  ];
+  const upper = lower.toReversed().map(({ x, y }) => ({ x, y: -y }));
+  return [...outer, { ...tab, polygon: [...lower, ...upper] }];
 }
 
 const TABBED_PACKAGES: Record<string, TabbedPackage> = {
   "SOT-89": {
-    leads: ["1", "2", "3"],
+    pattern: sot89Pads,
     pitch: 1.5,
-    span: { min: 3.94, max: 4.25 },
-    lead: { min: 0.89, max: 1.2 },
-    width: { min: 0.36, max: 0.48 },
-    tab: "2",
-    tabLength: { min: 2, max: 2.4 },
-    tabWidth: { min: 1.4, max: 1.8 },
     body: { w: 2.5, h: 4.5 },
     bodyX: 0.4,
     height: 1.5,
@@ -236,6 +259,9 @@ const TABBED_PACKAGES: Record<string, TabbedPackage> = {
 const PACKAGE_ALIASES: Record<string, string> = { DPAK: "TO-252", D2PAK: "TO-263" };
 
 function tabbedPads(pkg: TabbedPackage, density: IpcDensity): Pad[] {
+  if ("pattern" in pkg) {
+    return pkg.pattern();
+  }
   const goals = gullWingGoals(pkg.pitch, density);
   const land = solveLand(pkg, goals);
   const tab = solveLand({ span: pkg.span, lead: pkg.tabLength, width: pkg.tabWidth }, goals);

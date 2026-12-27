@@ -423,11 +423,7 @@ function Hole({ hole }: HoleProps) {
       <Field label="Drill mm" value={hole.drillMm} change={(drillMm) => change({ drillMm })} />
       <Toggle label="Plated" value={hole.plated} change={(plated) => change({ plated })} />
       {hole.plated && (
-        <Field
-          label="Pad mm"
-          value={hole.padMm ?? hole.drillMm + 1}
-          change={(padMm) => change({ padMm })}
-        />
+        <Field label="Pad mm" value={hole.padMm ?? 0} change={(padMm) => change({ padMm })} />
       )}
     </>
   );

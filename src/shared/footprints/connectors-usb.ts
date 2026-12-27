@@ -98,7 +98,7 @@ const contact = (numbers: string[], x: number, w = 0.3, y = CONTACT_Y, out = 1):
 
 function usbC24(): Contact[] {
   const a = seq(1, 12).map((n, i) => contact([`A${n}`], -2.75 + 0.5 * i, 0.3, 4.6));
-  const b = seq(1, 12).map((n, i) => contact([`B${n}`], 2.5 - 0.5 * i, 0.3, 3.4, -1));
+  const b = seq(1, 12).map((n, i) => contact([`B${n}`], 2.75 - 0.5 * i, 0.3, 2.9, -1));
   return [...a, ...b];
 }
 
@@ -149,8 +149,8 @@ const USB_C_LAYOUTS: Record<string, ContactRow> = {
       contact(["B1", "A12"], 3.25, 0.6),
     ],
   },
-  "20": { padHeight: 1, contacts: usbC20() },
-  "24": { padHeight: 1, contacts: usbC24() },
+  "20": { padHeight: 0.8, contacts: usbC20() },
+  "24": { padHeight: 0.8, contacts: usbC24() },
 };
 
 const MICRO_CONTACTS: ContactRow = {
@@ -176,8 +176,8 @@ const USB_C: PortSpec = {
       { ...USB_C_LEG_FRONT, at: { x: 4.32, y: -1.05 } },
     ],
     wing: [
-      { ...USB_C_LEG_REAR, at: { x: 5.45, y: 3.13 } },
-      { ...USB_C_LEG_FRONT, at: { x: 5.45, y: -1.05 } },
+      { ...USB_C_LEG_REAR, at: { x: 5.85, y: 3.13 } },
+      { ...USB_C_LEG_FRONT, at: { x: 5.85, y: -1.05 } },
     ],
     upright: [{ ...USB_C_LEG_REAR, at: { x: 4.32, y: 0 } }],
   },
@@ -444,7 +444,21 @@ function usbCUprightModel(base: number, height: number): BodyPrimitive3D[] {
   ];
 }
 
-const USB_C_PEGS = [-2.89, 2.89].map((x) => npthPad({ at: { x, y: 2.6 }, drill: 0.65 }));
+const USB_C_DUAL: PortSpec = {
+  ...USB_C,
+  legs: {
+    ...USB_C.legs,
+    standard: [
+      { ...USB_C_LEG_REAR, at: { x: 4.5, y: 3.13 } },
+      { ...USB_C_LEG_FRONT, at: { x: 4.5, y: -1.05 } },
+    ],
+  },
+};
+
+function usbPegs(dual: boolean): Pad[] {
+  const { x, y } = dual ? { x: 3.35, y: 3.75 } : { x: 2.89, y: 2.6 };
+  return [-x, x].map((px) => npthPad({ at: { x: px, y }, drill: 0.65 }));
+}
 
 const GCT_USB4125_SHELL: Size = { w: 8.94, h: 3.16 };
 const GCT_USB4125_DEPTH = 6.8;
@@ -551,17 +565,19 @@ function generateGctUsb4125(): EmbeddedFootprint {
 
 function generateUsbC(params: FootprintParams): EmbeddedFootprint {
   const pins = text(params, "pins");
-  const plan = portPlan(params, USB_C);
-  const row = { ...pick(USB_C_LAYOUTS, pins), shift: USB_C.shift };
-  const front = USB_C.rear - plan.depth;
+  const dual = pins === "20" || pins === "24";
+  const port = dual ? USB_C_DUAL : USB_C;
+  const plan = portPlan(params, port);
+  const row = { ...pick(USB_C_LAYOUTS, pins), shift: port.shift };
+  const front = port.rear - plan.depth;
   return portFootprint({
-    port: USB_C,
+    port,
     plan,
     variant: `_${pins}P`,
     pads: [
       ...contactPads(row, plan),
-      ...shieldPads(USB_C, plan),
-      ...(plan.vertical ? [] : USB_C_PEGS),
+      ...shieldPads(port, plan),
+      ...(plan.vertical ? [] : usbPegs(dual)),
     ],
     solids: plan.vertical
       ? usbCUprightModel(plan.base, plan.depth)

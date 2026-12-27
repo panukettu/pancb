@@ -138,6 +138,14 @@ test("R4 top view stays square and aligns the openings to the board datum", () =
   expect(pixel(png, 240, 70)).toEqual([250, 250, 243]);
 });
 
+test("the top preview shows the slot finish around an open plated drill", () => {
+  const doc = dial();
+  doc.board.slots[0]!.plated = true;
+  const png = renderBoardPng(doc, { view: "top", width: 480, height: 320 });
+  expect(pixel(png, 342, 56)).toEqual(pixel(png, 0, 0));
+  expect(pixel(png, 342, 62)).toEqual([239, 191, 99]);
+});
+
 test("cubic milling contour survives the AP214 exchange", async () => {
   const doc = dial();
   doc.board.cutouts.push({

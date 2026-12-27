@@ -44,11 +44,10 @@ interface SmdLands {
   bodyY: [number, number];
 }
 
-interface ThtLands {
-  lead: number;
+type ThtLands = {
   pad: Size;
   peg?: HolePlacement;
-}
+} & ({ lead: number } | { drill: number });
 
 /** `mate` runs along the mating axis, `thick` across it; width is the pin span plus `extra`. */
 interface Housing {
@@ -229,7 +228,7 @@ const PICOBLADE: WireSeries = {
   pitches: ["1.25"],
   pins: ["2", "3", "4", "6", "8"],
   styles: ["vertical", "right-angle"],
-  tht: { lead: 0.45, pad: { w: 0.85, h: 1.3 } },
+  tht: { drill: 0.5, pad: { w: 0.85, h: 1.3 } },
   smd: {
     vertical: {
       pad: { w: 0.8, h: 1.3 },
@@ -500,7 +499,10 @@ function smdWirePads(lands: SmdLands, xs: number[]): Pad[] {
 }
 
 function thtWirePads(lands: ThtLands, xs: number[], plan: WirePlan): Pad[] {
-  const land = thtLand(lands.lead, plan.density, plan.pitch - 0.25);
+  const land =
+    "drill" in lands
+      ? { drill: lands.drill, pad: lands.pad.w }
+      : thtLand(lands.lead, plan.density, plan.pitch - 0.25);
   const size = { w: Math.min(lands.pad.w, land.pad), h: lands.pad.h };
   const pegs = lands.peg ? [npthPad(lands.peg)] : [];
   const pins = xs.map((x, i) =>

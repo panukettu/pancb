@@ -347,6 +347,7 @@ interface LeadlessDefaults {
   sides: 2 | 4;
   pins: number;
   pitch: number;
+  terminalWidth?: Range;
   body: Size;
   ep: Size;
   height: number;
@@ -368,7 +369,8 @@ const LEADLESS: LeadlessDefaults[] = [
     label: "MLF",
     sides: 4,
     pins: 28,
-    pitch: 0.5,
+    pitch: 0.4,
+    terminalWidth: { min: 0.17, max: 0.25 },
     body: { w: 4, h: 4 },
     ep: { w: 2.6, h: 2.6 },
     height: 0.9,
@@ -409,7 +411,7 @@ function leadlessParams(d: LeadlessDefaults): ParamSpec[] {
     { key: "bodyWidth", kind: "number", default: d.body.w, min: 1, max: 15 },
     { key: "bodyLength", kind: "number", default: d.body.h, min: 1, max: 15 },
     ...rangeParams("terminal", { min: 0.3, max: 0.5 }, 2),
-    ...rangeParams("terminalWidth", { min: 0.18, max: 0.3 }, 1),
+    ...rangeParams("terminalWidth", d.terminalWidth ?? { min: 0.18, max: 0.3 }, 1),
     { key: "epWidth", kind: "number", default: d.ep.w, min: 0, max: 13 },
     { key: "epLength", kind: "number", default: d.ep.h, min: 0, max: 13 },
     { key: "pasteRows", kind: "number", default: 0, min: 0, max: 10, multipleOf: 1 },
@@ -579,7 +581,8 @@ function gridPads(d: GridDefaults, params: FootprintParams, density: IpcDensity)
   const pitch = num(params, "pitch");
   const skip = new Set(list(params, "depopulate").flatMap(expandCells));
   const size = gridLand(d, params, density);
-  const maskExpandMm = text(params, "maskMode") === "smd" ? -0.05 : 0.05;
+  const expansion = d.id === "wlcsp" ? 0.04 : 0.05;
+  const maskExpandMm = text(params, "maskMode") === "smd" ? -0.05 : expansion;
   const cells = span(0, rows - 1).flatMap((row) => span(0, cols - 1).map((col) => ({ row, col })));
   return cells.flatMap(({ row, col }) => {
     const number = `${bgaRowLabel(row)}${col + 1}`;

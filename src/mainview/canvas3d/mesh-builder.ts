@@ -27,6 +27,7 @@ import {
 import { padsOf, placedLayer } from "../../shared/export/excellon.ts";
 import { COLORS } from "../../shared/footprints/ipc7351.ts";
 import {
+  slotLands,
   contourBBox,
   pointInPolygon,
   pointsBBox,
@@ -516,10 +517,18 @@ function classifyViasAndHoles(scene: BoardScene, batches: FinishBatches) {
       batches.fallback["B.Cu"].push(poly);
     }
   }
+  classifyMounts(scene, batches);
+}
+function classifyMounts({ safe, doc }: BoardScene, batches: FinishBatches) {
   for (const h of doc.board.mountingHoles) {
-    if (h.padMm) {
+    if (h.plated && h.padMm) {
       classifyHolePad(safe, h.x, h.y, h.padMm / 2, h.drillMm / 2, batches);
     }
+  }
+  for (const { start, end, widthMm } of slotLands(doc.board.slots)) {
+    const paths = fromPaths64(strokePaths([[start, end]], widthMm));
+    batches.fallback["F.Cu"].push(...paths);
+    batches.fallback["B.Cu"].push(...paths);
   }
 }
 function classifyHolePad(

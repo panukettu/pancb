@@ -10,7 +10,7 @@ import {
 } from "../../shared/art/geometry.ts";
 import { textGeometryPolygons } from "../../shared/art/typography.ts";
 import { placedLayer, placePad } from "../../shared/export/excellon.ts";
-import { sampleContour } from "../../shared/model/geometry.ts";
+import { slotLands, sampleContour } from "../../shared/model/geometry.ts";
 import { localToBoard } from "../../shared/model/units.ts";
 import { arcPoints, trackPoints, transform } from "../../shared/routing/connectivity.ts";
 import { DEFAULT_SETTINGS, THEME_PALETTES, type ThemePalette } from "../../shared/settings.ts";
@@ -426,9 +426,12 @@ function platingRings(scene: Scene) {
     scene.circle(v, v.diameterMm, plating);
   }
   for (const h of scene.doc.board.mountingHoles) {
-    if (h.padMm) {
+    if (h.plated && h.padMm) {
       scene.circle(h, h.padMm, plating);
     }
+  }
+  for (const { start, end, widthMm } of slotLands(scene.doc.board.slots)) {
+    segment(scene, start, end, widthMm, plating);
   }
 }
 function addLand(scene: Scene, p: Pad, holes: Pad[]) {

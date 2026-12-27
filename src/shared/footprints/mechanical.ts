@@ -37,8 +37,8 @@ const SCREWS: Record<string, ScrewSize> = {
 const STITCH_VIAS = 8;
 const STITCH_DRILL = 0.4;
 
-function stitchVias(screw: ScrewSize, pad: number): Pad[] {
-  const radius = (screw.drill / 2 + pad / 2) / 2;
+function stitchVias(pad: number): Pad[] {
+  const radius = pad / 2 - 0.5;
   return Array.from({ length: STITCH_VIAS }, (_, i) => {
     const angle = (2 * Math.PI * i) / STITCH_VIAS;
     const at = { x: radius * Math.cos(angle), y: radius * Math.sin(angle) };
@@ -47,13 +47,15 @@ function stitchVias(screw: ScrewSize, pad: number): Pad[] {
   });
 }
 
-function holePads(screw: ScrewSize, style: string): Pad[] {
+function holePads(screw: ScrewSize, style: string): Pick<FootprintDraft, "pads" | "vias"> {
   const at = { x: 0, y: 0 };
   if (style === "npth") {
-    return [npthPad({ at, drill: screw.drill })];
+    return { pads: [npthPad({ at, drill: screw.drill })] };
   }
-  const pad = mm(screw.head + 0.5);
-  return [thtPad({ number: "1", at, size: { w: pad, h: pad }, drill: screw.drill })];
+  const stitched = style === "pth-via";
+  const pad = mm(screw.head + (stitched ? 1 : 0.5));
+  const land = thtPad({ number: "1", at, size: { w: pad, h: pad }, drill: screw.drill });
+  return { pads: [land], vias: stitched ? stitchVias(pad) : [] };
 }
 
 function screwModel(screw: ScrewSize): Pick<FootprintDraft, "body" | "cutoutTools"> {
@@ -96,8 +98,7 @@ function generateMountingHole(params: FootprintParams): EmbeddedFootprint {
     family: "mounting-hole",
     packageKey: "mounting-hole",
     mount: "mechanical",
-    pads: holePads(screw, style),
-    vias: style === "pth-via" ? stitchVias(screw, mm(screw.head + 0.5)) : [],
+    ...holePads(screw, style),
     courtyardExcess: 0.25,
     silk: false,
   });

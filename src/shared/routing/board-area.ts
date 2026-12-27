@@ -1,6 +1,6 @@
 import { difference, type Path64, type Paths64 } from "clipper2-ts";
 
-import type { BoardDocument, PanelFeature, Point2D } from "../../types.ts";
+import type { BoardDocument, BoardSlot, PanelFeature, Point2D } from "../../types.ts";
 import { EDGE_STROKE_MM, edgeCuts } from "../art/edge-cuts.ts";
 import {
   boxContains,
@@ -101,8 +101,8 @@ export function mouseBites(feature: PanelFeature) {
 }
 
 /** Everything the fab removes from inside the outline, whichever feature draws it. */
-function boardCuts(doc: BoardDocument): Paths64 {
-  const { cutouts, slots, panelFeatures } = doc.board;
+function boardCuts(doc: BoardDocument, slots: BoardSlot[]): Paths64 {
+  const { cutouts, panelFeatures } = doc.board;
   const { loops, strokes } = edgeCuts(doc);
   return [
     ...[...cutouts.map(contourPoints), ...loops].flatMap(polygon),
@@ -114,9 +114,13 @@ function boardCuts(doc: BoardDocument): Paths64 {
   ];
 }
 
-export function boardAreaIndex(doc: BoardDocument, margin: number): BoardAreaIndex {
+export function boardAreaIndex(
+  doc: BoardDocument,
+  margin: number,
+  slots = doc.board.slots,
+): BoardAreaIndex {
   const outer = offset(polygon(contourPoints(doc.board.outline)), -margin);
-  const obstacles = boardCuts(doc).flatMap((path) => offset([path], margin));
+  const obstacles = boardCuts(doc, slots).flatMap((path) => offset([path], margin));
   const area = obstacles.length > 0 ? difference(outer, obstacles, rule) : outer;
   return {
     area,

@@ -204,7 +204,7 @@ const KEY_SWITCHES: Record<string, KeySwitch> = {
       { x: 2.54, y: 5.08 },
     ],
     lead: 1.3,
-    socketHole: 3,
+    socketHole: 3.05,
     socketPads: [
       { x: -7.085, y: 2.54 },
       { x: 5.842, y: 5.08 },

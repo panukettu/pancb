@@ -12,6 +12,7 @@ import type {
 import { fromPaths64, offsetPaths, polygonsWithHoles, toPaths64 } from "../art/geometry.ts";
 import { compileAllArt } from "../art/recipes.ts";
 import { textGeometryPolygons } from "../art/typography.ts";
+import { slotLands } from "../model/geometry.ts";
 import { getBoardCopper } from "../routing/connectivity.ts";
 import { circleThrough, closedEdges, transform } from "./dxf-svg.ts";
 import { padsOf, placedLayer } from "./excellon.ts";
@@ -584,6 +585,17 @@ function clipSilk(plot: Plot, doc: BoardDocument, layer: BoardLayer) {
   }
 }
 
+function platedLands(plot: Plot, doc: BoardDocument) {
+  for (const hole of doc.board.mountingHoles) {
+    if (hole.plated && hole.padMm) {
+      plot.flash(hole, circle(hole.padMm));
+    }
+  }
+  for (const { start, end, widthMm } of slotLands(doc.board.slots)) {
+    plot.stroke([start, end], widthMm);
+  }
+}
+
 function boardFeatures(plot: Plot, doc: BoardDocument, layer: BoardLayer) {
   if (layer === "Edge.Cuts") {
     for (const loop of [doc.board.outline, ...doc.board.cutouts]) {
@@ -594,9 +606,7 @@ function boardFeatures(plot: Plot, doc: BoardDocument, layer: BoardLayer) {
     routes(plot, doc, layer);
   }
   if (layer.endsWith(".Cu") || layer.endsWith(".Mask")) {
-    for (const h of doc.board.mountingHoles.filter((hole) => hole.plated && hole.padMm)) {
-      plot.flash(h, circle(h.padMm ?? h.drillMm));
-    }
+    platedLands(plot, doc);
   }
 }
 

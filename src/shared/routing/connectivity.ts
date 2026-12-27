@@ -18,10 +18,12 @@ import Flatbush from "flatbush";
 import type {
   Airwire,
   BoardDocument,
+  BoardSlot,
   ClosedContour,
   ComponentInstance,
   ConnectivityReport,
   CopperLayer,
+  MountingHole,
   Net,
   Pad,
   Point2D,
@@ -29,6 +31,7 @@ import type {
   Via,
 } from "../../types.ts";
 import { resolvePadNetId } from "../footprints/pads.ts";
+import { SLOT_RING_MM } from "../model/geometry.ts";
 
 export const MM_TO_NM = 1_000_000;
 export const rule = FillRule.NonZero;
@@ -377,6 +380,8 @@ export interface Copper {
   pad?: Pad;
   track?: TrackSegment;
   via?: Via;
+  hole?: MountingHole;
+  slot?: BoardSlot;
   drill?: Paths64;
   radiusMm?: number;
   drillRadiusMm?: number;
@@ -499,13 +504,11 @@ function viaCopperItem(doc: BoardDocument, v: Via): Copper {
   };
 }
 
-function holeCopperItem(
-  layers: CopperLayer[],
-  h: BoardDocument["board"]["mountingHoles"][number],
-): Copper {
-  const radiusMm = Math.max(h.padMm ?? 0, h.drillMm) / 2;
+function holeCopperItem(layers: CopperLayer[], h: MountingHole): Copper {
+  const radiusMm = (h.plated ? Math.max(h.padMm ?? 0, h.drillMm) : h.drillMm) / 2;
   return {
     kind: "hole",
+    hole: h,
     id: h.id,
     netId: "",
     layers,
@@ -514,6 +517,21 @@ function holeCopperItem(
     drill: circle(h, h.drillMm / 2),
     radiusMm,
     drillRadiusMm: h.drillMm / 2,
+  };
+}
+
+function slotCopperItem(layers: CopperLayer[], slot: BoardSlot): Copper {
+  const { id, start, end, widthMm, plated } = slot;
+  const drill = stroke([start, end], widthMm);
+  return {
+    id,
+    kind: "hole",
+    slot,
+    netId: "",
+    layers,
+    point: { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 },
+    paths: plated ? stroke([start, end], widthMm + 2 * SLOT_RING_MM) : drill,
+    drill,
   };
 }
 
@@ -528,7 +546,8 @@ export function routeCopper(doc: BoardDocument): Copper[] {
   const tracks = doc.routes.tracks.map(trackCopperItem);
   const vias = doc.routes.vias.map((v) => viaCopperItem(doc, v));
   const holes = doc.board.mountingHoles.map((h) => holeCopperItem(layers, h));
-  return [...pads, ...tracks, ...vias, ...holes];
+  const slots = doc.board.slots.map((s) => slotCopperItem(layers, s));
+  return [...pads, ...tracks, ...vias, ...holes, ...slots];
 }
 
 export function zoneCopper(doc: BoardDocument) {
@@ -911,6 +930,7 @@ export function hashPoints(h: Hasher, pts: Point2D[]) {
 function hashPadExtras(h: Hasher, pad: Pad) {
   mixNumOpt(h, pad.drillMm);
   mixNumOpt(h, pad.slotLengthMm);
+  mixNumOpt(h, pad.maskExpandMm);
   mixNumOpt(h, pad.roundRectRatio);
   mixNumOpt(h, pad.trapezoidDeltaMm);
   hashPoints(h, pad.polygon ?? []);
@@ -1022,6 +1042,7 @@ function hashMountingHoles(h: Hasher, holes: BoardDocument["board"]["mountingHol
     mixNum(h, m.y);
     mixNum(h, m.drillMm);
     mixNum(h, m.padMm ?? -1);
+    mixInt(h, Number(m.plated));
   }
 }
 
@@ -1042,18 +1063,33 @@ function hashZones(h: Hasher, doc: BoardDocument) {
   }
 }
 
-function copperStamp(doc: BoardDocument): string {
-  const h = createHasher();
-  mixInt(h, doc.stackup.layers);
-  mixInt(h, doc.nets.length);
-  for (const n of doc.nets) {
+function hashSlots(h: Hasher, slots: BoardSlot[]) {
+  mixInt(h, slots.length);
+  for (const slot of slots) {
+    mixStr(h, slot.id);
+    hashPoints(h, [slot.start, slot.end]);
+    mixNum(h, slot.widthMm);
+    mixInt(h, Number(slot.plated));
+  }
+}
+
+function hashNets(h: Hasher, nets: Net[]) {
+  mixInt(h, nets.length);
+  for (const n of nets) {
     mixStr(h, n.id);
     mixStr(h, n.name);
   }
+}
+
+function copperStamp(doc: BoardDocument): string {
+  const h = createHasher();
+  mixInt(h, doc.stackup.layers);
+  hashNets(h, doc.nets);
   hashComponents(h, doc);
   hashTracks(h, doc.routes.tracks);
   hashVias(h, doc.routes.vias);
   hashMountingHoles(h, doc.board.mountingHoles);
+  hashSlots(h, doc.board.slots);
   hashZones(h, doc);
   return `${h.h1}:${h.h2}:${h.n}`;
 }

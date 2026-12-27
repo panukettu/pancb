@@ -1,13 +1,28 @@
 import { difference, EndType, FillRule, inflatePaths, JoinType, union } from "clipper2-ts";
 
-import type { BBox2D, ClosedContour, ContourEdge, Nm, Point2D, PointNm } from "../../types.ts";
+import type {
+  BBox2D,
+  BoardSlot,
+  ClosedContour,
+  ContourEdge,
+  Nm,
+  Point2D,
+  PointNm,
+} from "../../types.ts";
 import { pointToNm, nmToPoint } from "./units.ts";
 
 const originPoint = { x: 0, y: 0 };
 const defaultTolerance = 0.005;
 const turn = Math.PI * 2;
+export const SLOT_RING_MM = 0.3;
 type Arc = Extract<ContourEdge, { kind: "arc" }>;
 type Cubic = Extract<ContourEdge, { kind: "bezier" }>;
+
+export function slotLands(slots: BoardSlot[]) {
+  return slots
+    .filter((s) => s.plated)
+    .map(({ start, end, widthMm }) => ({ start, end, widthMm: widthMm + 2 * SLOT_RING_MM }));
+}
 
 function line(contour: ClosedContour, to: Point2D) {
   const from = contour.edges.at(-1)?.to ?? contour.start;

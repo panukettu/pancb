@@ -1,13 +1,16 @@
 import type {
   BoardDocument,
+  BoardSlot,
   ClosedContour,
   ComponentInstance,
+  MountingHole,
   Pad,
   Point2D,
   TrackSegment,
 } from "../../types.ts";
 import { resolvePadNetId } from "../footprints/pads.ts";
-import { closedEdges, mechanicalLoops } from "./dxf-svg.ts";
+import { SLOT_RING_MM } from "../model/geometry.ts";
+import { closedEdges, edgeLoops, slotContour } from "./dxf-svg.ts";
 import { placePad } from "./excellon.ts";
 import { flattenCubic } from "./gerber.ts";
 
@@ -64,12 +67,20 @@ function extra(p: Pad) {
   return "";
 }
 
+function padLayers(p: Pad) {
+  if (p.mount === "smd") {
+    return p.layers.map(quote).join(" ");
+  }
+  const mask = p.layers.filter((layer) => layer.endsWith(".Mask"));
+  return ['"*.Cu"', ...mask.map(quote)].join(" ");
+}
+
 function padEntry(p: Pad, net: number, name: string) {
   const kind = { tht: "thru_hole", smd: "smd", npth: "np_thru_hole" }[p.mount];
   const shape = p.shape === "polygon" ? "custom" : p.shape;
   const size = p.shape === "polygon" ? "0.01 0.01" : `${p.widthMm} ${p.heightMm}`;
-  const layers = p.mount === "smd" ? p.layers.map(quote).join(" ") : '"*.Cu" "*.Mask"';
-  return `(pad ${quote(p.number)} ${kind} ${shape} (at ${xy(p)} ${p.rotDeg}) (size ${size}) ${drill(p)} (layers ${layers}) ${extra(p)} (net ${net} ${quote(name)}))`;
+  const mask = p.maskExpandMm ? `(solder_mask_margin ${p.maskExpandMm})` : "";
+  return `(pad ${quote(p.number)} ${kind} ${shape} (at ${xy(p)} ${p.rotDeg}) (size ${size}) ${drill(p)} (layers ${padLayers(p)}) ${extra(p)} ${mask} (net ${net} ${quote(name)}))`;
 }
 
 function footprint(doc: BoardDocument, c: ComponentInstance, nets: Map<string, number>) {
@@ -128,19 +139,40 @@ function layerTable(doc: BoardDocument) {
   return `(layers (0 "F.Cu" signal) ${inner} (31 "B.Cu" signal) (34 "B.Paste" user) (35 "F.Paste" user) (36 "B.SilkS" user) (37 "F.SilkS" user) (38 "B.Mask" user) (39 "F.Mask" user) (44 "Edge.Cuts" user) (48 "B.Fab" user) (49 "F.Fab" user))`;
 }
 
+function mountingHole(h: MountingHole) {
+  const size = h.plated ? (h.padMm ?? h.drillMm) : h.drillMm;
+  const kind = h.plated ? "thru_hole" : "np_thru_hole";
+  const layers = h.plated ? '"*.Cu" "*.Mask"' : '"*.Cu"';
+  return `(footprint "MountingHole" (layer "F.Cu") (at ${xy(h)}) (pad "" ${kind} circle (at 0 0) (size ${size} ${size}) (drill ${h.drillMm}) (layers ${layers})))`;
+}
+
+function boardSlot(slot: BoardSlot) {
+  if (!slot.plated) {
+    return profile(slotContour(slot));
+  }
+  const { start, end, widthMm } = slot;
+  const center = { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  const angle = (Math.atan2(dy, dx) * 180) / Math.PI;
+  const length = Math.hypot(dx, dy) + widthMm;
+  const size = `${length + 2 * SLOT_RING_MM} ${widthMm + 2 * SLOT_RING_MM}`;
+  return [
+    `(footprint "PlatedSlot" (layer "F.Cu") (at ${xy(center)}) (pad "1" thru_hole oval (at 0 0 ${angle}) (size ${size}) (drill oval ${length} ${widthMm}) (layers "*.Cu" "*.Mask")))`,
+  ];
+}
+
 export function emitKicadPcb(doc: BoardDocument) {
-  const { mountingHoles } = doc.board;
+  const { mountingHoles, outline, cutouts, slots } = doc.board;
   const nets = new Map(doc.nets.map((n, i) => [n.id, i + 1]));
   return [
     `(kicad_pcb (version 20240108) (generator "pancb") (general (thickness ${doc.stackup.thicknessMm}))`,
     layerTable(doc),
     '(net 0 "")',
     ...doc.nets.map((n, i) => `(net ${i + 1} ${quote(n.name)})`),
-    ...mechanicalLoops(doc).flatMap(profile),
-    ...mountingHoles.map(
-      (h) =>
-        `(footprint "MountingHole" (layer "F.Cu") (at ${xy(h)}) (pad "" ${h.plated ? "thru_hole" : "np_thru_hole"} circle (at 0 0) (size ${h.padMm ?? h.drillMm} ${h.padMm ?? h.drillMm}) (drill ${h.drillMm}) (layers "*.Cu" "*.Mask")))`,
-    ),
+    ...[outline, ...cutouts, ...edgeLoops(doc)].flatMap(profile),
+    ...slots.flatMap(boardSlot),
+    ...mountingHoles.map(mountingHole),
     ...doc.components.map((c) => footprint(doc, c, nets)),
     ...routes(doc, nets),
     ")",

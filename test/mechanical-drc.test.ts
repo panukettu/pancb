@@ -1,0 +1,154 @@
+import { expect, test } from "bun:test";
+
+import { contextActions, hangerOps, holeOps, slotOps } from "../src/mainview/studio/actions.ts";
+import { runDrc } from "../src/shared/drc/index.ts";
+import {
+  emitExcellonFiles,
+  emitGerberLayers,
+  emitKicadPcb,
+  parseExcellon,
+  parseGerber,
+} from "../src/shared/export/index.ts";
+import { generateFootprint } from "../src/shared/footprints/index.ts";
+import {
+  applyBoardPatch,
+  createComponent,
+  createEmptyBoard,
+  rectContour,
+} from "../src/shared/model/index.ts";
+import type { BoardDocument, BoardOp } from "../src/types.ts";
+
+function apply(doc: BoardDocument, ops: BoardOp[]) {
+  const result = applyBoardPatch(doc, { baseRevision: doc.revision, ops });
+  if (!result.ok) {
+    throw new Error(result.error);
+  }
+  return result.document;
+}
+
+function toggle(doc: BoardDocument, id: string, label: string) {
+  const actions = contextActions(doc, { kind: "hole", id, padNumber: "" });
+  const action = actions.find((a) => a.label === label);
+  if (!action) {
+    throw new Error(label);
+  }
+  return apply(doc, action.ops());
+}
+
+function errors(doc: BoardDocument) {
+  return runDrc(doc)
+    .violations.filter((v) => v.severity === "error")
+    .map((v) => v.code);
+}
+
+const center = { x: 20, y: 20 };
+
+test("toggling plating adds the displayed ring on every copper and mask film, then removes it", () => {
+  const board = createEmptyBoard("Plate");
+  board.stackup.layers = 4;
+  const draft = apply(board, holeOps(board, center, 2));
+  const id = draft.board.mountingHoles[0]!.id;
+  const plated = toggle(draft, id, "NPTH");
+  expect(errors(plated)).toEqual([]);
+  const layers = emitGerberLayers(plated);
+  for (const ext of ["GTL", "G1", "G2", "GBL", "GTS", "GBS"]) {
+    const layer = parseGerber(layers[`Plate.${ext}`]!);
+    expect(layer.flashes, ext).toMatchObject([center]);
+    expect(layer.apertures[layer.flashes[0]!.aperture]?.parameters).toEqual([3]);
+  }
+  expect(parseExcellon(emitExcellonFiles(plated).pth).holes).toEqual([
+    { ...center, diameterMm: 2 },
+  ]);
+  expect(emitKicadPcb(plated)).toContain("thru_hole circle (at 0 0) (size 3 3) (drill 2)");
+  const unplated = toggle(plated, id, "Plated");
+  expect(emitKicadPcb(unplated)).toContain(
+    'np_thru_hole circle (at 0 0) (size 2 2) (drill 2) (layers "*.Cu")',
+  );
+  expect(unplated.board.mountingHoles).toEqual(draft.board.mountingHoles);
+  expect(parseGerber(emitGerberLayers(unplated)["Plate.GTS"]!).flashes).toEqual([]);
+  expect(parseExcellon(emitExcellonFiles(unplated).npth).holes).toHaveLength(1);
+});
+
+test("placing a plated hole uses the board ring minimum and missing imported lands fail DRC", () => {
+  const board = createEmptyBoard();
+  board.rules.minAnnularRingMm = 0.6;
+  const doc = apply(board, holeOps(board, center, 2, true));
+  const hole = doc.board.mountingHoles[0]!;
+  expect(hole.padMm).toBe(3.2);
+  expect(errors(doc)).toEqual([]);
+  delete hole.padMm;
+  expect(errors(doc)).toContain("annular-ring");
+});
+
+test("mechanical drills must stay in board material, including the perimeter of the drill", () => {
+  const doc = createEmptyBoard();
+  doc.board.cutouts.push(rectContour(18, 18, 4, 4));
+  for (const x of [-2, 0.9, 17.1, 20]) {
+    const outside = apply(doc, holeOps(doc, { x, y: 20 }, 2));
+    expect(errors(outside), String(x)).toContain("hole-to-edge");
+  }
+  expect(errors(apply(doc, holeOps(doc, { x: 1.1, y: 20 }, 2, true)))).toContain("copper-to-edge");
+  const fp = generateFootprint("mounting-hole");
+  doc.footprints[fp.id] = fp;
+  doc.components.push(createComponent(doc, fp, { prefix: "H", at: center }));
+  expect(errors(doc)).toContain("hole-to-edge");
+});
+
+test("slot width, outline, crossing slots and nearby holes are checked over the entire tool path", () => {
+  const doc = createEmptyBoard();
+  expect(errors(apply(doc, slotOps(doc, center, 0, 6, 0.1)))).toContain("drill-size");
+  expect(errors(apply(doc, slotOps(doc, { x: 3.1, y: 20 })))).toContain("hole-to-edge");
+  const first = apply(doc, slotOps(doc, center));
+  expect(errors(first)).toEqual([]);
+  expect(errors(apply(first, slotOps(first, center, 90)))).toContain("hole-to-hole");
+  expect(errors(apply(first, holeOps(first, { x: 20, y: 21.4 }, 1)))).toContain("hole-to-hole");
+  expect(errors(apply(first, holeOps(first, { x: 20, y: 21.5 }, 1)))).toEqual([]);
+});
+
+test("the hanger's breakaway slots reach the outline without overcutting it", () => {
+  const doc = createEmptyBoard();
+  expect(errors(apply(doc, hangerOps(doc)))).toEqual([]);
+});
+
+test("plated slots keep a ring on copper and mask and a single oval plated drill", () => {
+  const doc = createEmptyBoard("Plate");
+  const plated = apply(doc, slotOps(doc, center, 90, 6, 1, true));
+  expect(errors(plated)).toEqual([]);
+  const layers = emitGerberLayers(plated);
+  for (const ext of ["GTL", "GBL", "GTS", "GBS"]) {
+    const film = parseGerber(layers[`Plate.${ext}`]!);
+    expect(film.draws).toMatchObject([{ start: { x: 20, y: 17 }, end: { x: 20, y: 23 } }]);
+    expect(film.apertures[film.draws[0]!.aperture]).toMatchObject({
+      shape: "C",
+      parameters: [1.6],
+    });
+  }
+  expect(parseExcellon(emitExcellonFiles(plated).pth).slots).toMatchObject([
+    { center, widthMm: 1, lengthMm: 7 },
+  ]);
+  const kicad = emitKicadPcb(plated);
+  expect(kicad).toContain("thru_hole oval (at 0 0 90) (size 7.6 1.6) (drill oval 7 1)");
+  expect(kicad.match(/gr_line/g)).toHaveLength(4);
+  plated.rules.minAnnularRingMm = 0.31;
+  expect(errors(plated)).toContain("annular-ring");
+});
+
+test("copper-clearing artwork cannot remove a mounting land", () => {
+  const doc = createEmptyBoard();
+  const points = [
+    { x: 18, y: 19 },
+    { x: 22, y: 19 },
+    { x: 22, y: 21 },
+    { x: 18, y: 21 },
+  ];
+  doc.art = [
+    {
+      id: "window",
+      side: "top",
+      finishRecipe: "light-window",
+      geometry: { kind: "polygon", points },
+    },
+  ];
+  expect(errors(apply(doc, holeOps(doc, center, 2, true)))).toContain("art-cuts-copper");
+  expect(errors(apply(doc, holeOps(doc, center, 2)))).toEqual([]);
+});

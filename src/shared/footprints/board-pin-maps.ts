@@ -40,7 +40,7 @@ function chip(kind: "resistor" | "capacitor", refPrefix: string): DeviceDefiniti
     source: evidence(
       "PanCB power supply chip components and twoTerminalPads",
       "src/shared/model/templates-supply.ts",
-      "Pin interchangeability only. Check package, ratings and clearance. The 01005 gap is 0.13 mm.",
+      "Pin interchangeability only. Check package, ratings and clearance. The 01005 gap is 0.16–0.20 mm depending on density.",
     ),
   };
 }

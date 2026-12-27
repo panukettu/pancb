@@ -31,7 +31,7 @@ import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 
 import { circlePolygon, fromPaths64, strokePaths } from "../../shared/art/geometry.ts";
 import { padsOf } from "../../shared/export/excellon.ts";
-import { contourBBox, sampleContour } from "../../shared/model/geometry.ts";
+import { slotLands, contourBBox, sampleContour } from "../../shared/model/geometry.ts";
 import { clearance, trackPoints } from "../../shared/routing/connectivity.ts";
 import type { BoardDocument, BoardOp, BoardSide, Pad, Point2D } from "../../types.ts";
 import { type PickItem, canvasArt, padPolygon, uiFont } from "../canvas2d/spatial.ts";
@@ -201,10 +201,17 @@ function lands(s: Surface) {
   for (const v of doc.routes.vias) {
     disk(s, v, v.diameterMm, metal);
   }
+  mountingLands(s, metal);
+}
+function mountingLands(s: Surface, metal: string) {
+  const { doc } = s;
   for (const h of doc.board.mountingHoles) {
-    if (h.padMm) {
+    if (h.plated && h.padMm) {
       disk(s, h, h.padMm, metal);
     }
+  }
+  for (const { start, end, widthMm } of slotLands(doc.board.slots)) {
+    stroke(s, [start, end], widthMm, metal);
   }
 }
 function artColor(s: Surface, id: string) {

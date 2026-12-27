@@ -8,13 +8,14 @@ import type {
   DrcSeverity,
   DrcViolation,
   FootprintGraphic,
-  MountingHole,
+  Pad,
   Point2D,
 } from "../../types.ts";
 import { edgeCuts } from "../art/edge-cuts.ts";
 import { resolveAnchoredArt } from "../art/motifs.ts";
 import { artShapePaths, compileAllArt } from "../art/recipes.ts";
 import { findPadNetConflicts } from "../footprints/pads.ts";
+import { SLOT_RING_MM } from "../model/geometry.ts";
 import { boardAreaIndex, isInsideBoardArea, type BoardAreaIndex } from "../routing/board-area.ts";
 import {
   ANALYTICAL_SAFETY_MM,
@@ -39,6 +40,7 @@ import {
   nm,
   offset,
   overlaps,
+  padGeometry,
   pathsBounds,
   pointToPrimitiveGap,
   polygon,
@@ -119,7 +121,7 @@ function clearedCopper(doc: BoardDocument): Copper[] {
 }
 
 function clearingChecks(doc: BoardDocument, route: Copper[]) {
-  const index = new SpatialIndex(route.filter((i) => i.kind !== "hole"));
+  const index = new SpatialIndex(route.filter((i) => !unplated(i)));
   return clearedCopper(doc).flatMap((art) =>
     index
       .nearBox(pathsBounds(art.paths))
@@ -297,18 +299,15 @@ function silkChecks(doc: BoardDocument, items: Copper[], auto: boolean) {
   return violations;
 }
 
-function drillSize(scan: Scan, i: Copper) {
-  return i.via?.drillMm ?? i.pad?.drillMm ?? scan.holes.get(i.id)?.drillMm;
-}
-
-function thinHoleRing({ plated, padMm, drillMm }: MountingHole, min: number) {
-  return plated && padMm !== undefined && nm((padMm - drillMm) / 2) < nm(min);
-}
-
-function thinRing(scan: Scan, i: Copper) {
-  const hole = i.kind === "hole" ? scan.holes.get(i.id) : undefined;
-  const min = scan.doc.rules.minAnnularRingMm;
-  return hole ? thinHoleRing(hole, min) : thinCopperRing(i, min);
+function thinRing(i: Copper, min: number) {
+  if (i.hole) {
+    const { plated, padMm, drillMm } = i.hole;
+    return plated && (padMm === undefined || nm((padMm - drillMm) / 2) < nm(min));
+  }
+  if (i.slot) {
+    return i.slot.plated && nm(SLOT_RING_MM) < nm(min);
+  }
+  return thinCopperRing(i, min);
 }
 
 function thinCopperRing(i: Copper, min: number) {
@@ -325,10 +324,14 @@ function thinCopperRing(i: Copper, min: number) {
   return difference(offset(i.drill, min), i.paths, rule).length > 0;
 }
 
+function drillSize(i: Copper) {
+  return i.via?.drillMm ?? i.pad?.drillMm ?? i.hole?.drillMm ?? i.slot?.widthMm;
+}
+
 function drillChecks(scan: Scan, i: Copper) {
   const { rules } = scan.doc;
   const errors: DrcViolation[] = [];
-  const diameter = drillSize(scan, i);
+  const diameter = drillSize(i);
   if (diameter === undefined) {
     return errors;
   }
@@ -338,7 +341,7 @@ function drillChecks(scan: Scan, i: Copper) {
   if (i.via && i.via.diameterMm < rules.minViaDiameterMm) {
     errors.push(issue("via-diameter", "Via diameter below minimum", i));
   }
-  if (thinRing(scan, i)) {
+  if (thinRing(i, rules.minAnnularRingMm)) {
     errors.push(issue("annular-ring", "Insufficient annular ring", i));
   }
   return errors;
@@ -353,13 +356,40 @@ function untagged(scan: Scan, item: Copper) {
   return item.kind === "art" && !item.netId && !scan.isolatedArt.has(item.id);
 }
 
+function unplated(i: Copper) {
+  return i.kind === "hole" && !i.hole?.plated && !i.slot?.plated;
+}
+
+function edgeIndex(scan: Scan, item: Copper): BoardAreaIndex {
+  if (unplated(item)) {
+    scan.drillArea ??= boardAreaIndex(scan.doc, 0, []);
+    return scan.drillArea;
+  }
+  if (item.slot) {
+    scan.slotArea ??= boardAreaIndex(scan.doc, scan.doc.rules.minCopperToEdgeMm, []);
+    return scan.slotArea;
+  }
+  return scan.areaIndex;
+}
+
 function edgeViolation(scan: Scan, item: Copper): DrcViolation | undefined {
-  if (item.kind === "hole" || isInsideBoardArea(scan.areaIndex, copperBounds(item))) {
+  const index = edgeIndex(scan, item);
+  if (isInsideBoardArea(index, copperBounds(item))) {
     return undefined;
   }
-  const outside = difference(item.paths, scan.areaIndex.area, rule)[0]?.[0];
+  const outside = difference(item.paths, index.area, rule)[0]?.[0];
   if (!outside) {
     return undefined;
+  }
+  if (unplated(item)) {
+    return issue(
+      "hole-to-edge",
+      "Drill extends outside board material",
+      item,
+      undefined,
+      "error",
+      toMm(outside),
+    );
   }
   return issue(
     "copper-to-edge",
@@ -388,14 +418,9 @@ function itemChecks(scan: Scan, item: Copper) {
   return violations;
 }
 
-function cachedOffset(
-  store: Map<Copper, Map<number, Paths64>>,
-  item: Copper,
-  paths: Paths64,
-  gapMm: number,
-): Paths64 {
+function cachedOffset(scan: Scan, paths: Paths64, gapMm: number): Paths64 {
   const gapNm = nm(gapMm);
-  let byGap = store.get(item);
+  let byGap = scan.offsets.get(paths);
   const existing = byGap?.get(gapNm);
   if (existing) {
     return existing;
@@ -403,7 +428,7 @@ function cachedOffset(
   const inflated = offset(paths, gapMm);
   if (!byGap) {
     byGap = new Map();
-    store.set(item, byGap);
+    scan.offsets.set(paths, byGap);
   }
   byGap.set(gapNm, inflated);
   return inflated;
@@ -423,16 +448,96 @@ function tooFar(a: Copper, b: Copper, gapMm: number): boolean {
   return dist !== undefined && dist > gapMm + ANALYTICAL_SAFETY_MM;
 }
 
-function maskSliver(scan: Scan, a: Copper, b: Copper): boolean {
-  if (!a.pad || !b.pad) {
+function maskLayers(pad: Pad, pose: ComponentPose) {
+  const layers: CopperLayer[] = [];
+  if (pad.layers.includes("F.Mask")) {
+    layers.push(pose.side === "top" ? "F.Cu" : "B.Cu");
+  }
+  if (pad.layers.includes("B.Mask")) {
+    layers.push(pose.side === "top" ? "B.Cu" : "F.Cu");
+  }
+  return layers;
+}
+
+function maskPaths(doc: BoardDocument, pose: ComponentPose, pad: Pad, paths: Paths64): Paths64 {
+  const margin = pad.maskExpandMm ?? 0;
+  if (pad.shape === "polygon") {
+    return offset(padGeometry(doc, pose, pad).paths, margin);
+  }
+  if (!margin && pad.mount !== "npth") {
+    return paths;
+  }
+  const widthMm = pad.widthMm + 2 * margin;
+  const heightMm = pad.heightMm + 2 * margin;
+  if (Math.min(widthMm, heightMm) <= 0) {
+    return [];
+  }
+  return padGeometry(doc, pose, { ...pad, widthMm, heightMm }).paths;
+}
+
+function maskOpening(doc: BoardDocument, item: Copper, pose?: ComponentPose): Surface | undefined {
+  const { pad, id, point, paths } = item;
+  if (item.hole?.plated || item.slot?.plated) {
+    return { id, point, paths, layers: ["F.Cu", "B.Cu"] };
+  }
+  if (!pad || !pose) {
+    return undefined;
+  }
+  const layers = maskLayers(pad, pose);
+  if (!layers.length) {
+    return undefined;
+  }
+  return { id, point, layers, paths: maskPaths(doc, pose, pad, paths) };
+}
+
+function sameTerminal(a: Copper, b: Copper) {
+  const number = a.pad?.number;
+  return (
+    a.kind === "pad" &&
+    b.kind === "pad" &&
+    a.id === b.id &&
+    a.netId === b.netId &&
+    Boolean(number) &&
+    number === b.pad?.number
+  );
+}
+
+interface Opening extends Surface {
+  item: Copper;
+  order: number;
+}
+
+function maskOpenings(doc: BoardDocument, items: Copper[]) {
+  const components = new Map(doc.components.map((c) => [c.id, c]));
+  const openings: Opening[] = [];
+  for (const item of items) {
+    const opening = maskOpening(doc, item, components.get(item.id));
+    if (opening?.paths.length) {
+      openings.push({ ...opening, item, order: openings.length });
+    }
+  }
+  return openings;
+}
+
+function maskSliver(scan: Scan, a: Opening, b: Opening) {
+  if (a.order >= b.order || !a.layers.some((layer) => b.layers.includes(layer))) {
     return false;
   }
-  const expansion = (a.pad.maskExpandMm ?? 0) + (b.pad.maskExpandMm ?? 0);
-  const gap = scan.doc.rules.minMaskSliverMm + expansion;
-  if (tooFar(a, b, gap)) {
+  if (sameTerminal(a.item, b.item) && overlaps(a.paths, b.paths)) {
     return false;
   }
-  return overlaps(cachedOffset(scan.copperOffsets, a, a.paths, gap), b.paths);
+  return overlaps(cachedOffset(scan, a.paths, scan.doc.rules.minMaskSliverMm), b.paths);
+}
+
+function maskChecks(scan: Scan, items: Copper[]) {
+  const openings = maskOpenings(scan.doc, items);
+  const index = new SpatialIndex(openings);
+  return openings.flatMap((a) =>
+    index
+      .near(a.paths, scan.doc.rules.minMaskSliverMm)
+      .filter((b) => maskSliver(scan, a, b))
+      .map((b) => issue("mask-sliver", "Solder mask dam too narrow", a, b)),
+  );
 }
 
 function holeTooClose(scan: Scan, a: Copper, b: Copper): boolean {
@@ -450,7 +555,7 @@ function holeTooClose(scan: Scan, a: Copper, b: Copper): boolean {
   ) {
     return false;
   }
-  return overlaps(cachedOffset(scan.drillOffsets, a, a.drill, gap), b.drill);
+  return overlaps(cachedOffset(scan, a.drill, gap), b.drill);
 }
 
 function clearanceViolation(scan: Scan, a: Copper, b: Copper): DrcViolation[] {
@@ -458,7 +563,7 @@ function clearanceViolation(scan: Scan, a: Copper, b: Copper): DrcViolation[] {
   if (tooFar(a, b, gap)) {
     return [];
   }
-  const hit = intersect(cachedOffset(scan.copperOffsets, a, a.paths, gap), b.paths, rule)[0]?.[0];
+  const hit = intersect(cachedOffset(scan, a.paths, gap), b.paths, rule)[0]?.[0];
   if (!hit) {
     return [];
   }
@@ -467,7 +572,7 @@ function clearanceViolation(scan: Scan, a: Copper, b: Copper): DrcViolation[] {
 }
 
 function spacing(scan: Scan, a: Copper, b: Copper): DrcViolation[] {
-  if (a.netId && a.netId === b.netId) {
+  if ((a.netId && a.netId === b.netId) || sameTerminal(a, b)) {
     return [];
   }
   if (b.kind === "keepout") {
@@ -483,9 +588,6 @@ function pairChecks(scan: Scan, a: Copper, b: Copper) {
   const violations = spacing(scan, a, b);
   if (holeTooClose(scan, a, b)) {
     violations.push(issue("hole-to-hole", "Holes too close", a, b));
-  }
-  if (maskSliver(scan, a, b)) {
-    violations.push(issue("mask-sliver", "Solder mask dam too narrow", a, b));
   }
   return violations;
 }
@@ -583,10 +685,10 @@ interface Scan {
   radius: number;
   netClearance: Map<string, number>;
   netMinWidth: Map<string, number>;
-  holes: Map<string, MountingHole>;
+  drillArea?: BoardAreaIndex;
+  slotArea?: BoardAreaIndex;
   isolatedArt: Set<string>;
-  copperOffsets: Map<Copper, Map<number, Paths64>>;
-  drillOffsets: Map<Copper, Map<number, Paths64>>;
+  offsets: Map<Paths64, Map<number, Paths64>>;
   previous?: Cache;
   current?: Cache;
 }
@@ -620,15 +722,9 @@ function checkLocal(scan: Scan, item: Copper, order: number) {
   return issues;
 }
 
-function searchRadius(doc: BoardDocument, items: Copper[]) {
-  const masks = items.map((i) => i.pad?.maskExpandMm ?? 0);
+function searchRadius(doc: BoardDocument) {
   const gaps = doc.nets.map((n) => n.clearanceMm ?? 0);
-  return Math.max(
-    doc.rules.minMaskSliverMm + 2 * Math.max(0, ...masks),
-    doc.rules.minClearanceMm,
-    doc.rules.minHoleToHoleMm,
-    ...gaps,
-  );
+  return Math.max(doc.rules.minClearanceMm, doc.rules.minHoleToHoleMm, ...gaps);
 }
 
 function netMinWidthMap(doc: BoardDocument): Map<string, number> {
@@ -641,25 +737,17 @@ function netMinWidthMap(doc: BoardDocument): Map<string, number> {
   return map;
 }
 
-function buildScan(
-  doc: BoardDocument,
-  items: Copper[],
-  objects: Copper[],
-  previous?: Cache,
-  current?: Cache,
-): Scan {
+function buildScan(doc: BoardDocument, objects: Copper[], previous?: Cache, current?: Cache): Scan {
   return {
     doc,
     areaIndex: boardAreaIndex(doc, doc.rules.minCopperToEdgeMm),
     index: new SpatialIndex(objects),
-    radius: searchRadius(doc, items),
+    radius: searchRadius(doc),
     rank: new Map(objects.map((item, i) => [item, i])),
     netClearance: netClearanceMap(doc),
     netMinWidth: netMinWidthMap(doc),
-    holes: new Map(doc.board.mountingHoles.map((h) => [h.id, h])),
     isolatedArt: new Set(doc.art.filter((a) => a.isolatedCopper).map((a) => a.id)),
-    copperOffsets: new Map(),
-    drillOffsets: new Map(),
+    offsets: new Map(),
     previous,
     current,
   };
@@ -695,8 +783,8 @@ function localChecks(doc: BoardDocument, items: Copper[], previous?: Cache, curr
   if (current) {
     current.signatures = objects.map(({ paths, drill, ...item }) => signature(item, paths, drill));
   }
-  const scan = buildScan(doc, items, objects, previous, current);
-  return items.flatMap((item, i) => checkLocal(scan, item, i));
+  const scan = buildScan(doc, objects, previous, current);
+  return [...items.flatMap((item, i) => checkLocal(scan, item, i)), ...maskChecks(scan, items)];
 }
 
 function componentPadConflicts(doc: BoardDocument, component: ComponentInstance): DrcViolation[] {

@@ -95,7 +95,7 @@ function tabOutline(dims: TabDims): Point2D[] {
 function breakawaySlots(id: string, dims: TabDims, frame: Frame2D): BoardSlot[] {
   const y = dims.slotWidth / 2;
   const inner = dims.bridge / 2 + dims.slotWidth / 2;
-  const outer = dims.width / 2;
+  const outer = (dims.width - dims.slotWidth) / 2;
   return [-1, 1].map((sign, i) => ({
     id: `${id}-slot-${i + 1}`,
     start: framePoint(frame, { x: sign * outer, y }),

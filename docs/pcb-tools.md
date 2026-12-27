@@ -71,7 +71,7 @@ Search by function and size, for example `1206 resistor` or `0805 MLCC`. For `12
 
 | Example part ID                          | Available board conventions                                                                                                                                                                |
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `chip-resistor`, `chip-capacitor`        | Two interchangeable nonpolar terminals. Sizes are 01005, 0201, 0402, 0603, 0805, 1206, 1210, 2010 and 2512. The 01005 pad gap of 0.13 mm triggers the default 0.15 mm clearance check.     |
+| `chip-resistor`, `chip-capacitor`        | Two interchangeable nonpolar terminals. Sizes are 01005, 0201, 0402, 0603, 0805, 1206, 1210, 2010 and 2512. The [01005 gap](footprint-geometry.md) is 0.20, 0.18 or 0.16 mm at L, N or M.  |
 | `led-0805-k1`                            | Top-emitting 0603, 0805 and 1206 LEDs follow [D1 in the supply template](../src/shared/model/templates-supply.ts).                                                                         |
 | `diode-sod-123-k1`, `diode-do-41-k1`     | Polarized SOD-123, SOD-323, SOD-523, SMA, SMB, SMC and the horizontal axial packages below.                                                                                                |
 | `header-1x2-2.54`, `socket-2x3-2.54`     | Straight 2.54 mm through-hole pin and socket headers in 1x2, 1x3, 1x4, 1x6, 1x8 and 2x3. Count across from upper left, then down.                                                          |

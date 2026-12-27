@@ -177,10 +177,28 @@ function translate(point: Point2D, delta: Point2D): Point2D {
   };
 }
 
+function platedHole(doc: BoardDocument, hole: MountingHole): MountingHole {
+  if (!hole.plated || hole.padMm !== undefined) {
+    return hole;
+  }
+  const ring = Math.max(0.5, doc.rules.minAnnularRingMm);
+  return { ...hole, padMm: nmToMm(mmToNm(hole.drillMm + 2 * ring)) };
+}
+
+function editHole(doc: BoardDocument, id: string, patch: Partial<MountingHole>) {
+  const holes = doc.board.mountingHoles;
+  const { item } = lookup(holes, id);
+  if (patch.plated === undefined || patch.plated === item.plated || "padMm" in patch) {
+    return update(holes, id, patch);
+  }
+  const padMm = patch.plated ? platedHole(doc, { ...item, ...patch }).padMm : undefined;
+  return update(holes, id, { ...patch, padMm });
+}
+
 function edit(doc: BoardDocument, op: Edit): BoardOp[] {
   const { id } = op;
   if (op.op === "update-mounting-hole") {
-    const { previous } = update(doc.board.mountingHoles, id, op.patch);
+    const { previous } = editHole(doc, id, op.patch);
     return [{ op: op.op, id, patch: previous }];
   }
   if (op.op === "update-art") {
@@ -299,7 +317,7 @@ const handlers: Handlers = {
   "remove-cutout": cutout,
   "add-slot": (doc, op) => slots.add(doc.board.slots, op.slot),
   "remove-slot": (doc, op) => slots.remove(doc.board.slots, op.id),
-  "add-mounting-hole": (doc, op) => holes.add(doc.board.mountingHoles, op.hole),
+  "add-mounting-hole": (doc, op) => holes.add(doc.board.mountingHoles, platedHole(doc, op.hole)),
   "update-mounting-hole": edit,
   "remove-mounting-hole": (doc, op) => holes.remove(doc.board.mountingHoles, op.id),
   "add-panel-feature": (doc, op) => features.add(doc.board.panelFeatures, op.feature),
