@@ -20,6 +20,7 @@ import {
   text,
   thtPad,
   unionBounds3D,
+  withFootprintId,
 } from "./ipc7351.ts";
 
 interface Contact {
@@ -307,10 +308,10 @@ function portFootprint(draft: PortDraft): EmbeddedFootprint {
     cutoutTools: [portCutout(port, plan)],
   });
   const top = mm(unionBounds3D(draft.solids).maxZ);
-  return {
+  return withFootprintId({
     ...fp,
     model3d: { ...fp.model3d, bodyHeightMm: top, envelopes: draft.solids, detailed: draft.solids },
-  };
+  });
 }
 
 interface StadiumSpec {
@@ -537,7 +538,7 @@ function generateGctUsb4125(): EmbeddedFootprint {
     courtyardExcess: 0.25,
     cutoutTools: [GCT_USB4125_PLUG],
   });
-  return {
+  return withFootprintId({
     ...fp,
     model3d: {
       ...fp.model3d,
@@ -545,7 +546,7 @@ function generateGctUsb4125(): EmbeddedFootprint {
       envelopes: solids,
       detailed: solids,
     },
-  };
+  });
 }
 
 function generateUsbC(params: FootprintParams): EmbeddedFootprint {

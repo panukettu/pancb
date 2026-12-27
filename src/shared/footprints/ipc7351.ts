@@ -1078,6 +1078,10 @@ export function footprintId(footprint: Omit<EmbeddedFootprint, "id">): string {
   return base ? `${base}-${digest}` : digest;
 }
 
+export function withFootprintId(footprint: EmbeddedFootprint): EmbeddedFootprint {
+  return { ...footprint, id: footprintId(footprint) };
+}
+
 /** Turns a generator draft into an embedded footprint: silk, pin-1, courtyard, 3D model, JLC offset. */
 export function assembleFootprint(draft: FootprintDraft): EmbeddedFootprint {
   const padBoxes = draft.pads.map(padBox);

@@ -1,6 +1,6 @@
 import type { BoardDocument, EmbeddedFootprint } from "../../types.ts";
 import { generateFootprint } from "../footprints/catalog.ts";
-import { pin1Dot, type FootprintParams } from "../footprints/ipc7351.ts";
+import { footprintId, pin1Dot, type FootprintParams } from "../footprints/ipc7351.ts";
 import { grid, label, line, place, trace } from "./templates-grid.ts";
 import { localToBoard } from "./units.ts";
 
@@ -10,12 +10,14 @@ export type TracePath = [XY, XY, ...XY[]];
 export function part(family: string, params: Partial<FootprintParams> = {}): EmbeddedFootprint {
   const fp = generateFootprint(family, params);
   fp.graphics = fp.graphics.filter((g) => g.layer !== "F.SilkS");
+  fp.id = footprintId(fp);
   return fp;
 }
 
 function ldoFootprint(): EmbeddedFootprint {
   const fp = part("sot", { package: "SOT-23-5" });
   fp.graphics.push(pin1Dot({ x: -1.15, y: 1.8 }));
+  fp.id = footprintId(fp);
   return fp;
 }
 

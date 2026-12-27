@@ -508,16 +508,25 @@ describe("verified discrete devices", () => {
     });
 
     const genericN = generateFootprint("to-tht", { package: "TO-220", orientation: "vertical" });
+    const genericM = generateFootprint("to-tht", {
+      package: "TO-220",
+      orientation: "vertical",
+      density: "M",
+    });
     const l7805 = generateDeviceFootprint("st-l7805acv");
     const irlzN = generateDeviceFootprint("infineon-irlz44npbf");
     const irlzM = generateDeviceFootprint("infineon-irlz44npbf", { density: "M" });
 
     expect(genericN.name).toBe("TO-220_Vertical_N");
-    expect(genericN.id).toBe("to-220-vertical-n");
+    expect(genericN.id).toMatch(/^to-220-vertical-n-[0-9a-f]{12}$/);
+    expect(genericN.id).toBe(
+      generateFootprint("to-tht", { package: "TO-220", orientation: "vertical" }).id,
+    );
     expect(genericN.pads.map((p) => p.drillMm)).toEqual([1.2, 1.2, 1.2]);
 
     expect(l7805.name).toBe("TO-220_Vertical_M");
-    expect(l7805.id).toBe("to-220-vertical-m");
+    expect(l7805.id).toMatch(/^to-220-vertical-m-[0-9a-f]{12}$/);
+    expect(l7805.id).toBe(genericM.id);
     expect(l7805.pads.map((p) => p.drillMm)).toEqual([1.25, 1.25, 1.25]);
 
     expect(irlzN.id).not.toBe(genericN.id);

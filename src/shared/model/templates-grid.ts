@@ -7,7 +7,15 @@ import type {
   Point2D,
 } from "../../types.ts";
 import { createCustomFootprint } from "../footprints/editor.ts";
-import { courtyardOf, cylinder3d, envelopeOf, mm, padBox, thtPad } from "../footprints/ipc7351.ts";
+import {
+  courtyardOf,
+  cylinder3d,
+  envelopeOf,
+  footprintId,
+  mm,
+  padBox,
+  thtPad,
+} from "../footprints/ipc7351.ts";
 
 export const PITCH = 2.54;
 type XY = [x: number, y: number];
@@ -23,14 +31,21 @@ interface Placement extends Point2D {
   pinNets: ComponentInstance["pinNets"];
 }
 
+function normalizeModel(fp: EmbeddedFootprint) {
+  const { model3d } = fp;
+  model3d.detailed = model3d.detailed.toSorted((a, b) => a.z - b.z);
+  model3d.envelopes = model3d.detailed.filter(
+    (p) => fp.family !== "module" || !p.name?.startsWith("pin-"),
+  );
+  if (fp.provenance?.source === "parametric" && fp.family !== "protoboard") {
+    fp.id = footprintId(fp);
+  }
+}
+
 export function place(doc: BoardDocument, fp: EmbeddedFootprint, at: Placement) {
   const { ref, x, y, rotDeg = 0, value = fp.name, pinNets } = at;
   if (fp.mount !== "mechanical") {
-    const { model3d } = fp;
-    model3d.detailed = model3d.detailed.toSorted((a, b) => a.z - b.z);
-    model3d.envelopes = model3d.detailed.filter(
-      (p) => fp.family !== "module" || !p.name?.startsWith("pin-"),
-    );
+    normalizeModel(fp);
   }
   doc.footprints[fp.id] = fp;
   doc.components.push({

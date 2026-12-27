@@ -539,11 +539,67 @@ async function invoke(
   return JSON.parse(text);
 }
 
+const tiLogicCodes = [
+  ["SN74HC00D", "SN74HC00DR"],
+  ["SN74HC04D", "SN74HC04DR"],
+  ["SN74HC08D", "SN74HC08DR"],
+  ["SN74HC14D", "SN74HC14DR"],
+  ["SN74HC164D", "SN74HC164DR"],
+  ["SN74HC138D", "SN74HC138DR"],
+  ["SN74HC165D", "SN74HC165DR"],
+  ["SN74HC595D", "SN74HC595DR"],
+] as const;
+
+async function inspectTiCode(tools: ReturnType<typeof createPcbTools>, mpn: string) {
+  const { parts } = await invoke(tools, "search_parts", { query: mpn.toLowerCase(), limit: 1 });
+  const partId = `ti-${mpn.toLowerCase()}`;
+  expect(parts[0]).toMatchObject({ partId, fixedMpn: mpn, sourcing: { mpn } });
+  const part = await invoke(tools, "inspect_part", { partId });
+  expect(part).toMatchObject({ fixedMpn: mpn, device: { source: { mpn } } });
+  return part;
+}
+
+for (const [historical, reel] of tiLogicCodes) {
+  test(`MCP prefers ${reel} and places it alongside ${historical} with shared lands`, async () => {
+    const { tools, drafts, stamp } = deviceDraft();
+    const { parts } = await invoke(tools, "search_parts", { query: historical.slice(0, -1) });
+    expect(parts[0]?.fixedMpn).toBe(reel);
+    const active = await inspectTiCode(tools, reel);
+    const original = await inspectTiCode(tools, historical);
+    expect(active.device.source.limitations.join(" ")).toMatch(/\bactive\b/i);
+    expect(original.device.source.limitations.join(" ")).toMatch(/obsolete|historical/i);
+    expect(active.device.pins).toEqual(original.device.pins);
+    expect(active.footprintId).toBe(original.footprintId);
+    const components = [active, original].map(({ partId }, i) => ({
+      partId,
+      at: { x: 15 + i * 20, y: 20 },
+    }));
+    await invoke(tools, "place_components", { ...stamp, components });
+    const doc = drafts.getSnapshot()!.document;
+    const parsed = parseBoardDocument(JSON.parse(serializeBoardDocument(doc)));
+    if (!parsed.ok || parsed.readOnly) {
+      throw new Error("TI pair did not reopen");
+    }
+    expect(parsed.document.components).toMatchObject(
+      [reel, historical].map((mpn) => ({
+        deviceId: `ti-${mpn.toLowerCase()}`,
+        footprintId: original.footprintId,
+        value: mpn,
+        sourcing: { manufacturer: "Texas Instruments", mpn },
+      })),
+    );
+    expect(runDrc(parsed.document).violations).toEqual([]);
+  });
+}
+
 test("MCP inspects and places narrow SN74HC595D and rejects package and MPN swaps", async () => {
   const { tools, stamp } = deviceDraft();
   const { parts } = await invoke(tools, "search_parts", { query: "595 shift register" });
   const partId = "ti-sn74hc595d";
-  expect(parts[0]).toMatchObject({ partId, fixedMpn: "SN74HC595D", mapping: "verified" });
+  expect(parts[0]).toMatchObject({ fixedMpn: "SN74HC595DR", mapping: "verified" });
+  expect(parts).toContainEqual(
+    expect.objectContaining({ partId, fixedMpn: "SN74HC595D", mapping: "verified" }),
+  );
   const inspected = await invoke(tools, "inspect_part", { partId });
   expect(inspected.parameters).toMatchObject([{ key: "density" }]);
   expect(inspected.device.pins[8]).toMatchObject({
@@ -560,6 +616,8 @@ test("MCP inspects and places narrow SN74HC595D and rejects package and MPN swap
   for (const [component, code] of [
     [{ partId, params: { bodyWidth: 7.5 } }, "invalid_params"],
     [{ partId, value: "SN74HC165D" }, "sourcing_mismatch"],
+    [{ partId, value: "SN74HC595DR" }, "sourcing_mismatch"],
+    [{ partId: "ti-sn74hc595dr", value: "SN74HC595D" }, "sourcing_mismatch"],
   ] as const) {
     const request = { ...stamp, components: [component] };
     const rejected = await invoke(tools, "place_components", request, true);

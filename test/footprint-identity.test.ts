@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { createDesignDraftManager } from "../src/bun/design-draft.ts";
 import { createPcbTools } from "../src/bun/pcb-tools.ts";
+import { embedFootprintOps } from "../src/mainview/device-placement.ts";
 import { createStudioStore } from "../src/mainview/store.ts";
 import { placePartOps } from "../src/mainview/studio/actions.ts";
 import { proposalSchema, resolveProposal } from "../src/pan/parts.ts";
@@ -12,16 +13,19 @@ import {
 } from "../src/shared/footprints/index.ts";
 import {
   assembleFootprint,
+  footprintId,
   lineGraphic,
   twoTerminalPads,
 } from "../src/shared/footprints/ipc7351.ts";
 import {
   applyBoardPatch,
   createEmptyBoard,
+  createStarterTemplate,
   parseBoardDocument,
   rectContour,
   serializeBoardDocument,
 } from "../src/shared/model/index.ts";
+import { moduleSocket } from "../src/shared/model/templates-socket.ts";
 import type { BoardDocument, EmbeddedFootprint } from "../src/types.ts";
 
 function padSpanX(fp: EmbeddedFootprint): number {
@@ -374,5 +378,91 @@ describe("footprint identity", () => {
     const legacySpan = padBox(updated.document.footprints[legacyFp.id]!.pads[4]!).maxX;
     const wideSpan = padBox(updated.document.footprints[wide.id]!.pads[4]!).maxX;
     expect(wideSpan).toBeGreaterThan(legacySpan);
+  });
+
+  test("post-assembly model and graphic changes determine final footprint IDs", () => {
+    const postAssembly = [
+      generateFootprint("usb-c", { pins: "16", mount: "hybrid", profile: "standard" }),
+      generateFootprint("usb-c", { pins: "16", mount: "hybrid", profile: "vertical-90deg" }),
+      generateFootprint("gct-usb4125"),
+      generateFootprint("micro-usb", { mount: "smd", profile: "standard" }),
+      moduleSocket({
+        name: "Pico-2W",
+        pins: 20,
+        spacing: 17.78,
+        width: 21,
+        length: 51,
+        style: "pico",
+      }),
+    ];
+    for (const fp of postAssembly) {
+      expect(fp.id, fp.name).toBe(footprintId(fp));
+    }
+
+    for (const templateId of ["pico-proto", "half-breadboard-usbc", "rpi-nano-proto"] as const) {
+      const doc = createStarterTemplate(templateId);
+      for (const fp of Object.values(doc.footprints)) {
+        if (fp.family !== "protoboard" && fp.provenance?.source === "parametric") {
+          expect(fp.id, `${templateId} ${fp.name}`).toBe(footprintId(fp));
+        }
+      }
+    }
+  });
+
+  test("Parts wizard reuses identical parametric footprints and protects edited or custom copies", () => {
+    const store = createStudioStore({
+      document: makeBoard(),
+      projectDir: null,
+      dirty: false,
+      readOnly: false,
+    });
+    const narrow = generateFootprint("soic", { spanMin: 5.8, spanMax: 6.2 });
+    const wide = generateFootprint("soic", { spanMin: 7.0, spanMax: 7.4 });
+
+    const first = embedFootprintOps(store.doc, narrow, "top", true);
+    expect(first.map((op) => op.op)).toEqual(["upsert-footprint", "add-component"]);
+    expect(store.edit(first)).toBe(true);
+
+    const parsed = parseBoardDocument(JSON.parse(serializeBoardDocument(store.doc)));
+    if (!parsed.ok || parsed.readOnly) {
+      throw new Error("expected reopened board");
+    }
+    const repeat = embedFootprintOps(parsed.document, narrow, "top", true);
+    expect(repeat.map((op) => op.op)).toEqual(["add-component"]);
+    expect(repeat[0]?.op === "add-component" && repeat[0].component.footprintId).toBe(narrow.id);
+
+    const variant = embedFootprintOps(store.doc, wide, "top", true);
+    expect(variant.map((op) => op.op)).toEqual(["upsert-footprint", "add-component"]);
+    expect(store.edit(variant)).toBe(true);
+    expect(Object.keys(store.doc.footprints).toSorted()).toEqual([narrow.id, wide.id].toSorted());
+
+    const editedCopy = {
+      ...narrow,
+      pads: narrow.pads.map((pad, i) => (i === 0 ? { ...pad, widthMm: pad.widthMm + 0.5 } : pad)),
+    };
+    const inlineOps = embedFootprintOps(store.doc, editedCopy, "top", false);
+    expect(inlineOps.map((op) => op.op)).toEqual(["upsert-footprint", "add-component"]);
+    const insertedId =
+      inlineOps[0]?.op === "upsert-footprint" ? inlineOps[0].footprint.id : undefined;
+    expect(insertedId).not.toBe(narrow.id);
+    expect(store.edit(inlineOps)).toBe(true);
+    expect(store.doc.footprints[narrow.id]).toEqual(narrow);
+
+    const tamperedBoard = structuredClone(store.doc);
+    tamperedBoard.footprints[narrow.id] = editedCopy;
+    const protectedOps = embedFootprintOps(tamperedBoard, narrow, "top", true);
+    expect(protectedOps.map((op) => op.op)).toEqual(["upsert-footprint", "add-component"]);
+    const protectedId =
+      protectedOps[0]?.op === "upsert-footprint" ? protectedOps[0].footprint.id : undefined;
+    expect(protectedId).not.toBe(narrow.id);
+    const applied = applyBoardPatch(tamperedBoard, {
+      baseRevision: tamperedBoard.revision,
+      ops: protectedOps,
+    });
+    expect(applied.ok).toBe(true);
+    if (!applied.ok) {
+      throw new Error(applied.error);
+    }
+    expect(applied.document.footprints[narrow.id]).toEqual(editedCopy);
   });
 });

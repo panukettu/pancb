@@ -9,7 +9,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createAppController } from "../src/bun/app-controller.ts";
 import { NetlistPanel } from "../src/mainview/panels/NetlistPanel.tsx";
 import { studio } from "../src/mainview/store.ts";
-import { generateDeviceFootprint } from "../src/shared/footprints/index.ts";
+import { generateDeviceFootprint, generateFootprint } from "../src/shared/footprints/index.ts";
 import type { BoardPatch } from "../src/types.ts";
 
 const root = mkdtempSync(join(tmpdir(), "pancb-parts-"));
@@ -92,8 +92,9 @@ async function place() {
 test.each([
   ["TO-92", "TO-92_Vertical"],
   ["DIP-8", "DIP-8_"],
+  ["SOIC-14", "SOIC-14_"],
   ["DIP16", "DIP-16_"],
-  ["TO 92", "TO-92_Vertical"],
+  ["transistor TO 92", "TO-92_Vertical"],
   ["sot23-6", "SOT-23-6_"],
   ["1206 reverse", "LED_1206_Reverse"],
   ["0603", "CHIP_0603"],
@@ -104,7 +105,10 @@ test.each([
   if (query === "1206" || query === "0603") {
     expect(await text(".part-card")).toContain(query);
   }
-  await view.click(".part-card");
+  await view.click(
+    query === "transistor TO 92" ? '.part[aria-label^="TO-92"] .part-card' : ".part-card",
+    { timeout: 1000 },
+  );
   expect(await text(".hint.placement")).toContain(name);
   const component = await place();
   expect(component.value).toContain(name);
@@ -136,7 +140,7 @@ test("a named charger retains its package, pose, sourcing and pin names through 
     ref: "U1",
     value: "TP4057",
     deviceId: "toppwr-tp4057-42-sot236",
-    footprintId: "sot-23-6-m",
+    footprintId: generateDeviceFootprint("toppwr-tp4057-42-sot236", { density: "M" }).id,
     sourcing: { mpn: "TP4057-42-SOT236" },
     rotDeg: 90,
     side: "bottom",
@@ -150,18 +154,11 @@ test("a named charger retains its package, pose, sourcing and pin names through 
   await open("Redo");
   await view.evaluate("window.flush()");
   expect(app.getProject().document.components).toEqual([part]);
-  await reopenCharger();
+  await checkChargerPins();
 });
 
-async function reopenCharger() {
-  const dir = join(root, "Catalog");
-  expect(app.saveProject(dir).ok).toBe(true);
-  const saved = app.getProject().document;
-  app.newProject({ name: "Blank" });
-  const project = app.openProject(dir);
-  expect(project.document).toEqual(saved);
-  await view.navigate(server.url.href);
-  await open("Schematic");
+async function checkChargerPins() {
+  const project = await reopen("Catalog");
   expect(await text('[data-ref="U1"]')).toContain("CHRG");
   await view.click('[data-ref="U1"] [data-pin="3"]');
   await open("Board");
@@ -172,6 +169,65 @@ async function reopenCharger() {
   studio.update(previous);
   expect(html).toContain("Pin 3 · BAT");
 }
+
+async function reopen(name: string) {
+  const dir = join(root, name);
+  expect(app.saveProject(dir).ok).toBe(true);
+  const saved = app.getProject().document;
+  app.newProject({ name: "Blank" });
+  const project = app.openProject(dir);
+  expect(project.document).toEqual(saved);
+  await view.navigate(server.url.href);
+  await open("Schematic");
+  return project;
+}
+
+async function placeVariant(query: string, mpn: string, x: number) {
+  await search(query);
+  expect(await text(".part-card strong")).toBe(mpn);
+  await view.click(".part-card");
+  await view.click(x, 450);
+  await view.evaluate("window.flush()");
+}
+
+test("package-qualified searches retain the TI shift register and leadformed onsemi transistor on reopen", async () => {
+  await placeVariant("74hc595 soic16", "SN74HC595DR", 470);
+  await open("Parts");
+  await placeVariant("sn74hc595d soic16", "SN74HC595D", 650);
+  await open("Parts");
+  await placeVariant("2n3904 to-92 wide", "2N3904TA", 830);
+  const { document } = await reopen("Register");
+  const register = generateDeviceFootprint("ti-sn74hc595dr");
+  const transistor = generateDeviceFootprint("onsemi-2n3904ta");
+  expect(document.components).toMatchObject([
+    {
+      ref: "U1",
+      value: "SN74HC595DR",
+      deviceId: "ti-sn74hc595dr",
+      sourcing: { manufacturer: "Texas Instruments", mpn: "SN74HC595DR" },
+      footprintId: register.id,
+    },
+    {
+      ref: "U2",
+      value: "SN74HC595D",
+      deviceId: "ti-sn74hc595d",
+      sourcing: { manufacturer: "Texas Instruments", mpn: "SN74HC595D" },
+      footprintId: register.id,
+    },
+    {
+      ref: "Q1",
+      value: "2N3904",
+      deviceId: "onsemi-2n3904ta",
+      sourcing: { manufacturer: "onsemi", mpn: "2N3904TA" },
+      footprintId: transistor.id,
+    },
+  ]);
+  expect(document.footprints[register.id]?.pads).toEqual(register.pads);
+  expect(document.footprints[transistor.id]?.pads).toEqual(transistor.pads);
+  expect(await text('[data-ref="U1"] [data-pin="11"]')).toContain("SRCLK");
+  expect(await text('[data-ref="Q1"] [data-pin="1"]')).toContain("E");
+  expect(await text('[data-ref="Q1"] [data-pin="3"]')).toContain("C");
+});
 
 test("USB ordering codes share lands and keep distinct armed identities", async () => {
   await search("USB4125-GF-A");
@@ -217,9 +273,38 @@ test("Devices includes board maps and applies an unlocked size from search", asy
     ref: "C1",
     deviceId: "chip-capacitor",
     value: "capacitor",
-    footprintId: "chip-1206-3216metric-n",
+    footprintId: generateDeviceFootprint("chip-capacitor", { size: "1206" }).id,
   });
 });
+
+test.each([
+  ["DO-35", "1N4148-TAP", 0.75],
+  ["DO-41", "1N4007G", 1.1],
+] as const)(
+  "Parts offers only sized %s results and places the polarized board map",
+  async (pkg, mpn, drillMm) => {
+    await search(pkg);
+    expect(await text(".sheet")).toContain(mpn);
+    const specs = await view.evaluate<string[]>(
+      '[...document.querySelectorAll(".part-card .dock-spec")].map(s=>s.textContent)',
+    );
+    for (const spec of specs) {
+      expect(spec).toContain(pkg);
+    }
+    const card = `.part[aria-label^="${pkg} axial diode"] .part-card`;
+    expect(await text(card)).toContain("Board map");
+    await view.evaluate(`document.querySelector('${card}').scrollIntoView({block:"center"})`);
+    await view.click(card, { timeout: 2000 });
+    const diode = await place();
+    expect(diode).toMatchObject({ deviceId: `diode-${pkg.toLowerCase()}-k1`, ref: "D1" });
+    expect(diode.sourcing).toBeUndefined();
+    const fp = app.getProject().document.footprints[diode.footprintId]!;
+    expect(fp.pads).toMatchObject([
+      { number: "1", shape: "rect", x: -5.08, drillMm },
+      { number: "2", shape: "circle", x: 5.08, drillMm },
+    ]);
+  },
+);
 
 test("the wizard previews and embeds a device with fixed lands", async () => {
   await view.evaluate(
@@ -248,12 +333,17 @@ test("the wizard previews and embeds a device with fixed lands", async () => {
 });
 
 test("searching another size while armed offers the new package", async () => {
-  await search("chip-resistor");
+  await search("01005 resistor");
   await view.click(".part-card");
+  expect(await text(".hint.placement")).toContain("01005");
   await open("Parts");
   await search("resistor 1206");
   await view.click(".part-card");
   expect(await text(".hint.placement")).toContain("1206");
+  const expected = generateDeviceFootprint("chip-resistor", { size: "1206" });
+  const resistor = await place();
+  expect(resistor).toMatchObject({ deviceId: "chip-resistor", footprintId: expected.id });
+  expect(app.getProject().document.footprints[resistor.footprintId]?.pads).toEqual(expected.pads);
 });
 
 test("a compact dock can arm a named part", async () => {
@@ -285,4 +375,46 @@ test("placing a device rejects incompatible embedded lands without overwriting t
   const { document } = app.getProject();
   expect(document.components).toHaveLength(0);
   expect(document.footprints[footprint.id]?.pads).toEqual(footprint.pads);
+});
+
+test("the wizard reuses an identical generic parametric footprint without minting a UUID", async () => {
+  await view.evaluate(
+    '[...document.querySelectorAll(".sheet button")].find(b=>b.innerText.includes("Wizard")).click()',
+  );
+  await view.evaluate(
+    'document.querySelector(".sheet label input[type=search]").scrollIntoView({block:"center"})',
+  );
+  await view.click(".sheet label input[type=search]", { timeout: 1000 });
+  await view.type("SOIC");
+  await view.evaluate(
+    '[...document.querySelectorAll(".results button")].find(b=>b.innerText==="SOIC").click()',
+  );
+  await view.evaluate(
+    'document.querySelector(".sheet button.primary").scrollIntoView({block:"center"})',
+  );
+  await view.click(".sheet button.primary", { timeout: 1500 });
+  await view.evaluate("window.flush()");
+  await open("Parts");
+  await view.evaluate(
+    '[...document.querySelectorAll(".sheet button")].find(b=>b.innerText.includes("Wizard")).click()',
+  );
+  await view.evaluate(
+    'document.querySelector(".sheet label input[type=search]").scrollIntoView({block:"center"})',
+  );
+  await view.click(".sheet label input[type=search]", { timeout: 1000 });
+  await view.type("SOIC");
+  await view.evaluate(
+    '[...document.querySelectorAll(".results button")].find(b=>b.innerText==="SOIC").click()',
+  );
+  await view.evaluate(
+    'document.querySelector(".sheet button.primary").scrollIntoView({block:"center"})',
+  );
+  await view.click(".sheet button.primary", { timeout: 1500 });
+  await view.evaluate("window.flush()");
+
+  const { document } = app.getProject();
+  const expectedId = generateFootprint("soic").id;
+  expect(document.components).toHaveLength(2);
+  expect(document.components.map((c) => c.footprintId)).toEqual([expectedId, expectedId]);
+  expect(Object.keys(document.footprints)).toEqual([expectedId]);
 });
