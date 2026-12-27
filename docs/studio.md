@@ -35,7 +35,11 @@ A package search such as `TO-92`, `DIP-8` or `1206` presets the matching control
 
 The `.kicad_mod` importer flattens arcs in footprint and custom pad polygons. Paste-only pads become stencil graphics and add no electrical pins. Hidden text is skipped. The importer omits reference placeholders with a warning. Use **Marks** to place a reference on the silkscreen.
 
-Select a card to start placement. Move the preview, press **R** to rotate or **F** to flip sides, then click to place. Right-click or press **Esc** to cancel. To move a placed part, select it and drag its handles. Use **Specs** for precise position, rotation, sourcing identifiers and JLCPCB angle correction. Duplicating a part gives it a new reference. **DNP** leaves the footprint on the board and excludes it from assembly lists. Check its paste openings separately.
+Select a card to start placement. Reopen **Parts** to adjust the active card. The placement preview follows the last valid parameters while you edit a numeric field. Move the preview, press **R** to rotate or **F** to flip sides, then click to place. Right-click or press **Esc** to cancel.
+
+To move a placed part, select it and drag its handles. Use **Specs** to change its reference, value, position, rotation, sourcing identifiers and JLCPCB angle correction. Generic footprints start with a family prefix such as **C** for radial capacitors or **D** for LEDs. References must be unique regardless of case. Duplicating a part gives it a new reference.
+
+A datasheet device keeps its order code. You can give it a descriptive value. If an existing board has a conflicting MPN, use **Restore** in **Specs** to apply the catalog code. This also resets a contradictory value to the device default. **DNP** leaves the footprint on the board and excludes it from assembly lists. Check its paste openings separately.
 
 With nothing selected, the floating bar starts placement previews for parts, mounting holes, slots and silkscreen labels (press **R** to rotate, **F** to flip sides, click to place, **Esc** or right-click to cancel). Selecting a component offers its default silkscreen mark (such as a reference label, Pin 1 pointer, polarity `+`, dial scale or fader scale) plus a **Marks** menu with all available marks, attached so they move and rotate with the part. Drag any attached mark directly on the board to reposition it relative to its component, or select it to rotate, **Detach**, or edit its offset, snap side and **Specs**. A plated hole has a metal barrel; NPTH means non-plated through hole.
 

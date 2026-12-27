@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { deviceSourcingIssue } from "../../shared/footprints/devices.ts";
 import { getDevice } from "../../shared/footprints/index.ts";
 import { contourBBox, roundedRectContour } from "../../shared/model/index.ts";
 import type {
@@ -7,6 +8,7 @@ import type {
   BoardOp,
   BoardSlot,
   ComponentInstance,
+  DeviceDefinition,
   MountingHole,
   Point2D,
   Stackup,
@@ -250,6 +252,26 @@ interface PartProps {
 function partEdit(id: string, patch: Partial<ComponentInstance>) {
   studio.edit([{ op: "update-component", id, patch }]);
 }
+function renamePart(id: string, input: string) {
+  const ref = input.trim();
+  if (!ref || /[,\r\n]/u.test(ref)) {
+    studio.fail("Invalid assembly reference");
+  } else if (
+    studio.doc.components.some((p) => p.id !== id && p.ref.toUpperCase() === ref.toUpperCase())
+  ) {
+    studio.fail(`Reference collision: ${ref}`);
+  } else {
+    partEdit(id, { ref });
+  }
+}
+export function PartIdentity({ part: p }: PartProps) {
+  return (
+    <>
+      <TextField label="Ref" value={p.ref} change={(ref) => renamePart(p.id, ref)} />
+      <TextField label="Value" value={p.value} change={(value) => partEdit(p.id, { value })} />
+    </>
+  );
+}
 function Part({ part: p }: PartProps) {
   const { id } = p;
   return (
@@ -260,8 +282,7 @@ function Part({ part: p }: PartProps) {
       <Toggle label="Locked" value={p.locked} change={(locked) => partEdit(id, { locked })} />
       <fieldset disabled={p.locked}>
         <div className="pair">
-          <TextField label="Ref" value={p.ref} change={(ref) => partEdit(id, { ref })} />
-          <TextField label="Value" value={p.value} change={(value) => partEdit(id, { value })} />
+          <PartIdentity part={p} />
         </div>
         <Position point={p} change={(point) => partEdit(id, point)} />
         <div className="pair">
@@ -284,13 +305,32 @@ function Part({ part: p }: PartProps) {
     </>
   );
 }
+interface RestoreProps extends PartProps {
+  device: DeviceDefinition;
+}
+function RestoreMpn({ part, device }: RestoreProps) {
+  const sourcing = {
+    ...part.sourcing,
+    mpn: device.source.mpn,
+    manufacturer: device.source.manufacturer,
+  };
+  const value = deviceSourcingIssue({ ...part, sourcing }) ? device.defaultValue : part.value;
+  return (
+    <button type="button" className="key" onClick={() => partEdit(part.id, { sourcing, value })}>
+      Restore {device.source.mpn}
+    </button>
+  );
+}
 export function MpnField({ part }: PartProps) {
   const device = part.deviceId ? getDevice(part.deviceId) : undefined;
   if (device?.source.kind === "datasheet") {
+    if (deviceSourcingIssue(part)?.field === "sourcing.mpn") {
+      return <RestoreMpn part={part} device={device} />;
+    }
     return (
       <label>
         MPN
-        <input readOnly value={part.sourcing?.mpn ?? device.source.mpn} />
+        <input readOnly value={device.source.mpn} />
       </label>
     );
   }

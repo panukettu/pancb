@@ -7,6 +7,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
 import { createAppController } from "../src/bun/app-controller.ts";
+import { saveNewProject } from "../src/bun/project.ts";
 import { NetlistPanel } from "../src/mainview/panels/NetlistPanel.tsx";
 import { studio } from "../src/mainview/store.ts";
 import { generateDeviceFootprint, generateFootprint } from "../src/shared/footprints/index.ts";
@@ -80,6 +81,9 @@ async function search(query: string) {
 }
 
 async function place() {
+  await view.evaluate(
+    "new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))",
+  );
   await view.click('[aria-label="PCB viewport"]');
   await view.evaluate("window.flush()");
   const part = app.getProject().document.components.at(-1);
@@ -90,17 +94,21 @@ async function place() {
 }
 
 test.each([
-  ["TO-92", "TO-92_Vertical"],
-  ["DIP-8", "DIP-8_"],
-  ["SOIC-14", "SOIC-14_"],
-  ["DIP16", "DIP-16_"],
-  ["transistor TO 92", "TO-92_Vertical"],
-  ["sot23-6", "SOT-23-6_"],
-  ["1206 reverse", "LED_1206_Reverse"],
-  ["0603", "CHIP_0603"],
-  ["1206", "CHIP_1206"],
-  ["SOT-23-6", "SOT-23-6_"],
-])("Parts places the generic %s preset", async (query, name) => {
+  ["TO-92", "TO-92_Vertical", "Q1"],
+  ["DIP-8", "DIP-8_", "U1"],
+  ["SOIC-14", "SOIC-14_", "U1"],
+  ["DIP16", "DIP-16_", "U1"],
+  ["transistor TO 92", "TO-92_Vertical", "Q1"],
+  ["sot23-6", "SOT-23-6_", "U1"],
+  ["1206 reverse", "LED_1206_Reverse", "D1"],
+  ["0603", "CHIP_0603", "R1"],
+  ["1206", "CHIP_1206", "R1"],
+  ["SOT-23-6", "SOT-23-6_", "U1"],
+  ["radial-cap", "C_Radial_", "C1"],
+  ["molded-inductor", "L_Molded_", "L1"],
+  ["EC11", "RotaryEncoder_EC11", "ENC1"],
+  ["test-point", "TestPoint_", "TP1"],
+])("Parts places the generic %s preset with a family reference", async (query, name, ref) => {
   await search(query);
   if (query === "1206" || query === "0603") {
     expect(await text(".part-card")).toContain(query);
@@ -112,6 +120,7 @@ test.each([
   expect(await text(".hint.placement")).toContain(name);
   const component = await place();
   expect(component.value).toContain(name);
+  expect(component.ref).toBe(ref);
   expect(component.deviceId).toBeUndefined();
 });
 
@@ -417,4 +426,127 @@ test("the wizard reuses an identical generic parametric footprint without mintin
   expect(document.components).toHaveLength(2);
   expect(document.components.map((c) => c.footprintId)).toEqual([expectedId, expectedId]);
   expect(Object.keys(document.footprints)).toEqual([expectedId]);
+});
+
+test("editing an armed 0805 resistor to 0603 keeps the card, ghost and placed package together", async () => {
+  await search("0805 resistor");
+  await view.click(".part-card");
+  await open("Parts");
+  await search("0805 resistor");
+  expect(await text(".part-card[aria-pressed=true]")).toContain("0805");
+  await view.evaluate(`(() => {
+    const size = [...document.querySelectorAll(".part-options label")].find(l => l.firstChild.textContent==="size").querySelector("select");
+    size.value = "0603";
+    size.dispatchEvent(new Event("change",{bubbles:true}));
+  })()`);
+  expect(await text(".hint.placement")).toContain("0603");
+  expect(await text(".part-card[aria-pressed=true]")).toContain("0603");
+  await open("Close Parts");
+  expect(await place()).toMatchObject({
+    ref: "R1",
+    footprintId: generateDeviceFootprint("chip-resistor", { size: "0603" }).id,
+  });
+});
+
+test("clearing a pin count leaves the armed header available while typing a new count", async () => {
+  await search("header");
+  await view.click(".part-card");
+  await open("Parts");
+  const count = '.part[aria-label="Pin / socket header"] input[max="40"]';
+  await view.evaluate(`document.querySelector('${count}').select()`);
+  await view.press("Backspace");
+  expect(await text(".part-card[aria-pressed=true]")).toContain("4P");
+  await view.evaluate("document.activeElement.blur()");
+  expect(await view.evaluate(`document.querySelector('${count}').value`)).toBe("4");
+  await view.evaluate(`document.querySelector('${count}').select()`);
+  await view.type("12");
+  expect(await text(".part-card[aria-pressed=true]")).toContain("12P");
+  await open("Close Parts");
+  expect(await place()).toMatchObject({
+    ref: "J1",
+    footprintId: generateFootprint("header", { pinsPerRow: 12 }).id,
+  });
+});
+
+async function editSpec(label: string, value: string) {
+  const found = await view.evaluate(`(() => {
+    const field = [...document.querySelectorAll(".specs label")].find(l=>l.textContent === "${label}")?.querySelector("input");
+    field?.focus();
+    field?.select();
+    return !!field;
+  })()`);
+  expect(found, label).toBe(true);
+  await view.type(value);
+  await view.evaluate("document.activeElement.blur()");
+  await view.evaluate("window.flush()");
+}
+
+test("Specs edits reference and value on the selected part through undo, redo and reopen", async () => {
+  await search("0805 resistor");
+  await view.click(".part-card");
+  await place();
+  await view.click(".specs summary");
+  await editSpec("Ref", "R47");
+  await editSpec("Value", "10k 1%");
+  expect(await text(".context .badge")).toBe("R47 · 10k 1%");
+  await open("Undo");
+  expect(await text(".context .badge")).toBe("R47 · resistor");
+  await open("Redo");
+  await view.evaluate("window.flush()");
+  const { document } = await reopen("Editable");
+  expect(document.components[0]).toMatchObject({
+    ref: "R47",
+    value: "10k 1%",
+    deviceId: "chip-resistor",
+  });
+});
+
+test("Specs rejects a different order code but accepts a description on a fixed device", async () => {
+  await search("SN74HC595DR");
+  await view.click(".part-card");
+  await place();
+  await view.click(".specs summary");
+  await editSpec("Value", "SN74HC164DR");
+  expect(await text("[role=alert]")).toContain("SN74HC164DR");
+  expect(app.getProject().document.components[0]?.value).toBe("SN74HC595DR");
+  await editSpec("Value", "LED driver");
+  expect(app.getProject().document.components[0]).toMatchObject({
+    value: "LED driver",
+    sourcing: { mpn: "SN74HC595DR" },
+  });
+});
+
+test("Specs repairs conflicting saved sourcing without losing the LCSC selection", async () => {
+  await search("SN74HC595DR");
+  await view.click(".part-card");
+  await place();
+  const doc = structuredClone(app.getProject().document);
+  const part = doc.components[0]!;
+  part.sourcing = { ...part.sourcing, mpn: "SN74HC164DR", lcsc: "C123" };
+  part.value = "LED driver";
+  const dir = join(root, "Repair");
+  saveNewProject(dir, doc);
+  app.openProject(dir);
+  await view.navigate(server.url.href);
+  await open("Items");
+  await view.evaluate(`document.querySelector('[title^="Focus U1 ·"]').click()`);
+  await open("Close Items");
+  await view.click(".specs summary");
+  expect(await text(".specs")).toContain("Restore SN74HC595DR");
+  await view.click(".specs button");
+  await view.evaluate("window.flush()");
+  expect(app.getProject().document.components[0]).toMatchObject({
+    value: "LED driver",
+    sourcing: { mpn: "SN74HC595DR", lcsc: "C123" },
+  });
+});
+
+test("Specs keeps the previous reference when the new one collides", async () => {
+  await placeVariant("74hc595 soic16", "SN74HC595DR", 470);
+  await open("Parts");
+  await placeVariant("sn74hc595d soic16", "SN74HC595D", 650);
+  await view.click(".specs summary");
+  await editSpec("Ref", "u1");
+  expect(await text("[role=alert]")).toContain("Reference collision");
+  expect(app.getProject().document.components.map((c) => c.ref)).toEqual(["U1", "U2"]);
 });

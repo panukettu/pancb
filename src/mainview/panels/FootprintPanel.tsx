@@ -103,19 +103,7 @@ export function Parameter({ spec, value, change }: ParameterProps) {
     return <Toggle label={key} value={Boolean(value)} change={change} />;
   }
   if (spec.kind === "number") {
-    return (
-      <label>
-        {key}
-        <input
-          type="number"
-          step={spec.multipleOf ?? "any"}
-          min={spec.min}
-          max={spec.max}
-          defaultValue={Number(value)}
-          onChange={(e) => change(e.target.valueAsNumber)}
-        />
-      </label>
-    );
+    return <NumberParameter spec={spec} value={value} change={change} />;
   }
   return (
     <TextField
@@ -123,6 +111,31 @@ export function Parameter({ spec, value, change }: ParameterProps) {
       value={String(value)}
       change={(v) => change(v.split(/[ ,]+/u).filter(Boolean))}
     />
+  );
+}
+interface NumberProps extends ParameterProps {
+  spec: Extract<ParamSpec, { kind: "number" }>;
+}
+function NumberParameter({ spec, value, change }: NumberProps) {
+  return (
+    <label>
+      {spec.key}
+      <input
+        type="number"
+        step={spec.multipleOf ?? "any"}
+        min={spec.min}
+        max={spec.max}
+        defaultValue={Number(value)}
+        onChange={({ currentTarget: input }) => {
+          if (input.value && input.validity.valid) {
+            change(input.valueAsNumber);
+          }
+        }}
+        onBlur={({ currentTarget: input }) => {
+          input.value = String(value);
+        }}
+      />
+    </label>
   );
 }
 interface DraftProps {

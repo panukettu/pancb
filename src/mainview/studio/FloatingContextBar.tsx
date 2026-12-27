@@ -8,7 +8,7 @@ import type {
   ComponentInstance,
   Point2D,
 } from "../../types.ts";
-import { Field, MpnField, TextField, Toggle } from "../panels/InspectorPanel.tsx";
+import { Field, MpnField, PartIdentity, TextField, Toggle } from "../panels/InspectorPanel.tsx";
 import { pinNames } from "../schematic/symbols.ts";
 import { attempt, togglePan, useStudioStore } from "../store.ts";
 import { manipulator, moveOps } from "../viewport/hit-test.ts";
@@ -302,6 +302,7 @@ function Specs({ part, doc }: PartProps & DocProps) {
           }
           change={(v) => patch(part, { jlcpcbRotationOverrideDeg: v })}
         />
+        <PartIdentity part={part} />
         <TextField
           label="LCSC"
           value={sourcing.lcsc ?? ""}

@@ -1,4 +1,4 @@
-import { memo, useMemo, useState } from "react";
+import { memo, useState } from "react";
 
 import type {
   FootprintParams,
@@ -215,10 +215,11 @@ interface BrowserFilter {
   group: PartFilter;
   query: string;
 }
-function Results({ category, group, query }: BrowserFilter) {
-  const rawPlacement = useShell((s) => s.placement);
+function browse(filter: BrowserFilter) {
+  const { category, group, query } = filter;
+  const rawPlacement = shellState().placement;
   const placement = rawPlacement?.kind === "part" ? rawPlacement : null;
-  const matches = useMemo(() => searchParts(category, group, query), [category, group, query]);
+  const matches = searchParts(category, group, query);
   const active = matches.find(
     (c) =>
       c.family.id === placement?.footprint.family &&
@@ -227,6 +228,11 @@ function Results({ category, group, query }: BrowserFilter) {
   );
   const ordered =
     active && !query.trim() ? [active, ...matches.filter((c) => c !== active)] : matches;
+  return { filter, ordered, active };
+}
+
+function Results({ ordered, active }: ReturnType<typeof browse>) {
+  const placement = useShell((s) => (s.placement?.kind === "part" ? s.placement : undefined));
   return (
     <>
       {ordered.map((card) => {
@@ -239,11 +245,11 @@ function Results({ category, group, query }: BrowserFilter) {
             category={card.category}
             device={card.device}
             initial={armed?.params ?? card.params}
-            placement={armed ?? undefined}
+            placement={armed}
           />
         );
       })}
-      {!matches.length && <p>No matches</p>}
+      {!ordered.length && <p>No matches</p>}
     </>
   );
 }
@@ -291,15 +297,17 @@ function Filters({ category, group, query, change }: FilterProps) {
 }
 
 export function VisualPartsDock() {
-  const [filter, setFilter] = useState<BrowserFilter>(() => ({
-    category: initialCategory(),
-    group: "All",
-    query: "",
-  }));
+  const [results, setResults] = useState(() =>
+    browse({
+      category: initialCategory(),
+      group: "All",
+      query: "",
+    }),
+  );
   return (
     <Sheet title="Parts">
-      <Filters {...filter} change={setFilter} />
-      <Results {...filter} />
+      <Filters {...results.filter} change={(next) => setResults(browse(next))} />
+      <Results {...results} />
       <Tools />
     </Sheet>
   );

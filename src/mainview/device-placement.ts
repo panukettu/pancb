@@ -10,7 +10,7 @@ import {
   sameBoardItem,
   type DevicePlacementOptions,
 } from "../shared/model/index.ts";
-import { catalogPlacementOps, type CatalogMatch } from "../shared/parts.ts";
+import { catalogPlacementOps, rawPartPrefix, type CatalogMatch } from "../shared/parts.ts";
 import type { BoardDocument, BoardOp, BoardSide, EmbeddedFootprint } from "../types.ts";
 import { message } from "./store.ts";
 
@@ -63,13 +63,12 @@ export function embedFootprintOps(
   reuseParametric = false,
 ): BoardOp[] {
   const existing = Object.hasOwn(doc.footprints, fp.id) ? doc.footprints[fp.id] : undefined;
+  const prefix = rawPartPrefix(fp);
   if (canReuseParametric(existing, fp, reuseParametric) && existing) {
-    return [
-      { op: "add-component", component: createComponent(doc, existing, { prefix: "U", side }) },
-    ];
+    return [{ op: "add-component", component: createComponent(doc, existing, { prefix, side }) }];
   }
   const footprint = existing ? { ...fp, id: crypto.randomUUID() } : fp;
-  const component = createComponent(doc, footprint, { prefix: "U", side });
+  const component = createComponent(doc, footprint, { prefix, side });
   return [
     { op: "upsert-footprint", footprint },
     { op: "add-component", component },
