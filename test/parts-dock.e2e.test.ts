@@ -191,26 +191,39 @@ async function placeVariant(query: string, mpn: string, x: number) {
 }
 
 test("package-qualified searches retain the TI shift register and leadformed onsemi transistor on reopen", async () => {
-  await placeVariant("74hc595 soic16", "SN74HC595D", 500);
+  await placeVariant("74hc595 soic16", "SN74HC595DR", 470);
   await open("Parts");
-  await placeVariant("2n3904 to-92 wide", "2N3904TA", 780);
+  await placeVariant("sn74hc595d soic16", "SN74HC595D", 650);
+  await open("Parts");
+  await placeVariant("2n3904 to-92 wide", "2N3904TA", 830);
   const { document } = await reopen("Register");
+  const register = generateDeviceFootprint("ti-sn74hc595dr");
+  const transistor = generateDeviceFootprint("onsemi-2n3904ta");
   expect(document.components).toMatchObject([
     {
       ref: "U1",
+      value: "SN74HC595DR",
+      deviceId: "ti-sn74hc595dr",
+      sourcing: { manufacturer: "Texas Instruments", mpn: "SN74HC595DR" },
+      footprintId: register.id,
+    },
+    {
+      ref: "U2",
       value: "SN74HC595D",
       deviceId: "ti-sn74hc595d",
       sourcing: { manufacturer: "Texas Instruments", mpn: "SN74HC595D" },
-      footprintId: "soic-16-3.9x9.9mm-p1.27mm-n",
+      footprintId: register.id,
     },
     {
       ref: "Q1",
       value: "2N3904",
       deviceId: "onsemi-2n3904ta",
       sourcing: { manufacturer: "onsemi", mpn: "2N3904TA" },
-      footprintId: "to-92-wide-vertical-n",
+      footprintId: transistor.id,
     },
   ]);
+  expect(document.footprints[register.id]?.pads).toEqual(register.pads);
+  expect(document.footprints[transistor.id]?.pads).toEqual(transistor.pads);
   expect(await text('[data-ref="U1"] [data-pin="11"]')).toContain("SRCLK");
   expect(await text('[data-ref="Q1"] [data-pin="1"]')).toContain("E");
   expect(await text('[data-ref="Q1"] [data-pin="3"]')).toContain("C");
@@ -264,21 +277,34 @@ test("Devices includes board maps and applies an unlocked size from search", asy
   });
 });
 
-test("Parts places the polarized DO-41 board map alongside manufacturer and raw search hits", async () => {
-  await search("DO-41");
-  const card = '.part[aria-label^="DO-41 axial diode"] .part-card';
-  expect(await text(card)).toContain("Board map");
-  await view.evaluate(`document.querySelector('${card}').scrollIntoView({block:"center"})`);
-  await view.click(card, { timeout: 2000 });
-  const diode = await place();
-  expect(diode).toMatchObject({ deviceId: "diode-do-41-k1", ref: "D1" });
-  expect(diode.sourcing).toBeUndefined();
-  const fp = app.getProject().document.footprints[diode.footprintId]!;
-  expect(fp.pads).toMatchObject([
-    { number: "1", shape: "rect", x: -5.08, drillMm: 1.1 },
-    { number: "2", shape: "circle", x: 5.08, drillMm: 1.1 },
-  ]);
-});
+test.each([
+  ["DO-35", "1N4148-TAP", 0.75],
+  ["DO-41", "1N4007G", 1.1],
+] as const)(
+  "Parts offers only sized %s results and places the polarized board map",
+  async (pkg, mpn, drillMm) => {
+    await search(pkg);
+    expect(await text(".sheet")).toContain(mpn);
+    const specs = await view.evaluate<string[]>(
+      '[...document.querySelectorAll(".part-card .dock-spec")].map(s=>s.textContent)',
+    );
+    for (const spec of specs) {
+      expect(spec).toContain(pkg);
+    }
+    const card = `.part[aria-label^="${pkg} axial diode"] .part-card`;
+    expect(await text(card)).toContain("Board map");
+    await view.evaluate(`document.querySelector('${card}').scrollIntoView({block:"center"})`);
+    await view.click(card, { timeout: 2000 });
+    const diode = await place();
+    expect(diode).toMatchObject({ deviceId: `diode-${pkg.toLowerCase()}-k1`, ref: "D1" });
+    expect(diode.sourcing).toBeUndefined();
+    const fp = app.getProject().document.footprints[diode.footprintId]!;
+    expect(fp.pads).toMatchObject([
+      { number: "1", shape: "rect", x: -5.08, drillMm },
+      { number: "2", shape: "circle", x: 5.08, drillMm },
+    ]);
+  },
+);
 
 test("the wizard previews and embeds a device with fixed lands", async () => {
   await view.evaluate(
@@ -314,10 +340,10 @@ test("searching another size while armed offers the new package", async () => {
   await search("resistor 1206");
   await view.click(".part-card");
   expect(await text(".hint.placement")).toContain("1206");
-  expect(await place()).toMatchObject({
-    deviceId: "chip-resistor",
-    footprintId: "chip-1206-3216metric-n",
-  });
+  const expected = generateDeviceFootprint("chip-resistor", { size: "1206" });
+  const resistor = await place();
+  expect(resistor).toMatchObject({ deviceId: "chip-resistor", footprintId: expected.id });
+  expect(app.getProject().document.footprints[resistor.footprintId]?.pads).toEqual(expected.pads);
 });
 
 test("a compact dock can arm a named part", async () => {

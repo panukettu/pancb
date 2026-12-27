@@ -251,22 +251,25 @@ function familyHit(entry: SearchEntry, phrase: string): FootprintSearchHit | und
       score: 3,
     };
   }
-  return matchFamily(entry, phrase, token);
-}
-
-function matchFamily(entry: SearchEntry, phrase: string, token: string) {
-  const { id: familyId, label } = entry.family;
   const numbered = numberedPackage(token);
-  if (numbered?.["id"] === familyId && entry.family.params.some((s) => s.key === "pins")) {
-    const pins = pinVariant(entry.family, Number(numbered["count"]));
+  if (numbered?.["id"] === familyId && family.params.some((s) => s.key === "pins")) {
+    const pins = pinVariant(family, Number(numbered["count"]));
     return pins && { familyId, label: `${label}-${numbered["count"]}`, params: pins, score: 3 };
   }
+  return matchFamily(entry, phrase);
+}
+
+function matchFamily(entry: SearchEntry, phrase: string) {
+  const { id: familyId, label } = entry.family;
   const params = matchWords(entry, phrase);
   if (!params) {
     return undefined;
   }
   const values = Object.values(params);
-  const score = phrase === familyId ? 3 : Number(values.length > 0) + 1;
+  const words = phrase.split(" ");
+  const familyPitch =
+    words.length === 2 && words.includes(familyId) && params["pitch"] !== undefined;
+  const score = phrase === familyId || familyPitch ? 3 : Number(values.length > 0) + 1;
   return { familyId, label: [label, ...values].join(" "), params, score };
 }
 
