@@ -884,6 +884,76 @@ test("IPC records locate rotated lands and the plated mounting hole in fixed col
   expect(lines.every((l) => l.length === 80)).toBe(true);
 });
 
+function bridges(contour: Point2D[]) {
+  const edges = contour.slice(1).map((end, i) => ({ start: contour[i]!, end }));
+  const pairs = [];
+  for (const { start, end } of edges) {
+    expect(start).not.toEqual(end);
+    if (start.x >= end.x || start.y !== end.y) continue;
+    const reverse = edges.filter(
+      (e) =>
+        e.start.x === end.x && e.end.x === start.x && e.start.y === end.y && e.end.y === start.y,
+    );
+    if (reverse.length) {
+      expect(reverse).toHaveLength(1);
+      pairs.push([start.x, end.x, start.y]);
+    }
+  }
+  return pairs;
+}
+
+interface CutInCase {
+  label: string;
+  notch: Point2D[];
+  holes: Point2D[][];
+  cuts: number[][];
+  area: number;
+}
+
+const alignedHole = [p(15, 10), p(20, 10), p(20, 15), p(15, 15)];
+const cutInCases: CutInCase[] = [
+  {
+    label: "a notch wall",
+    notch: [p(5, 0), p(5, 10), p(10, 10), p(10, 0)],
+    holes: [alignedHole],
+    cuts: [[10, 15, 10]],
+    area: 525,
+  },
+  {
+    label: "an aligned hole edge",
+    notch: [],
+    holes: [alignedHole, [p(5, 2), p(10, 2), p(10, 10), p(5, 10)]],
+    cuts: [
+      [0, 5, 2],
+      [10, 15, 10],
+    ],
+    area: 535,
+  },
+  {
+    label: "a tangent vertex",
+    notch: [p(5, 0), p(8, 10), p(11, 0)],
+    holes: [alignedHole],
+    cuts: [[8, 15, 10]],
+    area: 545,
+  },
+];
+test.each(cutInCases)(
+  "Gerber cut-ins stop at $label in both windings",
+  ({ notch, holes, cuts, area }) => {
+    const outline = [p(0, 0), ...notch, p(30, 0), p(30, 20), p(0, 20)];
+    for (const points of [outline, outline.toReversed()]) {
+      const files = emitGerberLayers(createEmptyBoard("Cuts"), {
+        artLayers: [{ layer: "F.Cu", polarity: "dark", points, holes }],
+      });
+      const regions = parseGerber(files["Cuts.GTL"]!).regions;
+      expect(regions).toHaveLength(1);
+      const contour = regions[0]!.contours[0]!;
+      expect(bridges(contour).toSorted()).toEqual(cuts.toSorted());
+      expect(polygonArea(contour)).toBe(area);
+    }
+  },
+);
+
 test("Gerber cut-ins subtract same-direction holes from externally supplied artwork", () => {
   const points = [p(20, 5), p(30, 5), p(30, 10), p(20, 10)];
   const holes = [[p(22, 6), p(25, 6), p(25, 8), p(22, 8)]];

@@ -7,6 +7,8 @@ import {
   createEmptyBoard,
   createStarterTemplate,
   localToBoard,
+  pointInPolygon,
+  polygonArea,
 } from "../src/shared/model/index.ts";
 import type { ComponentInstance } from "../src/types.ts";
 
@@ -18,12 +20,17 @@ function child(node: SExpr[], tag: string) {
   return children(node, tag)[0]!;
 }
 
-function exportMic(side: ComponentInstance["side"], rotDeg: number) {
+function micBoard(side: ComponentInstance["side"], rotDeg: number) {
   const template = createStarterTemplate("voice-mic-amp");
   const mic = template.components.find((c) => c.ref === "MK1")!;
   const doc = createEmptyBoard("Mic");
   doc.footprints[mic.footprintId] = template.footprints[mic.footprintId]!;
   doc.components.push({ ...mic, side, rotDeg, pinNets: {} });
+  return doc;
+}
+
+function exportMic(side: ComponentInstance["side"], rotDeg: number) {
+  const doc = micBoard(side, rotDeg);
   const { files } = buildFabPackage(doc, {
     target: "generic",
     drcErrors: runDrc(doc).errors,
@@ -34,6 +41,40 @@ function exportMic(side: ComponentInstance["side"], rotDeg: number) {
   const paste = side === "top" ? "Mic.GTP" : "Mic.GBP";
   return { fp: child(board, "footprint"), gerber: parseGerber(decoder.decode(files[paste])) };
 }
+
+test.each([
+  ["top", "GTS", 0.05],
+  ["bottom", "GBP", -0.05],
+] as const)("the %s %s film offsets both rims of an INMP441 annulus", (side, ext, margin) => {
+  const doc = micBoard(side, 37);
+  const mic = doc.components[0]!;
+  const fp = doc.footprints[mic.footprintId]!;
+  const ring = fp.pads.find((pad) => pad.number === "5")!;
+  doc.footprints[fp.id] = {
+    ...fp,
+    pads: [
+      {
+        ...ring,
+        layers: ["F.Cu", "F.Mask", "F.Paste"],
+        maskExpandMm: margin,
+        pasteMarginMm: margin,
+      },
+    ],
+    graphics: [],
+  };
+  const { files } = buildFabPackage(doc, { target: "generic", drcErrors: 0 });
+  const film = parseGerber(new TextDecoder().decode(files[`Mic.${ext}`]));
+  const center = localToBoard({ x: -1.29, y: 0 }, mic);
+  const contours = film.regions.flatMap((r) => r.contours);
+  const inner = 0.48 - margin;
+  const outer = 0.78 + margin;
+  for (const r of [0, inner - 0.01, inner + 0.01, outer - 0.01, outer + 0.01]) {
+    const probe = { x: center.x + r, y: center.y };
+    expect(contours.some((path) => pointInPolygon(probe, path))).toBe(r > inner && r < outer);
+  }
+  expect(contours).toHaveLength(1);
+  expect(polygonArea(contours[0]!)).toBeCloseTo(Math.PI * (outer ** 2 - inner ** 2), 2);
+});
 
 function boardPoint(fp: SExpr[], point: SExpr[]) {
   const [, x, y, angle] = child(fp, "at");

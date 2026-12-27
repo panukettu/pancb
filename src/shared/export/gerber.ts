@@ -12,8 +12,8 @@ import type {
 import { fromPaths64, offsetPaths, polygonsWithHoles, toPaths64 } from "../art/geometry.ts";
 import { compileAllArt } from "../art/recipes.ts";
 import { textGeometryPolygons } from "../art/typography.ts";
-import { polygonArea, signedArea, slotLands } from "../model/geometry.ts";
-import { getBoardCopper } from "../routing/connectivity.ts";
+import { pointInPolygon, polygonArea, signedArea, slotLands } from "../model/geometry.ts";
+import { getBoardCopper, padShape } from "../routing/connectivity.ts";
 import { circleThrough, closedEdges, transform } from "./dxf-svg.ts";
 import { padsOf, placedLayer } from "./excellon.ts";
 
@@ -101,10 +101,11 @@ function leftmost(points: Point2D[]): VoidRing {
 }
 
 function rayHit(a: Point2D, b: Point2D, p: Point2D) {
-  if (a.y > p.y === b.y > p.y) {
+  if (p.y < Math.min(a.y, b.y) || p.y > Math.max(a.y, b.y)) {
     return -Infinity;
   }
-  const x = a.x + ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y);
+  const x =
+    a.y === b.y ? Math.max(a.x, b.x) : Math.round(a.x + ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y));
   return x <= p.x ? x : -Infinity;
 }
 
@@ -112,8 +113,8 @@ function joinHole(path: Point2D[], hole: VoidRing) {
   let x = -Infinity;
   let index = 0;
   for (const [i, b] of path.entries()) {
-    const a = path[i - 1] ?? b;
-    const hit = rayHit(a, b, hole.first);
+    const a = path[i - 1];
+    const hit = a ? rayHit(a, b, hole.first) : -Infinity;
     if (hit > x) {
       x = hit;
       index = i;
@@ -128,18 +129,17 @@ function joinHole(path: Point2D[], hole: VoidRing) {
 
 // RS-274X unions separate contours. Retrace the bridge exactly to leave the hole unpainted.
 function cutIns(points: Point2D[], holes: Point2D[][]) {
-  let path = close(points);
-  if (!holes.length) {
-    return path;
-  }
+  const [outer = [], ...voids] = toPaths64([points, ...holes]);
+  let path = close(outer);
   const winding = Math.sign(signedArea(path));
-  const rings = holes
+  const rings = voids
     .map((hole) => leftmost(Math.sign(signedArea(hole)) === winding ? hole.toReversed() : hole))
     .toSorted((a, b) => a.first.x - b.first.x);
   for (const hole of rings) {
     path = joinHole(path, hole);
   }
-  return path;
+  const unique = path.filter((p, i) => p.x !== path[i - 1]?.x || p.y !== path[i - 1]?.y);
+  return fromPaths64([unique])[0] ?? [];
 }
 
 class Plot {
@@ -198,6 +198,12 @@ class Plot {
     this.path(cutIns(points, holes));
     this.body.push("G37*");
     this.set("dark");
+  }
+
+  regions(paths: Point2D[][], polarity: Polarity = "dark") {
+    for (const { outer, holes } of polygonsWithHoles(paths, false)) {
+      this.region(outer, polarity, holes);
+    }
   }
 
   file(fn: string) {
@@ -282,18 +288,6 @@ interface Pour {
   filled: boolean;
 }
 
-function inside(path: Point2D[], p: Point2D) {
-  let odd = false;
-  let a = path.at(-1);
-  for (const b of path) {
-    if (a && Number.isFinite(rayHit(a, b, p))) {
-      odd = !odd;
-    }
-    a = b;
-  }
-  return odd;
-}
-
 function drawPour(plot: Plot, paths: Point2D[][]) {
   const sorted = paths
     .map((path) => ({ path, area: polygonArea(path) }))
@@ -304,7 +298,7 @@ function drawPour(plot: Plot, paths: Point2D[][]) {
     if (!p) {
       throw new Error("Empty copper ring");
     }
-    const parent = rings.findLast((other) => other.area > area && inside(other.path, p));
+    const parent = rings.findLast((other) => other.area > area && pointInPolygon(p, other.path));
     if (parent?.filled) {
       parent.holes.push(path);
     }
@@ -435,11 +429,9 @@ function drawPad(plot: Plot, p: Pad, layer: BoardLayer) {
 }
 
 function polygonPad(plot: Plot, p: Pad, margin: number) {
-  const outline = toPaths64([p.polygon ?? []]);
+  const outline = padShape(p);
   const paths = margin === 0 ? outline : offsetPaths(outline, margin);
-  for (const points of fromPaths64(paths)) {
-    plot.region(points.map((pt) => transform(pt, p, p.rotDeg)));
-  }
+  plot.regions(fromPaths64(paths).map((ring) => ring.map((pt) => transform(pt, p, p.rotDeg))));
 }
 
 function padImage(plot: Plot, p: Pad, paste: boolean, w: number, h: number) {
@@ -485,9 +477,7 @@ function graphicText(plot: Plot, g: FootprintGraphic, c: ComponentInstance) {
   const paths = polygons.map((path) =>
     path.map((p) => transform(p, c, c.rotDeg, c.side === "bottom")),
   );
-  for (const { outer, holes } of polygonsWithHoles(paths, false)) {
-    plot.region(outer, "dark", holes);
-  }
+  plot.regions(paths);
 }
 
 function graphicPoints(g: FootprintGraphic) {
@@ -573,9 +563,7 @@ function clipSilk(plot: Plot, doc: BoardDocument, layer: BoardLayer) {
   );
   for (const item of pads) {
     const gap = Math.max(doc.rules.minSilkToPadMm, item.pad?.maskExpandMm ?? 0);
-    for (const path of fromPaths64(offsetPaths(item.paths, gap))) {
-      plot.region(path, "clear");
-    }
+    plot.regions(fromPaths64(offsetPaths(item.paths, gap)), "clear");
   }
 }
 
