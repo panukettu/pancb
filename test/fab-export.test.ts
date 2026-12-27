@@ -819,6 +819,61 @@ function ipcLines(doc: BoardDocument) {
   return decoder.decode(files["Dial.ipc"]).split("\r\n").filter(Boolean);
 }
 
+test("IPC refuses colliding long references instead of assigning both contacts to one part", () => {
+  const doc = dial();
+  component(doc, "U1").ref = "HEADER1";
+  component(doc, "U2").ref = "HEADER2";
+  expect(() => ipcLines(doc)).toThrow(/IPC-D-356A.*HEADER1.*reference.*6/i);
+});
+
+test.each([
+  ["U1", "12345", /U1.*12345.*pin.*4/i],
+  ["VIA", "1", /VIA.*reserved/i],
+  ["U 1", "1", /U 1.*reference.*ASCII/i],
+] as const)("IPC refuses ambiguous contact %s pin %s", (ref, number, problem) => {
+  const doc = dial();
+  component(doc, "U1").ref = ref;
+  doc.footprints["SOT-23"]!.pads[0]!.number = number;
+  expect(() => ipcLines(doc)).toThrow(problem);
+});
+
+test("IPC keeps both physical SMD contacts with the same full reference, pin and net", () => {
+  const doc = dial();
+  doc.stackup.layers = 4;
+  Object.assign(component(doc, "U1"), { ref: "HEADER", pinNets: { A123: "gnd" } });
+  Object.assign(doc.footprints["SOT-23"]!.pads[0]!, {
+    number: "A123",
+    layers: ["F.Cu", "B.Cu", "F.Mask", "B.Mask"],
+  });
+  const records = ipcLines(doc).filter((l) => l.slice(20, 26) === "HEADER");
+  expect(records.map((l) => l.slice(38, 41)).sort()).toEqual(["A01", "A04"]);
+  for (const line of records) {
+    expect(line).toHaveLength(80);
+    expect(line.slice(0, 38)).toBe("327GND              HEADER-A123       ");
+    expect(line.slice(41, 57)).toBe("X+003937Y+007480");
+    expect(line.slice(72, 74)).toBe("S0");
+  }
+});
+
+test("an oversized IPC slot names the failing field and still exports as plated G85 with IPC off", () => {
+  const doc = dial();
+  const slot = { id: "shield-tab", start: p(5, 5), end: p(35, 5), widthMm: 1, plated: true };
+  doc.board.slots.push(slot);
+  expect(() => ipcLines(doc)).toThrow(
+    /IPC-D-356A.*slot shield-tab.*X size.*31\.6.*25\.39746.*disable IPC/i,
+  );
+  component(doc, "U1").ref = "HEADER1";
+  const { zipBytes } = buildFabPackage(doc, {
+    target: "generic",
+    drcErrors: 0,
+    includeIpc356: false,
+  });
+  expect(unzipSync(zipBytes)["Dial.ipc"]).toBeUndefined();
+  expect(inspectFabZip(zipBytes).drills["Dial-PTH.drl"]?.slots).toMatchObject([
+    { start: slot.start, end: slot.end, widthMm: 1 },
+  ]);
+});
+
 test("IPC aliases retain distinct nets on pads and vias without shadowing a short name", () => {
   const doc = dial();
   const names = ["shared_prefix_001", "shared_prefix_002", "N0001", "N/C", "A B", "A_B"];

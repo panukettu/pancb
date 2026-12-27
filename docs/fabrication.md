@@ -28,9 +28,20 @@ Check plated drills against their lands and verify slot ends, non-plated holes a
 
 ## Electrical test
 
-The optional `.ipc` file uses 80-column IPC-D-356A records in 0.0001 inch units. It includes component copper pads, through vias, plated mounting holes and plated board slots. For a slot, the through-hole record gives the tool diameter, land dimensions, center and rotation. Use the Excellon G85 move for the exact tool path. Long or conflicting signal names use five-character `NNAME` aliases. The source name field holds up to 58 characters. Longer names stop IPC export. Characters outside printable ASCII become underscores.
+The optional `.ipc` file targets [IPC-D-356A](https://webstore.ansi.org/standards/ipc/ipc356a1998) with 80-column records in 0.0001 inch units. Surface contacts get a separate `327` record for each copper layer. On a four-layer board a two-sided SMD pad has both `A01` and `A04` records with the same reference, pin and net. Plated through pads, through vias, plated mounting holes and plated board slots use `317` with `A00`.
 
-Rotation follows the [IPC-D-356A test record field table](https://web.pa.msu.edu/hep/atlas/l1calo/hub/hardware/components/circuit_board/ipc_356a_net_list.pdf#page=5), counterclockwise from above after bottom-side mirroring. Check an angled rectangular land in the receiving tester because [KiCad’s exporter](https://gitlab.com/kicad/code/kicad/-/blob/master/pcbnew/exporters/export_d356.cpp) negates pad orientation. The mask field in columns 73–74 identifies covered sides.
+| Field                             | PanCB export limit                                                                           |
+| --------------------------------- | -------------------------------------------------------------------------------------------- |
+| Reference, columns 21–26          | Up to six printable ASCII characters without spaces. `VIA` is reserved for vias.             |
+| Pin, columns 28–31                | Up to four printable ASCII characters without spaces. An unnamed contact is a mid-net point. |
+| Drill diameter and X/Y land sizes | Four digits each, up to 25.39746 mm after rounding                                           |
+| X/Y position                      | Six digits per axis plus a sign, up to ±2539.99746 mm after rounding                         |
+
+If a value cannot fit, PanCB stops the requested export and identifies the field. Correct the item or turn off IPC in **All export options** to generate the other files. The IPC slot record describes the tool diameter, land dimensions, center and rotation. The limit includes the copper ring at both ends, so a 30 mm plated slot exceeds the field. Use the plated Excellon G85 move for the exact tool path.
+
+Long or conflicting signal names use five-character `NNAME` aliases. The source name field holds up to 58 characters. Longer names stop IPC export. Characters outside printable ASCII in signal names become underscores.
+
+Rotation follows the [Genesis IPC-D-356A field table](https://web.pa.msu.edu/hep/atlas/l1calo/hub/hardware/components/circuit_board/ipc_356a_net_list.pdf#page=5), counterclockwise from above after bottom-side mirroring. Check an angled rectangular land in the receiving tester because [KiCad’s exporter](https://gitlab.com/kicad/code/kicad/-/blob/master/pcbnew/exporters/export_d356.cpp) negates pad orientation. The mask field in columns 73–74 identifies covered sides.
 
 ## Assembly
 
