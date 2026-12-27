@@ -17,6 +17,7 @@ import {
   useCircuitSelection,
   useStudioStore,
   visibleSelection,
+  type StudioState,
 } from "../store.ts";
 import type { ActiveSelectionTarget, HoverTarget, RouteSessionHint } from "../viewport/types.ts";
 import { FabDock } from "./FabDock.tsx";
@@ -110,31 +111,36 @@ function DrcScheduler() {
   }, [doc]);
   return null;
 }
-function viewportDrc(
-  state: ReturnType<typeof studio.getState>,
-  fallback: ReturnType<typeof emptyDrc>,
-) {
+function viewportDoc(state: StudioState) {
+  return !state.pendingProposal && state.liveDraft
+    ? state.liveDraft.document
+    : state.project.document;
+}
+function viewportDrc(state: StudioState) {
   if (state.pendingProposal) {
-    return state.draftReview?.drcAfter ?? state.drc ?? fallback;
+    return state.draftReview?.drcAfter ?? state.drc;
   }
   if (state.liveDraft) {
-    return state.liveDraft.drc.status === "ready" ? state.liveDraft.drc.report : fallback;
+    return state.liveDraft.drc.status === "ready" ? state.liveDraft.drc.report : null;
   }
-  return state.drc ?? fallback;
+  return state.drc;
 }
 
 function useViewportBoard() {
-  const state = useStudioStore();
+  const doc = useStudioStore(viewportDoc);
+  const drc = useStudioStore(viewportDrc);
+  const proposal = useStudioStore((s) => s.pendingProposal);
+  const readOnly = useStudioStore((s) => Boolean(s.liveDraft && !s.pendingProposal));
+  const selection = useStudioStore((s) => visibleSelection(s).selection);
   const { selected, removedFrom } = useCircuitSelection();
-  const { selection, focus: focusPoint } = visibleSelection(state);
-  const { liveDraft, pendingProposal: proposal, activeLayer } = state;
-  const doc = !proposal && liveDraft ? liveDraft.document : state.project.document;
+  const activeLayer = useStudioStore((s) => s.activeLayer);
+  const focusPoint = useStudioStore((s) => visibleSelection(s).focus);
   const fallbackDrc = useMemo(() => emptyDrc(doc), [doc]);
   return {
     doc,
-    drc: viewportDrc(state, fallbackDrc),
+    drc: drc ?? fallbackDrc,
     proposal,
-    readOnly: Boolean(liveDraft && !proposal),
+    readOnly,
     selection,
     padNumber: selected.padNumber,
     netId: selected.netId,

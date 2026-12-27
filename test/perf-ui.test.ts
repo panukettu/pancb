@@ -214,6 +214,179 @@ test("useStudioStore selectors isolate component renders and skip redundant star
   }
 });
 
+interface ViewportSnapshot {
+  renders: number;
+  readOnly: boolean;
+  hasDraftNet: boolean;
+  drcErrors: number;
+}
+
+interface LiveDraftViewportReport {
+  mount: ViewportSnapshot;
+  afterPreview: ViewportSnapshot;
+  afterDockSwitch: ViewportSnapshot;
+  afterDraftDrc: ViewportSnapshot;
+  afterFreeze: ViewportSnapshot & { hasProposal: boolean };
+}
+
+test("viewport receives live draft and review updates while ignoring unrelated panel switches", async () => {
+  const entry = "./perf-live-draft.tsx";
+  const bundle = await Bun.build({
+    entrypoints: [entry],
+    target: "browser",
+    format: "iife",
+    define: { "process.env.NODE_ENV": '"development"' },
+    files: {
+      [entry]: `
+        import { createRoot } from "react-dom/client";
+        import { flushSync } from "react-dom";
+        import { studio } from "./src/mainview/store.ts";
+        import { StudioShell } from "./src/mainview/studio/StudioShell.tsx";
+        import { emptyDrc } from "./src/mainview/studio/view-model.ts";
+        import { applyBoardPatch, computeProposalDiff } from "./src/shared/model/index.ts";
+
+        let renders = 0;
+        let latest = null;
+        function Viewport(props) {
+          renders += 1;
+          latest = props;
+          return <canvas aria-label="PCB viewport" />;
+        }
+
+        studio.receiveDrc(emptyDrc(studio.doc));
+        const root = createRoot(document.body);
+        flushSync(() => root.render(<StudioShell Viewport={Viewport} />));
+
+        const snapshot = () => ({
+          renders,
+          readOnly: Boolean(latest.readOnly),
+          hasDraftNet: latest.doc.nets.some((n) => n.id === "NET_LIVE"),
+          drcErrors: latest.drc.errors,
+        });
+        const mount = snapshot();
+
+        const ops = [{ op: "upsert-net", net: { id: "NET_LIVE", name: "LIVE", netClass: "signal" } }];
+        const patched = applyBoardPatch(studio.doc, { baseRevision: studio.doc.revision, ops });
+        if (!patched.ok) throw new Error(patched.error);
+        const draftDoc = patched.document;
+        const project = {
+          conversationId: studio.getState().project.conversationId,
+          projectDir: studio.getState().project.projectDir,
+        };
+        const counts = {
+          components: draftDoc.components.length,
+          nets: draftDoc.nets.length,
+          routedNets: 0,
+          airwires: 0,
+          tracks: 0,
+          vias: 0,
+          zones: 0,
+          art: 0,
+          addedIds: 1,
+          movedIds: 0,
+          removedIds: 0,
+        };
+        const preview = {
+          draftId: "draft-1",
+          sessionId: "sess-1",
+          turnId: "turn-1",
+          phase: "working",
+          previewVersion: 1,
+          baseRevision: studio.doc.revision,
+          project,
+          document: draftDoc,
+          drc: { status: "pending", previewVersion: 1 },
+          counts,
+        };
+
+        flushSync(() => studio.receiveDraftEvent({ kind: "preview", preview }));
+        const afterPreview = snapshot();
+
+        flushSync(() => studio.update({ activePanel: "footprints", collapsed: false }));
+        const afterDockSwitch = snapshot();
+
+        const draftReport = { ...emptyDrc(draftDoc), errors: 3 };
+        flushSync(() =>
+          studio.receiveDraftEvent({
+            kind: "drc",
+            draftId: "draft-1",
+            previewVersion: 1,
+            report: draftReport,
+          }),
+        );
+        const afterDraftDrc = snapshot();
+
+        const proposal = computeProposalDiff(studio.doc, {
+          baseRevision: studio.doc.revision,
+          ops,
+        });
+        const reviewDrc = { ...emptyDrc(proposal.previewDoc), errors: 1 };
+        const review = {
+          reviewId: "rev-1",
+          draftId: "draft-1",
+          sessionId: "sess-1",
+          turnId: "turn-1",
+          previewVersion: 1,
+          baseRevision: studio.doc.revision,
+          project,
+          completion: "complete",
+          blockers: [],
+          proposal,
+          drcBefore: emptyDrc(studio.doc),
+          drcAfter: reviewDrc,
+        };
+        flushSync(() =>
+          studio.receiveDraftEvent({
+            kind: "frozen",
+            preview: { ...preview, phase: "review" },
+            review,
+          }),
+        );
+        const afterFreeze = {
+          ...snapshot(),
+          hasProposal: latest.proposal === proposal,
+        };
+        flushSync(() => root.unmount());
+
+        window.report = { mount, afterPreview, afterDockSwitch, afterDraftDrc, afterFreeze };
+      `,
+    },
+  });
+
+  using view = new Bun.WebView();
+  await view.navigate("about:blank");
+  const report = await view.evaluate<LiveDraftViewportReport>(
+    `(() => { ${await bundle.outputs[0]?.text()}\nreturn window.report; })()`,
+  );
+
+  expect(report.mount).toEqual({
+    renders: 1,
+    readOnly: false,
+    hasDraftNet: false,
+    drcErrors: 0,
+  });
+  expect(report.afterPreview).toEqual({
+    renders: 2,
+    readOnly: true,
+    hasDraftNet: true,
+    drcErrors: 0,
+  });
+  expect(report.afterDockSwitch).toEqual(report.afterPreview);
+  expect(report.afterDraftDrc).toEqual({
+    renders: 3,
+    readOnly: true,
+    hasDraftNet: true,
+    drcErrors: 3,
+  });
+  expect(report.afterFreeze).toEqual({
+    renders: 4,
+    readOnly: false,
+    hasProposal: true,
+    hasDraftNet: false,
+    drcErrors: 1,
+  });
+});
+
 interface ReplaceDrcReport {
   startupDrcTimers: number;
   replaceDrcTimers: number;
