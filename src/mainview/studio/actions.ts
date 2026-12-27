@@ -1,5 +1,5 @@
 import { rotatePoint } from "../../shared/art/geometry.ts";
-import { generateHangerTabFeature, importSanitizedSvg } from "../../shared/art/index.ts";
+import { hangerTabOps, importSanitizedSvg } from "../../shared/art/index.ts";
 import { contactPitch, defaultFootprint, pinCount } from "../../shared/footprints/catalog.ts";
 import {
   type FamilyGroup,
@@ -23,7 +23,6 @@ import type {
   BoardOp,
   BoardSide,
   BoardSlot,
-  ClosedContour,
   ComponentInstance,
   EmbeddedFootprint,
   FinishRecipe,
@@ -328,51 +327,16 @@ export function cutoutOps(doc: BoardDocument): BoardOp[] {
   return [{ op: "add-cutout", contour: rectContour(x - 3, y - 2, 6, 4) }];
 }
 
-function topEdgeIndex(shape: ClosedContour, y: number) {
-  const { edges, start } = shape;
-  return edges.findIndex(
-    (e, i) => e.kind === "line" && e.to.y === y && (edges[i - 1]?.to ?? start).y === y,
-  );
-}
-
-function tabOutline(shape: ClosedContour, tab: Point2D[], y: number) {
-  const { edges, start } = shape;
-  const index = topEdgeIndex(shape, y);
-  const from = edges[index - 1]?.to ?? start;
-  const to = edges[index]?.to;
-  const { x } = topCenter(shape);
-  if (!to || Math.min(from.x, to.x) > x - 7 || Math.max(from.x, to.x) < x + 7) {
-    throw new Error("Hanger requires a 14 mm straight top edge");
-  }
-  const path = [...tab.slice(1), ...tab.slice(0, 1)];
-  const points = from.x > to.x ? path : path.toReversed();
-  const insert = points.map((p) => ({ kind: "line" as const, to: p }));
-  return { start, edges: edges.toSpliced(index, 0, ...insert) };
-}
-
-function topCenter(shape: ClosedContour) {
-  const b = contourBBox(shape);
-  return { x: (b.minX + b.maxX) / 2, y: b.maxY };
-}
-
 export function hangerOps(doc: BoardDocument): BoardOp[] {
-  const { outline } = doc.board;
-  const { x, y } = topCenter(outline);
-  const tab = generateHangerTabFeature({
+  const b = contourBBox(doc.board.outline);
+  return hangerTabOps(doc, {
     id: crypto.randomUUID(),
-    x,
-    y,
+    x: (b.minX + b.maxX) / 2,
+    y: b.maxY,
     rotDeg: 0,
     widthMm: 14,
     heightMm: 9,
-    bitePitchMm: Math.max(0.8, doc.rules.minHoleToHoleMm + 0.55),
   });
-  return [
-    { op: "set-outline", outline: tabOutline(outline, tab.outline, y) },
-    { op: "add-panel-feature", feature: tab.tab },
-    ...tab.drills.map((hole): BoardOp => ({ op: "add-mounting-hole", hole })),
-    ...tab.slots.map((slot): BoardOp => ({ op: "add-slot", slot })),
-  ];
 }
 
 export function filletRadius(doc: BoardDocument) {

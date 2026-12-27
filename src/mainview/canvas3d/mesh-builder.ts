@@ -27,6 +27,7 @@ import {
 import { padsOf, placedLayer } from "../../shared/export/excellon.ts";
 import { COLORS } from "../../shared/footprints/ipc7351.ts";
 import {
+  boardDrills,
   slotLands,
   contourBBox,
   pointInPolygon,
@@ -284,7 +285,7 @@ function buildSafeZone(
     ...fromPaths64(windows).map(pointsBBox),
   ];
   const holes = [
-    ...doc.board.mountingHoles.map((h) => circleBox(h.x, h.y, h.drillMm / 2)),
+    ...boardDrills(doc.board).map((h) => circleBox(h.x, h.y, h.drillMm / 2)),
     ...doc.routes.vias.map((v) => circleBox(v.x, v.y, v.drillMm / 2)),
     ...pads.flatMap(drillBox),
   ];

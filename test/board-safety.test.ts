@@ -398,11 +398,12 @@ test.each(["smd-led", "tht-led", "diode", "axial"])(
   "generic %s marks follow cathode 1 and anode 2 through rotation and flipping",
   (family) => {
     const fp = generateFootprint(family, family === "axial" ? { polarized: true } : {});
+    expect(defaultMarkForPart(fp)).toBe("cathode");
     for (const side of ["top", "bottom"] as const) {
       const init = { id: "D1", side, rotDeg: 215 };
       const plus = markDoc(fp, init, "polarity");
       assertMarkCloserToPad(plus.baseDoc, plus.doc, plus.part, "2", "1");
-      for (const kind of ["minus", "cathode"] as const) {
+      for (const kind of ["minus", defaultMarkForPart(fp, plus.part)] as const) {
         const mark = markDoc(fp, init, kind);
         assertMarkCloserToPad(mark.baseDoc, mark.doc, mark.part, "1", "2");
       }

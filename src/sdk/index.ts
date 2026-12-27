@@ -1,7 +1,7 @@
 import paths from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { generateHangerTabFeature, type HangerTabInput } from "../shared/art/index.ts";
+import { hangerTabOps, type HangerTabInput } from "../shared/art/index.ts";
 import { fabProfileOps, runDrc, type DrcOptions } from "../shared/drc/index.ts";
 import { generateFootprint, type FootprintParams } from "../shared/footprints/index.ts";
 import {
@@ -257,16 +257,6 @@ function dialArt(anchor: ComponentInstance, id: string, opts: RadialDialOptions)
   };
 }
 
-function hangerOps(opts: HangerTabOptions, id: string): BoardOp[] {
-  const tab = generateHangerTabFeature({ rotDeg: 0, ...opts, id });
-  return [
-    { op: "add-panel-feature", feature: tab.tab },
-    { op: "add-panel-feature", feature: tab.mouseBite },
-    ...tab.drills.map((hole): BoardOp => ({ op: "add-mounting-hole", hole })),
-    ...tab.slots.map((slot): BoardOp => ({ op: "add-slot", slot })),
-  ];
-}
-
 function segments(points: Point2D[]) {
   return points.slice(1).map((end, i) => ({ start: points[i] ?? end, end }));
 }
@@ -337,7 +327,8 @@ export class BoardBuilder {
   }
 
   addHangerTab(opts: HangerTabOptions): this {
-    return this.apply(...hangerOps(opts, opts.id ?? this.#nextId("tab")));
+    const id = opts.id ?? this.#nextId("tab");
+    return this.apply(...hangerTabOps(this.#doc, { rotDeg: 0, ...opts, id }));
   }
 
   net(name: string, opts: Partial<Omit<Net, "id" | "name">> = {}): this {
