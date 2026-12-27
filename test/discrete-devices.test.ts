@@ -7,13 +7,16 @@ import { getFabProfile, runDrc } from "../src/shared/drc/index.ts";
 import {
   checkBoardPinCoverage,
   generateDeviceFootprint,
+  generateFootprint,
   getDevice,
   listDevices,
   searchDevices,
+  searchFootprints,
   validateFootprint,
 } from "../src/shared/footprints/index.ts";
 import {
   applyBoardPatch,
+  createComponent,
   createDeviceComponent,
   createEmptyBoard,
   parseBoardDocument,
@@ -492,5 +495,106 @@ describe("verified discrete devices", () => {
       value: "SS34",
       hint: expect.stringContaining("mdd-ss34"),
     });
+  });
+
+  test("preserves generic TO-220 geometry/search and coexists L7805ACV, IRLZ44NPbF, and generic TO-220 through reopen without ID collision", () => {
+    expect(searchFootprints("TO-220")[0]).toMatchObject({
+      familyId: "to-tht",
+      params: { package: "TO-220" },
+    });
+    expect(searchFootprints("TO-92")[0]).toMatchObject({
+      familyId: "to-tht",
+      params: { package: "TO-92" },
+    });
+
+    const genericN = generateFootprint("to-tht", { package: "TO-220", orientation: "vertical" });
+    const l7805 = generateDeviceFootprint("st-l7805acv");
+    const irlzN = generateDeviceFootprint("infineon-irlz44npbf");
+    const irlzM = generateDeviceFootprint("infineon-irlz44npbf", { density: "M" });
+
+    expect(genericN.name).toBe("TO-220_Vertical_N");
+    expect(genericN.id).toBe("to-220-vertical-n");
+    expect(genericN.pads.map((p) => p.drillMm)).toEqual([1.2, 1.2, 1.2]);
+
+    expect(l7805.name).toBe("TO-220_Vertical_M");
+    expect(l7805.id).toBe("to-220-vertical-m");
+    expect(l7805.pads.map((p) => p.drillMm)).toEqual([1.25, 1.25, 1.25]);
+
+    expect(irlzN.id).not.toBe(genericN.id);
+    expect(irlzN.pads.map((p) => p.drillMm)).toEqual([1.4, 1.4, 1.4]);
+    expect(irlzM.id).not.toBe(l7805.id);
+    expect(irlzM.pads.map((p) => p.drillMm)).toEqual([1.45, 1.45, 1.45]);
+
+    expect(() => generateDeviceFootprint("infineon-irlz44npbf", { leadDiameter: 1 })).toThrow(
+      /fixed/,
+    );
+    expect(() => generateDeviceFootprint("st-l7805acv", { leadDiameter: 1.18 })).toThrow(/fixed/);
+    expect(() => generateFootprint("to-tht", { package: "TO-92", leadDiameter: 1.5 })).toThrow(
+      /pitch|fit/i,
+    );
+
+    const doc = createEmptyBoard();
+    doc.nets.push(
+      { id: "VIN", name: "VIN", netClass: "power" },
+      { id: "V5", name: "V5", netClass: "power" },
+      { id: "GND", name: "GND", netClass: "power" },
+      { id: "GATE", name: "GATE", netClass: "signal" },
+      { id: "LOAD", name: "LOAD", netClass: "power" },
+    );
+
+    const reg = createDeviceComponent(doc, "st-l7805acv", {
+      at: { x: 12, y: 12 },
+      pinNets: { "1": "VIN", "2": "GND", "3": "V5" },
+    });
+    const fetN = createDeviceComponent(doc, "infineon-irlz44npbf", {
+      at: { x: 28, y: 12 },
+      pinNets: { "1": "GATE", "2": "LOAD", "3": "GND" },
+    });
+    const fetM = createDeviceComponent(doc, "infineon-irlz44npbf", {
+      at: { x: 44, y: 12 },
+      footprintParams: { density: "M" },
+      pinNets: { "1": "GATE", "2": "LOAD", "3": "GND" },
+    });
+    const genericComp = createComponent(doc, genericN, {
+      prefix: "Q",
+      at: { x: 28, y: 28 },
+      value: "TO-220",
+    });
+
+    const placed = applyBoardPatch(doc, {
+      baseRevision: doc.revision,
+      ops: [
+        { op: "upsert-footprint", footprint: reg.footprint },
+        { op: "upsert-footprint", footprint: fetN.footprint },
+        { op: "upsert-footprint", footprint: fetM.footprint },
+        { op: "upsert-footprint", footprint: genericN },
+        { op: "add-component", component: reg.component },
+        { op: "add-component", component: fetN.component },
+        { op: "add-component", component: fetM.component },
+        { op: "add-component", component: genericComp },
+      ],
+    });
+    expect(placed.ok).toBe(true);
+    if (!placed.ok) {
+      return;
+    }
+
+    const parsed = parseBoardDocument(JSON.parse(serializeBoardDocument(placed.document)));
+    expect(parsed.ok && !parsed.readOnly).toBe(true);
+    if (!parsed.ok || parsed.readOnly) {
+      return;
+    }
+
+    const reopened = parsed.document;
+    expect(Object.keys(reopened.footprints)).toHaveLength(4);
+    const drillsFor = (id: string) =>
+      reopened.footprints[reopened.components.find((c) => c.id === id)!.footprintId]!.pads.map(
+        (p) => p.drillMm,
+      );
+    expect(drillsFor(reg.component.id)).toEqual([1.25, 1.25, 1.25]);
+    expect(drillsFor(fetN.component.id)).toEqual([1.4, 1.4, 1.4]);
+    expect(drillsFor(fetM.component.id)).toEqual([1.45, 1.45, 1.45]);
+    expect(drillsFor(genericComp.id)).toEqual([1.2, 1.2, 1.2]);
+    expect(runDrc(reopened).violations.filter((v) => v.code !== "unconnected")).toEqual([]);
   });
 });

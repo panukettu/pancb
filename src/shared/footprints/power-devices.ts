@@ -22,7 +22,7 @@ export const POWER_DEVICES: DeviceDefinition[] = [
     defaultValue: regulator.mpn,
     packageName: "TO-220",
     footprintFamily: "to-tht",
-    footprintParams: { package: "TO-220", orientation: "vertical", density: "M" },
+    footprintParams: { package: "TO-220", orientation: "vertical", density: "M", leadDiameter: 0 },
     keywords: ["st", "7805", "5v", "regulator", "tht"],
     pins: [
       {

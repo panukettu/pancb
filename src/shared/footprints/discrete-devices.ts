@@ -109,7 +109,7 @@ export const DISCRETE_DEVICES: readonly DeviceDefinition[] = [
     defaultValue: "2N3904",
     packageName: "TO-92-3 Leadformed (CASE 135AR)",
     footprintFamily: "to-tht",
-    footprintParams: { package: "TO-92-Wide", orientation: "vertical" },
+    footprintParams: { package: "TO-92-Wide", orientation: "vertical", leadDiameter: 0 },
     keywords: ["2n3904", "2n3904ta", "npn", "bjt", "transistor", "to-92", "to92", "tht", "onsemi"],
     pins: TO92_BJT_PINS,
     manufacturer: "onsemi",
@@ -133,7 +133,7 @@ export const DISCRETE_DEVICES: readonly DeviceDefinition[] = [
     defaultValue: "2N3906",
     packageName: "TO-92-3 Leadformed (ZA03F)",
     footprintFamily: "to-tht",
-    footprintParams: { package: "TO-92-Wide", orientation: "vertical" },
+    footprintParams: { package: "TO-92-Wide", orientation: "vertical", leadDiameter: 0 },
     keywords: [
       "2n3906",
       "2n3906ta",
@@ -471,7 +471,7 @@ export const DISCRETE_DEVICES: readonly DeviceDefinition[] = [
     defaultValue: "IRLZ44N",
     packageName: "TO-220 (PG-TO220-3-U05)",
     footprintFamily: "to-tht",
-    footprintParams: { package: "TO-220", orientation: "vertical" },
+    footprintParams: { package: "TO-220", orientation: "vertical", leadDiameter: 1.18 },
     keywords: [
       "irlz44n",
       "irlz44npbf",
