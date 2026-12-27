@@ -24,6 +24,12 @@ PanCB writes metric RS-274X Gerbers with X2 attributes and 4.6 coordinates. Dril
 
 Check plated drills against their lands and verify slot ends, non-plated holes and mouse bites. Check mask clearance, legible silk, paste coverage, zone voids and any artwork that removes copper from a pour. Auto-clipping applies to silk around pads when enabled. Light windows clear the two outer copper layers. Keep inner copper away from the window on four-layer boards. Confirm annular copper on plated board slots and mounting holes. Arrange special processes separately. PanCB does not generate a drill map, via-fill instructions, stitching from a count alone or V-score lines from panel metadata.
 
+## Electrical test
+
+The optional `.ipc` file uses 80-column IPC-D-356A records in 0.0001 inch units. It includes component copper pads, through vias and plated mounting holes. Long or conflicting signal names use five-character `NNAME` aliases. The source name field holds up to 58 characters. Longer names stop IPC export. Characters outside printable ASCII become underscores.
+
+Rotation follows the [IPC-D-356A test record field table](https://web.pa.msu.edu/hep/atlas/l1calo/hub/hardware/components/circuit_board/ipc_356a_net_list.pdf#page=5), counterclockwise from above after bottom-side mirroring. Check an angled rectangular land in the receiving tester because [KiCad’s exporter](https://gitlab.com/kicad/code/kicad/-/blob/master/pcbnew/exporters/export_d356.cpp) negates pad orientation. The mask field in columns 73–74 identifies covered sides.
+
 ## Assembly
 
 Extract the BOM and placement files for the corresponding assembly steps. PanCB uses the component origin as the pickup center and reports coordinates to 0.001 mm. Verify off-center and imported footprints. Angles are normalized to [0, 360). PCBWay files give them counterclockwise from above on both sides. JLCPCB files give bottom-side angles counterclockwise as seen from the bottom. Check library zero angles, polarity and pin 1 against the assembler's placement preview before approval.
