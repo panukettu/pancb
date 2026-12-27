@@ -905,6 +905,15 @@ test("SVG view box includes the extrema along a major arc in either direction", 
   }
 });
 
+test("SVG width and height exclude extrema beyond a clockwise arc crossing the negative X axis", () => {
+  const doc = dial();
+  doc.board.outline = {
+    start: p(-4, -3),
+    edges: [{ kind: "arc", mid: p(-5, 0), to: p(-4, 3) }],
+  };
+  expect(emitSvg(doc)).toContain('viewBox="-5 -3 1 6"');
+});
+
 test.each(["pcbway", "jlcpcb"] as const)(
   "%s refuses a contradictory fixed order code despite a clean supplied DRC count",
   (target) => {

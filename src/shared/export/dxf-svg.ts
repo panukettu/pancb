@@ -107,7 +107,8 @@ function radians(center: Point2D, p: Point2D) {
 }
 
 function sweep(value: number) {
-  return (value + Math.PI * 2) % (Math.PI * 2);
+  const turn = 2 * Math.PI;
+  return ((value % turn) + turn) % turn;
 }
 
 interface ArcSpan {

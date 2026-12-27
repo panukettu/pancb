@@ -441,7 +441,8 @@ const GRAPHIC_PARSERS: Record<string, (node: SList) => GraphicShape> = {
 
 function hidden(node: SList | undefined) {
   const hide = childOf(node, "hide");
-  return atoms(node).includes("hide") || (hide && !atoms(hide).includes("no"));
+  const flagStart = node && headOf(node) === "fp_text" ? 2 : 0;
+  return atoms(node).includes("hide", flagStart) || (hide && !atoms(hide).includes("no"));
 }
 
 function omitText(node: SList, ctx: ImportContext) {
