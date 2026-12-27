@@ -12,6 +12,19 @@ Check the ordered part's land pattern, board thickness and assembly tolerances b
 
 DRC compares mask openings on their actual sides after applying margins. Copper-only thermal vias add no separate mask openings. Overlapping openings on the same numbered terminal form one opening. Separate openings still need a mask dam, including between pads on the same net. Stitch drills in plated mounting lands remain subject to drill spacing.
 
+## Through-hole profile limits
+
+These are minimum radial rings in millimeters measured on PanCB’s generated through-hole pads with default numeric parameters. Check the actual embedded footprint on saved boards. On [JLCPCB FR-4](fabrication.md#jlcpcb-mechanical-checks) with 1 oz copper, values below 0.18 fail on two layers and values below 0.15 fail on four. At 2 oz every value in this table falls below 0.254.
+
+| Generic footprint                                                                                                  | L     | N     | M     |
+| ------------------------------------------------------------------------------------------------------------------ | ----- | ----- | ----- |
+| [1.27 mm header](../src/shared/footprints/connectors-header.ts) and [TO-92](../src/shared/footprints/discretes.ts) | 0.185 | 0.160 | 0.135 |
+| [JST ZH](../src/shared/footprints/connectors-wire.ts)                                                              | 0.175 | 0.150 | 0.125 |
+| [JST PH](../src/shared/footprints/connectors-wire.ts)                                                              | 0.225 | 0.200 | 0.175 |
+| [Molex PicoBlade](../src/shared/footprints/connectors-wire.ts)                                                     | 0.175 | 0.175 | 0.175 |
+
+The generic [USB-C and Micro-USB](../src/shared/footprints/connectors-usb.ts) through-hole contacts have a 0.150 mm ring. These limits apply to the generated geometries. Check the mating part’s drawing before changing a hole or land.
+
 ## Connectors and switches
 
 - Molex PicoBlade through-hole [53047](https://www.molex.com/content/dam/molex/molex-dot-com/products/automated/en-us/salesdrawingpdf/530/53047/530471010_sd.pdf?inline=) and [53048](https://www.molex.com/content/dam/molex/molex-dot-com/products/automated/en-us/salesdrawingpdf/530/53048/530480710_sd.pdf) use 0.50 mm nominal holes on 1.25 mm centers. The drawings show a 0.8 mm PCB. Check lead projection on thicker boards.
