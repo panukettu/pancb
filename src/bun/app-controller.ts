@@ -413,6 +413,11 @@ function defaultPanConfig(deps: AppDependencies) {
   };
 }
 
+interface WatchedProject {
+  id: string;
+  close: () => void;
+}
+
 class AppController {
   private readonly configDir: string;
   private readonly stepEntry: string;
@@ -424,12 +429,13 @@ class AppController {
   private readonly runDraftDrcFn: (doc: BoardDocument) => Promise<DrcReport> | DrcReport;
   private readonly relay: DraftRelay;
   private readonly drafts: ReturnType<typeof createDesignDraftManager>;
+  private drcSeq = 0;
   private draftDrcSeq = 0;
   private hadFrozenReview = false;
   private pendingReviewOutcome?: PanRequest["reviewOutcome"];
   private exchanges: PanExchange[] = [];
   private activeTurn?: ActiveTurn;
-  private watched?: { id: string; close: () => void };
+  private watched?: WatchedProject;
   private runner = createDrcRunner();
   private project = unsaved(createStarterTemplate(DEFAULT_STARTER_TEMPLATE_ID));
 
@@ -512,35 +518,59 @@ class AppController {
       throw new Error("Project folder changed. Reopen the project.");
     }
     const current = readBoard(projectDir);
-    if (Bun.deepEquals(current.document, this.project.document)) {
+    if (
+      current.readOnly === this.project.readOnly &&
+      Bun.deepEquals(current.document, this.project.document)
+    ) {
       return false;
     }
     this.replace({ ...current, conversationId: this.project.conversationId });
     return true;
   }
 
-  private reload() {
-    try {
-      this.syncFromDisk();
-    } catch (error) {
+  private reportError(error: unknown) {
+    if (!this.stepRunner.closed) {
       this.onError(error);
     }
   }
 
+  private reload(entry: WatchedProject) {
+    if (this.stepRunner.closed || this.watched !== entry) {
+      return;
+    }
+    try {
+      this.syncFromDisk();
+    } catch (error) {
+      this.reportError(error);
+    }
+  }
+
+  private startWatch(projectDir: string): WatchedProject {
+    const entry: WatchedProject = { id: directoryId(projectDir), close: () => undefined };
+    entry.close = watchProjectBoard(projectDir, () => this.reload(entry));
+    return entry;
+  }
+
   openProject(dir: string) {
     const projectDir = path.resolve(dir);
-    const project = readBoard(projectDir);
-    const history = readConversation(this.configDir, projectDir);
-    this.watch(projectDir);
-    this.exchanges = history;
-    return this.replace({ ...project, conversationId: crypto.randomUUID() });
+    const entry = this.startWatch(projectDir);
+    try {
+      const project = readBoard(projectDir);
+      const history = readConversation(this.configDir, projectDir);
+      this.watched?.close();
+      this.watched = entry;
+      this.exchanges = history;
+      return this.replace({ ...project, conversationId: crypto.randomUUID() });
+    } catch (error) {
+      entry.close();
+      throw error;
+    }
   }
 
   private watch(projectDir: string) {
-    const id = directoryId(projectDir);
-    const close = watchProjectBoard(projectDir, () => this.reload());
+    const entry = this.startWatch(projectDir);
     this.watched?.close();
-    this.watched = { id, close };
+    this.watched = entry;
   }
 
   private create(dir: string, project: ProjectStatePayload) {
@@ -711,35 +741,50 @@ class AppController {
     return result;
   }
 
+  private isCurrentDrc(seq: number, document: BoardDocument) {
+    return !this.stepRunner.closed && seq === this.drcSeq && this.project.document === document;
+  }
+
+  private isCurrentDraftDrc(seq: number) {
+    return !this.stepRunner.closed && seq === this.draftDrcSeq;
+  }
+
   private async refreshDrc() {
     const { document } = this.project;
+    const { runner } = this;
+    this.drcSeq += 1;
+    const seq = this.drcSeq;
     try {
-      const report = await this.runner.run(document);
-      if (report && this.project.document === document) {
+      await Promise.resolve();
+      if (!this.isCurrentDrc(seq, document)) {
+        return;
+      }
+      const report = await runner.run(document);
+      if (report && this.isCurrentDrc(seq, document)) {
         this.send.drcResult?.(report);
       }
     } catch (error) {
-      this.onError(error);
+      this.reportError(error);
     }
   }
 
   private async refreshDraftDrc(preview: DraftPreviewSnapshot) {
-    if (preview.phase !== "working" || preview.drc.status !== "pending") {
+    if (this.stepRunner.closed || preview.phase !== "working" || preview.drc.status !== "pending") {
       return;
     }
     this.draftDrcSeq += 1;
     const seq = this.draftDrcSeq;
     try {
       await Promise.resolve();
-      if (seq !== this.draftDrcSeq) {
+      if (!this.isCurrentDraftDrc(seq)) {
         return;
       }
       const report = await this.runDraftDrcFn(preview.document);
-      if (seq === this.draftDrcSeq) {
+      if (this.isCurrentDraftDrc(seq)) {
         this.drafts.recordDrcResult(preview.draftId, preview.previewVersion, report);
       }
     } catch (error) {
-      this.onError(error);
+      this.reportError(error);
     }
   }
 
@@ -1013,6 +1058,8 @@ class AppController {
     this.stepRunner.closed = true;
     this.stepRunner.active?.kill();
     this.watched?.close();
+    this.watched = undefined;
+    this.drcSeq += 1;
     this.draftDrcSeq += 1;
     this.drafts.cancelTurn();
     this.relay.close();

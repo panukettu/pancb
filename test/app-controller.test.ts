@@ -239,6 +239,41 @@ test("external board replacement publishes the new project and fresh DRC", async
   expect(reports.at(-1)?.revision).toBe(5);
 });
 
+test("watcher replacement invalidates a frozen review with fresh DRC and close suppresses stale DRC", async () => {
+  const { document } = app.newProject({ name: "Local", dir });
+  pan.sendPrompt = async (_doc, req) => {
+    await setDraftOutline(req.tools, 70, 45, "Resize");
+    return { sessionId: "turn-watch" };
+  };
+  const result = await sendPrompt(request);
+  expect(result.review).toBeDefined();
+  const external = {
+    ...document,
+    revision: 4,
+    meta: { ...document.meta, author: "Watcher edit" },
+  };
+  writeFileSync(join(dir, "board.pancb.json"), JSON.stringify(external));
+  expect(await drcFor(4)).toMatchObject({ revision: 4 });
+  expect(changes.at(-1)?.document).toEqual(external);
+  expect(draftEvents.some((e) => e.kind === "closed" && e.reason === "invalidated")).toBe(true);
+  expect(app.applyPatch(result.proposal!.patch, result.review!.draftId)).toMatchObject({
+    ok: false,
+    code: "stale-revision",
+  });
+
+  const closedDir = join(dir, "Closed");
+  const closedReports: DrcReport[] = [];
+  const closedApp = createAppController({
+    configDir,
+    send: { drcResult: (report) => closedReports.push(report) },
+  });
+  closedApp.newProject({ name: "Closed", dir: closedDir });
+  closedApp.close();
+  writeFileSync(join(closedDir, "board.pancb.json"), JSON.stringify({ ...document, revision: 6 }));
+  await Bun.sleep(200);
+  expect(closedReports).toEqual([]);
+});
+
 test("a pending watcher event cannot let a stale patch overwrite an external revision", () => {
   const { document } = app.newProject({ name: "Local", dir });
   const external = { ...document, revision: 3 };
