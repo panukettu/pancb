@@ -33,7 +33,7 @@ import { barPosition, emptyDrc, footprintThumbnail } from "../src/mainview/studi
 import { PartCard } from "../src/mainview/studio/VisualPartsDock.tsx";
 import type { UnifiedViewportProps } from "../src/mainview/viewport/types.ts";
 import { compileAllArt } from "../src/shared/art/index.ts";
-import { runDrc } from "../src/shared/drc/index.ts";
+import { getFabProfile, runDrc } from "../src/shared/drc/index.ts";
 import { emitExcellonFiles, parseExcellon } from "../src/shared/export/index.ts";
 import { generateFootprint } from "../src/shared/footprints/index.ts";
 import {
@@ -379,6 +379,23 @@ test("template picker previews every starter board and loads it into a fitted vi
   }
   expect(studio.getState()).toMatchObject({ templatePicker: null, undoStack: null, selection: [] });
   expect(render()).not.toContain("Starter templates");
+});
+
+test("standalone Blank Board uses the preferred profile while templates keep theirs", async () => {
+  const saved = studio.getState();
+  try {
+    studio.update({ settings: { ...saved.settings, defaultFabProfile: "jlcpcb-4l-adv" } });
+    await openStarter("empty");
+    expect(studio.doc).toMatchObject({
+      meta: { fabProfileId: "jlcpcb-4l-adv" },
+      stackup: { layers: 4 },
+      rules: getFabProfile("jlcpcb-4l-adv"),
+    });
+    await openStarter("proto-4x6");
+    expect(studio.doc.rules).toEqual(getFabProfile("jlcpcb-2l-std"));
+  } finally {
+    studio.update(saved);
+  }
 });
 
 test("a cursor drop uses the exact point while automatic placement clears the breadboard", () => {

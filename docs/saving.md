@@ -12,6 +12,14 @@ Closing, quitting or switching projects with unsaved edits offers **Save**, **Do
 
 First Save keeps the current revision, undo and redo stacks, selection and Pan conversation. A preview stays a preview. Pan history is stored separately in the app configuration. A failed write after creating the folder can leave an incomplete folder. PanCB leaves it in place so you can inspect it and retry with another name.
 
+## Recovering inner copper on a two-layer board
+
+An otherwise readable two-layer project with an inner track, via endpoint, zone, keepout, placed SMD pad or footprint graphic opens read-only. DRC identifies the first conflicting item and layer. PanCB leaves the board and any journal in place. A DRC override cannot export a fabrication package that would omit the inner layer.
+
+1. Close the project. Back up the entire folder, including hidden files. If `.pancb-journal.json` exists, compare its revision and contents with `board.pancb.json` before choosing which version to recover. Keep both originals.
+2. Make a separate working copy of the project without the journal. Save the chosen version as `board.pancb.json` there. In that copy only, set `stackup.layers` to `4` so all copper can be inspected.
+3. Reopen the copy. For a four-layer design, choose a matching profile. For a two-layer design, reroute or remove inner features before selecting the two-layer profile. Check custom rules again after changing profiles, refill pours and run DRC. Verify the exported layers before ordering.
+
 ## Desktop integration
 
 - Electrobun 2.0.8 supplies Open. The Save helper schedules AppKit operations on the macOS main thread and lets Bun await their completion asynchronously. Only a confirmed panel result can start a write.

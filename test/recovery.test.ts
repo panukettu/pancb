@@ -125,6 +125,32 @@ test("a broken journal never replaces a valid board", () => {
   expect(loadProject(dir)).toMatchObject({ document: doc, recoveredFromJournal: false });
 });
 
+test("an inner keepout can be inspected and recovered on a separate four-layer copy", () => {
+  const { root, dir, board } = workspace();
+  const doc = createEmptyBoard();
+  createProject(dir, doc);
+  doc.keepouts.push({
+    id: "keep",
+    layer: "In2.Cu",
+    shape: [
+      { x: 2, y: 2 },
+      { x: 2, y: 6 },
+      { x: 6, y: 2 },
+    ],
+  });
+  const raw = JSON.stringify(doc);
+  writeFileSync(board, raw);
+  const inspected = loadProject(dir);
+  expect(inspected).toMatchObject({ readOnly: true, document: doc });
+  if ("unsupportedLayout" in inspected) throw new Error("Missing inspection copy");
+  expect(() => saveBoardAtomic(dir, inspected.document)).toThrow(/inner/i);
+  const recovered = { ...inspected.document, stackup: { ...doc.stackup, layers: 4 as const } };
+  const copy = join(root, "copy");
+  createProject(copy, recovered);
+  expect(loadProject(copy)).toMatchObject({ readOnly: false, document: recovered });
+  expect(readFileSync(board, "utf8")).toBe(raw);
+});
+
 test("future versions resist patches, journal replay, project creation and direct saves", () => {
   const { dir, board, journal } = workspace();
   const doc = createEmptyBoard();

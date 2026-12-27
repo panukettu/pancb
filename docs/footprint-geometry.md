@@ -20,6 +20,8 @@ The generator reserves 0.15 mm beyond the edge of a 0.15 mm silk stroke. If a sl
 
 Check the selected density against the board rules. At M, the generic SOT-363 and SC-70 have 0.141 mm between opposing lands. LQFP and TQFP at 0.40 mm pitch leave 0.13 mm between adjacent lands at M. These layouts need finer clearance than 0.15 mm. The slide switch at M leaves 0.15 mm between signal lands and fails a 0.20 mm minimum.
 
+The default SON fails copper clearance on `generic-2l`. That profile also flags clearance on the 01005 chip, resistor and capacitor presets, inline TO-92, 0.40 mm pitch LQFP and TQFP, and mask-defined WLCSP. The mid-mount Micro-USB preset fails its copper-to-edge check at the footprint cutout. The mask-defined WLCSP preset also fails both standard JLCPCB and both PCBWay profiles. Check the actual parts and process before using finer rules.
+
 ## Through-hole sizing
 
 [JLCPCB's drilling and annular ring tables](https://jlcpcb.com/capabilities/pcb-capabilities) list 0.45 mm pad hole-to-hole spacing and a 0.25 mm recommended PTH ring with a 0.18 mm absolute minimum for two layers at 1 oz. The dimensions below are nominal. Check the finished hole tolerance with the fabricator. The standard +0.13/−0.08 mm tolerance can exceed a connector drawing's allowance.
@@ -28,13 +30,27 @@ Check the selected density against the board rules. At M, the generic SOT-363 an
 - The 1.27 mm through-hole header grid uses a 0.70 mm drill across densities. [Harwin M50-350](https://content.harwin.com/m/32835c86aa2b58bd/original/DRG-00653-Technical-Drawing-Datasheet-M50-350-pdf.pdf) shows 0.40 mm square posts and recommends 0.70 ±0.05 mm holes. [M50-320](https://content.harwin.com/m/4b1e60d84dae95b6/original/DRG-00649-Technical-Drawing-Datasheet-M50-320-pdf.pdf) gives the same hole size for socket tails with a different row spacing. Check the actual socket grid. PanCB's 1.07 mm lands leave 0.20 mm copper clearance and a 0.185 mm ring.
 - [JST ZH](https://www.jst-mfg.com/product/pdf/eng/eZH.pdf#page=2) specifies 0.70 ±0.03 mm holes on 1.50 mm centers. PanCB uses 1.20 × 1.35 mm lands for a 0.25 mm side ring. [JST PH](https://www.jst-mfg.com/product/pdf/eng/ePH.pdf#page=1) shows 0.70 to 0.80 mm holes on 2.00 mm centers. The [0.75 mm midpoint and 1.20 × 1.75 mm lands](https://gitlab.com/kicad/libraries/kicad-footprints/-/blob/master/Connector_JST.pretty/JST_PH_B4B-PH-K_1x04_P2.00mm_Vertical.kicad_mod) leave a 0.225 mm side ring. The through-hole patterns stay fixed for both entry directions.
 
+## Through-hole profile limits
+
+The [JLCPCB FR-4 checks](fabrication.md#jlcpcb-mechanical-checks) use a 0.18 mm minimum radial ring on two layers and 0.15 mm on four layers at 1 oz. The generated 1.27 mm headers, inline TO-92, JST ZH and PH, PicoBlade and generic USB through-hole contacts meet both limits at their default numeric settings. Their rings range from 0.18 to 0.25 mm, below the 0.254 mm minimum for 2 oz on either stackup. A stricter custom rule still applies. Check [the embedded lands and drills](../test/catalog-drc.test.ts) on older projects, which retain their saved geometry.
+
+With the JLCPCB profiles, switching these [starters](../src/shared/model/templates.ts) from 1 oz to 2 oz exposes undersized rings at the listed connectors on both two and four layers.
+
+| Starter                                                        | Affected connector        |
+| -------------------------------------------------------------- | ------------------------- |
+| Half Breadboard + USB-C                                        | USB-C shield J1           |
+| LiPo + Dual Qwiic Sensor Node and OLED + D-Pad Pocket Handheld | JST PH J1                 |
+| 21700 High-Capacity Field Node                                 | Grove J2                  |
+| 4-Port Grove Sensor Hub                                        | Grove J1–J4 and JST PH J5 |
+| Dual MOSFET Motor Driver Base and DC Barrel Bench Power Base   | Barrel jack J1            |
+
 ## Connectors and switches
 
 - Molex PicoBlade through-hole [53047](https://www.molex.com/content/dam/molex/molex-dot-com/products/automated/en-us/salesdrawingpdf/530/53047/530471010_sd.pdf?inline=) and [53048](https://www.molex.com/content/dam/molex/molex-dot-com/products/automated/en-us/salesdrawingpdf/530/53048/530480710_sd.pdf) use 0.50 mm nominal holes on 1.25 mm centers. PanCB's 1.00 × 1.30 mm lands give a 0.25 mm side ring. The drawings show a 0.8 mm PCB. Check lead projection on thicker boards.
 - The optional generic through-hole USB-C and Micro-B contact grids retain their stagger and 0.40 mm drill. A 0.18 mm ring gives a 0.76 mm land. Confirm these small bores against the exact connector and fabrication process. JLCPCB recommends at least 0.50 mm for PTH holes to reduce blockage.
 - Check the generic slide switch's 1.00 × 1.80 mm plated slots with the supplier. [JLCPCB's slot guidance](https://jlcpcb.com/capabilities/pcb-capabilities) calls for length at least twice the width. The silk correction leaves the mounting dimensions unchanged.
 - [USB Type-C Release 2.0, Figures 3-5 and 3-7](https://www.usb.org/sites/default/files/USB%20Type-C%20Spec%20R2.0%20-%20August%202019%5F0.pdf#page=50) give example layouts. Generic 20/24-contact variants use opposing, centered 0.50 mm grids. The reduced contact set, peg locations, shield tabs and mid-mount notch are generic. Match all of these to the exact receptacle drawing.
-- The [Kailh MX CPG151101S11](https://www.kailhswitch.com/uploads/15927/files/CPG151101S11.pdf?rnd=729) socket uses 3.05 mm holes. With the [MX locating pegs](https://media.digikey.com/pdf/Data%20Sheets/Cherry%20PDFs/MX%20Series.pdf#page=2), the nearest nominal hole edges are about 0.465 mm apart. A 0.50 mm minimum rejects this combination.
+- The MX hotswap footprint uses the 3.05 mm holes in the [Kailh CPG151101S11 layout, sheet 1](https://www.kailhswitch.com/uploads/15927/files/CPG151101S11.pdf?rnd=729#page=1) and 1.70 mm [Cherry MX locating holes](https://media.digikey.com/pdf/Data%20Sheets/Cherry%20PDFs/MX%20Series.pdf#page=2). The nearest nominal NPTH gap is about 0.465 mm, from 1.27 mm and 2.54 mm center offsets minus both radii. [All seven built-in profiles pass](../test/catalog-drc.test.ts). A saved or custom 0.50 mm hole gap rejects this layout. JLCPCB’s [0.50 mm NPTH minimum](fabrication.md#jlcpcb-mechanical-checks) applies to diameter.
 - The [Kailh Choc CPG135001D01 switch](https://www.kailhswitch.com/Content/upload/pdf/201915927/CPG135001D01_-_Red_Linear_Choc.pdf) locates the contacts 5.90 and 3.80 mm from the stem, a 2.10 mm offset. The [CPG135001S30 socket](https://www.kailhswitch.com/Content/upload/pdf/202115927/CPG135001S30-data-sheet.pdf) specifies 2.20 mm between its 3.00 mm bores. Both give 5.00 mm on the other axis. The socket layout omits the switch stem datum. PanCB retains the switch centers for both variants. Confirm the combined layout with Kailh before ordering a hotswap board.
 
 ## Amass XT30

@@ -1,0 +1,221 @@
+import { expect, test } from "bun:test";
+
+import { createDrcRunner, runDrc } from "../src/shared/drc/index.ts";
+import {
+  addEditorPad,
+  createCustomFootprint,
+  generateFootprint,
+  type EditorPadInput,
+} from "../src/shared/footprints/index.ts";
+import { createComponent, createEmptyBoard } from "../src/shared/model/index.ts";
+import { insertLayerSwitchVia } from "../src/shared/routing/index.ts";
+import type { BoardDocument, EmbeddedFootprint } from "../src/types.ts";
+
+const center = { x: 20, y: 20 };
+
+function place(doc: BoardDocument, fp: EmbeddedFootprint) {
+  doc.footprints[fp.id] = fp;
+  doc.components.push(
+    createComponent(doc, fp, { at: center, prefix: "J", side: "bottom", rotDeg: 90 }),
+  );
+}
+
+function placeDrills(doc: BoardDocument, pads: EditorPadInput[]) {
+  const fp = pads.reduce(addEditorPad, createCustomFootprint({ name: "Drill coupon" }));
+  place(doc, fp);
+  return fp.pads;
+}
+
+function terminal(ring: number): EditorPadInput {
+  const size = 0.6 + 2 * ring;
+  return {
+    number: "1",
+    mount: "tht",
+    shape: "circle",
+    x: 0,
+    y: 0,
+    drillMm: 0.6,
+    widthMm: size,
+    heightMm: size,
+  };
+}
+
+function errors(doc: BoardDocument) {
+  return runDrc(doc)
+    .violations.filter((v) => v.severity === "error")
+    .map((v) => v.code);
+}
+
+for (const [profile, copperOz, ring] of [
+  ["jlcpcb-2l-std", 1, 0.18],
+  ["jlcpcb-4l-adv", 1, 0.15],
+  ["jlcpcb-2l-adv", 2, 0.254],
+  ["jlcpcb-4l-std", 2, 0.254],
+] as const) {
+  test(`${profile} ${copperOz} oz accepts the absolute PTH limit and checks smaller lands`, () => {
+    const doc = createEmptyBoard("Rings", profile);
+    doc.stackup.copperOz = copperOz;
+    const [pad] = placeDrills(doc, [{ ...terminal(ring), layers: ["F.Cu", "B.Cu"] }]);
+    doc.board.mountingHoles.push({
+      id: "H",
+      x: 10,
+      y: 10,
+      drillMm: 2,
+      padMm: 2 + 2 * ring,
+      plated: true,
+    });
+    doc.routes.vias.push(insertLayerSwitchVia(doc, "GND", { x: 30, y: 10 }, "F.Cu", "B.Cu"));
+    expect(errors(doc)).toEqual([]);
+    pad!.widthMm -= 0.002;
+    doc.board.mountingHoles[0]!.padMm = 2 + 2 * ring - 0.002;
+    expect(errors(doc)).toEqual(["annular-ring", "annular-ring"]);
+  });
+}
+
+test("live ring checks follow a stackup change, retaining stricter board rules", async () => {
+  const doc = createEmptyBoard();
+  const [pad] = placeDrills(doc, [terminal(0.18)]);
+  const runner = createDrcRunner();
+  expect((await runner.run(doc))?.errors).toBe(0);
+  doc.stackup.copperOz = 2;
+  doc.revision++;
+  expect((await runner.run(doc))?.violations).toMatchObject([{ code: "annular-ring" }]);
+  doc.stackup.copperOz = 1;
+  doc.stackup.layers = 4;
+  pad!.widthMm = 0.9;
+  doc.revision++;
+  expect((await runner.run(doc))?.errors).toBe(0);
+  doc.revision++;
+  doc.rules.minAnnularRingMm = 0.19;
+  expect((await runner.run(doc))?.errors).toBe(1);
+});
+
+test("same-terminal holes use pad spacing even across a shared land and at a rotated slot end", () => {
+  const doc = createEmptyBoard("PTH", "jlcpcb-2l-adv");
+  const [slot, round] = placeDrills(doc, [
+    {
+      ...terminal(0.18),
+      shape: "oval",
+      slotLengthMm: 1.2,
+      widthMm: 1.56,
+      layers: ["F.Cu", "B.Cu"],
+    },
+    { ...terminal(0.18), x: 1.35 },
+  ]);
+  expect(errors(doc)).toEqual([]);
+  round!.x = 1.349;
+  expect(errors(doc)).toEqual(["hole-to-hole"]);
+  slot!.widthMm = 1.558;
+  expect(errors(doc)).toEqual(["annular-ring", "hole-to-hole"]);
+});
+
+test("the full hole search reaches the pad spacing limit even for undersized lands", () => {
+  const doc = createEmptyBoard("PTH", "jlcpcb-4l-adv");
+  const [, right] = placeDrills(doc, [terminal(0.1), { ...terminal(0.1), x: 1.05 }]);
+  expect(errors(doc)).toEqual(["annular-ring", "annular-ring"]);
+  right!.x = 1.049;
+  expect(errors(doc)).toEqual(["annular-ring", "hole-to-hole", "annular-ring"]);
+});
+
+test("a via near a plated pad keeps the board gap even on the same net", () => {
+  const doc = createEmptyBoard();
+  placeDrills(doc, [terminal(0.18)]);
+  doc.components[0]!.pinNets = { "1": "GND" };
+  doc.nets.push({ id: "GND", name: "GND", netClass: "power" });
+  const via = insertLayerSwitchVia(doc, "GND", { x: 20.7, y: 20 }, "F.Cu", "B.Cu");
+  doc.routes.vias.push(via);
+  expect(errors(doc)).toEqual([]);
+  doc.rules.minHoleToHoleMm = 0.251;
+  expect(errors(doc)).toEqual(["hole-to-hole"]);
+});
+
+test("via pairs keep the board gap and respect the JLCPCB via limits", () => {
+  const doc = createEmptyBoard();
+  const a = insertLayerSwitchVia(doc, "GND", center, "F.Cu", "B.Cu");
+  const b = { ...a, id: "other", x: 20.549 };
+  doc.routes.vias.push(a, b);
+  expect(errors(doc)).toEqual(["hole-to-hole"]);
+  doc.rules.minHoleToHoleMm = 0.1;
+  doc.rules.minAnnularRingMm = 0.04;
+  b.x = 20.5;
+  expect(errors(doc)).toEqual([]);
+  b.x = 20.499;
+  expect(errors(doc)).toEqual(["hole-to-hole"]);
+  b.x = 22;
+  b.drillMm = 0.502;
+  expect(errors(doc)).toEqual(["annular-ring"]);
+});
+
+test("thermal and stitch drills keep via rings even on 2 oz boards", () => {
+  const doc = createEmptyBoard();
+  doc.stackup.copperOz = 2;
+  const fp = generateFootprint("qfn");
+  place(doc, fp);
+  expect(errors(doc)).toEqual([]);
+  const via = fp.pads.find((p) => p.drillMm)!;
+  via.widthMm -= 0.002;
+  expect(errors(doc)).toEqual(["annular-ring"]);
+  const mount = createEmptyBoard();
+  mount.stackup.copperOz = 2;
+  place(mount, generateFootprint("mounting-hole", { style: "pth-via" }));
+  expect(errors(mount)).toEqual([]);
+});
+
+for (const [profile, plated, drillMm] of [
+  ["jlcpcb-2l-adv", true, 0.5],
+  ["jlcpcb-4l-std", true, 0.35],
+  ["jlcpcb-2l-std", false, 1],
+  ["jlcpcb-4l-adv", false, 1],
+] as const) {
+  test(`${profile} checks board and footprint slot widths at ${drillMm} mm`, () => {
+    const doc = createEmptyBoard("Slots", profile);
+    const [pad] = placeDrills(doc, [
+      {
+        ...terminal(0.3),
+        mount: plated ? "tht" : "npth",
+        shape: "oval",
+        drillMm,
+        widthMm: drillMm + 0.6,
+        heightMm: 3,
+        slotLengthMm: 2,
+      },
+    ]);
+    const slot = { id: "S", start: { x: 5, y: 5 }, end: { x: 8, y: 5 }, widthMm: drillMm, plated };
+    doc.board.slots.push(slot);
+    expect(errors(doc)).toEqual([]);
+    slot.widthMm -= 0.001;
+    pad!.drillMm = slot.widthMm;
+    expect(errors(doc)).toEqual(["drill-size", "drill-size"]);
+  });
+}
+
+test("round NPTH and plated drills differ from slots and from recommended PTH sizes", () => {
+  const doc = createEmptyBoard();
+  const hole = { ...center, id: "H", drillMm: 0.5, plated: false };
+  doc.board.mountingHoles.push(hole);
+  expect(errors(doc)).toEqual([]);
+  hole.drillMm = 0.4;
+  expect(errors(doc)).toEqual(["drill-size"]);
+  doc.board.mountingHoles = [{ ...hole, plated: true, padMm: 1 }];
+  expect(errors(doc)).toEqual([]);
+});
+
+for (const id of ["generic-2l", "pcbway-2l-std", "pcbway-4l-std"] as const) {
+  test(`${id} retains its own ring, drill and spacing thresholds`, () => {
+    const doc = createEmptyBoard("Other", id);
+    doc.stackup.copperOz = 2;
+    placeDrills(doc, [terminal(0.15), { ...terminal(0.15), x: 1.03 }]);
+    doc.board.slots.push({
+      id: "S",
+      start: { x: 5, y: 5 },
+      end: { x: 8, y: 5 },
+      widthMm: 0.4,
+      plated: false,
+    });
+    expect(errors(doc)).toEqual([]);
+    doc.rules.minHoleToHoleMm = 0.44;
+    doc.rules.minAnnularRingMm = 0.151;
+    doc.rules.minHoleDiameterMm = 0.41;
+    expect(errors(doc)).toEqual(["annular-ring", "hole-to-hole", "annular-ring", "drill-size"]);
+  });
+}

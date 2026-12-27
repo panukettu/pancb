@@ -132,6 +132,7 @@ function checkMounts(doc: BoardDocument, id: StarterTemplateId, width: number, h
 }
 
 function checkFabrication(doc: BoardDocument) {
+  expect(doc.rules).toEqual(getFabProfile(doc.meta.fabProfileId));
   const parsed = parseBoardDocument(JSON.parse(serializeBoardDocument(doc)));
   expect(parsed).toMatchObject({ ok: true, readOnly: false });
   const drc = runDrc(doc);

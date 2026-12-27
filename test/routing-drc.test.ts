@@ -650,6 +650,23 @@ test("forced crossing uses two legal plated switches and breaks if either is rem
   }
 });
 
+test("JLCPCB switches retain the via ring floor with custom rules and heavy copper", () => {
+  const doc = crossing();
+  doc.meta.fabProfileId = "jlcpcb-2l-adv";
+  doc.rules = getFabProfile(doc.meta.fabProfileId);
+  doc.stackup.copperOz = 2;
+  doc.rules.minAnnularRingMm = 0.04;
+  doc.nets[0]!.viaDrillMm = 0.4;
+  const via = insertLayerSwitchVia(doc, "a", p(6, 5), "F.Cu", "B.Cu");
+  expect(via.diameterMm).toBe(0.5);
+  const illegal = routing.routeNet(doc, "a", { viaDiameterMm: 0.49 });
+  expect(illegal.ops).toEqual([]);
+  expect(illegal.blockers.map((b) => b.code)).toContain("annular-ring");
+  const legal = routed(doc, routing.routeNet(doc, "a"));
+  expect(legal.routes.vias).toHaveLength(2);
+  expect(runDrc(legal).violations).toEqual([]);
+});
+
 test("impossible wall reports both obstacles without emitting any failed copper", () => {
   const doc = crossing();
   doc.keepouts.push({ id: "back", layer: "B.Cu", shape: rect(8, 0, 2, 20) });
