@@ -37,7 +37,7 @@ A package search such as `TO-92`, `DIP-8` or `1206` presets the matching control
 
 The `.kicad_mod` importer flattens arcs in footprint and custom pad polygons. Paste-only pads become stencil graphics and add no electrical pins. Hidden text is skipped. The importer omits reference placeholders with a warning. Use **Marks** to place a reference on the silkscreen.
 
-Select a card to start placement. Reopen **Parts** to adjust the active card. The placement preview follows the last valid parameters while you edit a numeric field. Move the preview, press **R** to rotate or **F** to flip sides, then click to place. Right-click or press **Esc** to cancel.
+Select a card to start placement. Reopen **Parts** to adjust the active card. The placement preview follows the last valid parameters while you edit a numeric field. Move the preview, press **R** to rotate or **F** to flip sides, then click to place. Right-click, press **Esc** or select **Cancel** to stop placement. The open card keeps your edits. Searching for another package applies its preset.
 
 To move a placed part, select it and drag its handles. Use **Specs** to change its reference, value, position, rotation, sourcing identifiers and JLCPCB angle correction. Generic footprints start with a family prefix such as **C** for radial capacitors or **D** for LEDs. References must be unique regardless of case. Duplicating a part gives it a new reference.
 

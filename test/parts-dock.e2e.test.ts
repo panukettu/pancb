@@ -437,17 +437,38 @@ test("the wizard reuses an identical generic parametric footprint without mintin
   expect(Object.keys(document.footprints)).toEqual([expectedId]);
 });
 
+async function selectVariant(label: string, value: string) {
+  await view.evaluate(`(() => {
+    const field = [...document.querySelectorAll(".part-options label")].find(l => l.firstChild.textContent==="${label}").querySelector("select");
+    field.value = "${value}";
+    field.dispatchEvent(new Event("change",{bubbles:true}));
+  })()`);
+}
+
+test("Cancel keeps the edited JST XH pin count and orientation for the next placement", async () => {
+  await search("JST XH");
+  const card = '.part[aria-label="JST XH 2.50 mm"] .part-card';
+  await view.evaluate(`document.querySelector('${card}').scrollIntoView({block:"center"})`);
+  await view.click(card, { timeout: 1500 });
+  await open("Parts");
+  await selectVariant("pins", "4");
+  await selectVariant("style", "right-angle");
+  expect(await text(".part-card[aria-pressed=true]")).toContain("4P");
+  await view.click(".part-card[aria-pressed=true]");
+  expect(await text(".hint.placement")).toBe("");
+  expect(await text(card)).toContain("4P");
+  await view.click(card);
+  const expected = generateFootprint("jst-xh", { pins: "4", style: "right-angle" });
+  expect(await place()).toMatchObject({ footprintId: expected.id });
+});
+
 test("editing an armed 0805 resistor to 0603 keeps the card, ghost and placed package together", async () => {
   await search("0805 resistor");
   await view.click(".part-card");
   await open("Parts");
   await search("0805 resistor");
   expect(await text(".part-card[aria-pressed=true]")).toContain("0805");
-  await view.evaluate(`(() => {
-    const size = [...document.querySelectorAll(".part-options label")].find(l => l.firstChild.textContent==="size").querySelector("select");
-    size.value = "0603";
-    size.dispatchEvent(new Event("change",{bubbles:true}));
-  })()`);
+  await selectVariant("size", "0603");
   expect(await text(".hint.placement")).toContain("0603");
   expect(await text(".part-card[aria-pressed=true]")).toContain("0603");
   await open("Close Parts");
