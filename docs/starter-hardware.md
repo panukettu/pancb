@@ -19,3 +19,9 @@ Budget 100 mA total on 3.3 V including the indicator at room temperature. At 5.2
 Both boards use the [Diodes AP2112K-3.3, SOT25](https://www.diodes.com/datasheet/download/AP2112.pdf) (DS39724, pp. 1–3, 8 and 14). Pins 1 and 3 take the switched input, pin 2 is ground, pin 4 stays open and pin 5 is the output. The recommended input ceiling is 6 V. The 3.3 V version lists 200 mV maximum dropout at 300 mA. The board budgets above are design assumptions pending bench validation.
 
 Fit C1 at the input and C2 at the output with 10 µF 0805 ceramic capacitors, X5R or X7R, rated for at least 10 V. Check the manufacturer's DC bias and tolerance curves for at least 1 µF effective capacitance on each rail.
+
+## MEMS Mic + Audio
+
+Use the bare [INMP441](https://product.tdk.com/system/files/dam/doc/product/sw_piezo/mic/mems-mic/data_sheet/inmp441.pdf) (DS-INMP441-00 Rev. 1.1, Table 6 and Figures 13–16). With the board upright in the editor, align the package dot with the upper-right pin 1 mark. The 4.72 × 3.76 mm package has eight rectangular lands on 1.05 mm pitch. Pin 5 is a ground ring surrounding a 0.50 mm non-plated acoustic hole 1.29 mm left of the package center. Leave the underside open. Use the Gerber paste layer for the split ring stencil. The optional KiCad export omits footprint graphics, including these two paste apertures.
+
+Supply 3.3 V and ground on J2 pins 1 and 2. Supply I²S clock and word select on pins 3 and 4, and read data on pin 5. The microphone uses the left channel with L/R grounded, CHIPEN tied to VDD, a 100 nF X7R bypass between pins 7 and 6 and a 100 kΩ pull-down on SD. The TRS jack and volume control are available for additional circuitry. The board requires an external I²S controller.

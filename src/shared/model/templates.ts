@@ -298,7 +298,7 @@ export const STARTER_TEMPLATES: StarterTemplateInfo[] = [
     boardWidthMm: 62,
     boardHeightMm: 42,
     summary:
-      "Top-port MEMS microphone, 3.5 mm TRS audio jack, 9 mm volume pot, PTT button and I2S bus.",
+      "Bottom-port INMP441 on the left I2S channel, 3.5 mm TRS audio jack, volume pot and PTT button.",
     layout: voiceMicAmp,
   }),
   starter({
