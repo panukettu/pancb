@@ -67,10 +67,11 @@ function csv(text: string): Wire[] {
 function resolvePart(doc: BoardDocument, { ref, pin }: Wire) {
   const part = doc.components.find((p) => p.ref === ref);
   const fp = part && doc.footprints[part.footprintId];
-  if (!part || !fp?.pads.some((p) => padMatchesPin(p, pin))) {
+  const pad = fp?.pads.find((p) => padMatchesPin(p, pin));
+  if (!part || !pad) {
     throw new Error(`Unknown pin ${ref}.${pin}`);
   }
-  return part;
+  return { part, pins: padPinNumbers(pad) };
 }
 
 function readWires(text: string) {
@@ -92,18 +93,32 @@ function resolveNet(nets: Map<string, Net>, ops: BoardOp[], name: string) {
   return net;
 }
 
+type Assignments = Map<ComponentInstance, ComponentInstance["pinNets"]>;
+
+function assignLand(assignments: Assignments, part: ComponentInstance, pins: string[], net: Net) {
+  const changes = assignments.get(part) ?? {};
+  for (const pin of pins) {
+    if (Object.hasOwn(changes, pin) && changes[pin] !== net.id) {
+      throw new Error(`Conflicting nets for ${part.ref}.${pin}`);
+    }
+    changes[pin] = net.id;
+  }
+  assignments.set(part, changes);
+}
+
 export function importNetlistOps(doc: BoardDocument, text: string): BoardOp[] {
   const wires = readWires(text);
   const nets = new Map(doc.nets.map((n) => [n.name, n]));
-  const assignments = new Map<string, ComponentInstance["pinNets"]>();
+  const assignments: Assignments = new Map();
   const ops: BoardOp[] = [];
   for (const wire of wires) {
-    const part = resolvePart(doc, wire);
+    const { part, pins } = resolvePart(doc, wire);
     const net = resolveNet(nets, ops, wire.net);
-    assignments.set(part.id, { ...(assignments.get(part.id) ?? part.pinNets), [wire.pin]: net.id });
+    assignLand(assignments, part, pins, net);
   }
-  for (const [id, pinNets] of assignments) {
-    ops.push({ op: "update-component", id, patch: { pinNets } });
+  for (const [part, changes] of assignments) {
+    const pinNets = { ...part.pinNets, ...changes };
+    ops.push({ op: "update-component", id: part.id, patch: { pinNets } });
   }
   return ops;
 }

@@ -94,7 +94,7 @@ const MARK_BY_KIND: Record<SilkscreenMarkKind, SilkscreenMarkSpec> = {
     kind: "minus",
     name: "Polarity −",
     buttonLabel: "+ Polarity −",
-    tooltip: "Add a minus polarity bar opposite the positive pin.",
+    tooltip: "Add a minus polarity bar next to the negative pin.",
   },
   cathode: {
     kind: "cathode",
@@ -161,14 +161,12 @@ const MARK_BY_KIND: Record<SilkscreenMarkKind, SilkscreenMarkSpec> = {
 export const SILKSCREEN_MARKS: readonly SilkscreenMarkSpec[] = Object.values(MARK_BY_KIND);
 
 const ROTARY_FAMILIES = new Set(["ec11", "encoder", "potentiometer"]);
+const CATHODE_FIRST = new Set(["led", "smd-led", "tht-led", "diode"]);
 const POLARIZED_FAMILIES = new Set([
   "tantalum",
   "smd-electrolytic",
   "radial-cap",
-  "led",
-  "smd-led",
-  "tht-led",
-  "diode",
+  ...CATHODE_FIRST,
   "battery-holder",
   "cr2032-holder",
   "barrel-jack",
@@ -292,8 +290,27 @@ function invertPoint(p: Point2D): Point2D {
   return { x: -p.x, y: -p.y };
 }
 
+function genericPolarity(fp?: EmbeddedFootprint): PolarityPositions | undefined {
+  if (!fp) {
+    return undefined;
+  }
+  const first = fp.pads.find((p) => p.number === "1");
+  const second = fp.pads.find((p) => p.number === "2");
+  if (CATHODE_FIRST.has(fp.family) || (fp.family === "axial" && first?.shape === "rect")) {
+    return { positive: second, negative: first, hasCathode: true };
+  }
+  if (fp.family === "cr2032-holder") {
+    return { positive: first, negative: second, hasCathode: false };
+  }
+  return undefined;
+}
+
+function markPolarity(fp?: EmbeddedFootprint, part?: ComponentInstance) {
+  return part?.deviceId ? devicePolarity(fp, part) : genericPolarity(fp);
+}
+
 function positivePinPoint(box: BBox2D, part?: ComponentInstance, fp?: EmbeddedFootprint): Point2D {
-  const resolved = devicePolarity(fp, part);
+  const resolved = markPolarity(fp, part);
   if (resolved?.positive) {
     return resolved.positive;
   }
@@ -304,7 +321,7 @@ function positivePinPoint(box: BBox2D, part?: ComponentInstance, fp?: EmbeddedFo
 }
 
 function negativePinPoint(box: BBox2D, part?: ComponentInstance, fp?: EmbeddedFootprint): Point2D {
-  const resolved = devicePolarity(fp, part);
+  const resolved = markPolarity(fp, part);
   if (resolved?.negative) {
     return resolved.negative;
   }
@@ -621,7 +638,11 @@ function negativeEdge(
     return { offset: origin, dir: { x: -1, y: 0 } };
   }
   const box = fp?.courtyard ?? DEFAULT_COURTYARD;
-  return pin1Edge(box, negativePinPoint(box, part, fp), margin);
+  const pin = negativePinPoint(box, part, fp);
+  if (pin.x === 0 && pin.y === 0) {
+    return { offset: { x: 0, y: box.minY - margin }, dir: { x: 0, y: 1 } };
+  }
+  return pin1Edge(box, pin, margin);
 }
 
 function rectPoints(halfW: number, halfH: number): Point2D[] {

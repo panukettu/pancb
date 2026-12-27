@@ -27,6 +27,8 @@ import {
   mixNum,
   mixStr,
   type Hasher,
+  type Copper,
+  toMm,
 } from "../routing/connectivity.ts";
 import {
   arcPoints,
@@ -157,6 +159,23 @@ function geometryShape(geom: ArtGeometry, mirrored: boolean): ArtShape {
 /** Outline of artwork whose anchor is already resolved. */
 export function artShapePaths(art: ArtItem): Paths64 {
   return artShape(art).paths;
+}
+
+export function artCopper(doc: BoardDocument): Copper[] {
+  return doc.art
+    .filter((a) => COPPER_INTENT_RECIPES.has(a.finishRecipe))
+    .map((a) => {
+      const paths = artShapePaths(resolveAnchoredArt(doc, a));
+      return {
+        kind: "art",
+        isolated: a.isolatedCopper,
+        netId: a.netId ?? "",
+        id: a.id,
+        layers: [copperLayerOf(a.side)],
+        paths,
+        point: toMm(paths[0]?.[0] ?? { x: 0, y: 0 }),
+      };
+    });
 }
 
 function artShape({ geometry, side }: ArtItem): ArtShape {

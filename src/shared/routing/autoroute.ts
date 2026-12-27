@@ -9,7 +9,16 @@ import type {
 } from "../../types.ts";
 import { runDrc } from "../drc/drc.ts";
 import { padMatchesPin } from "../footprints/pads.ts";
-import { computeConnectivity, distance, getBoardCopper, nm, type Copper } from "./connectivity.ts";
+import {
+  clearance,
+  commonLayer,
+  computeConnectivity,
+  distance,
+  getBoardCopper,
+  nm,
+  overlaps,
+  type Copper,
+} from "./connectivity.ts";
 import {
   defaultPitch,
   defaultViaCost,
@@ -19,7 +28,7 @@ import {
   type Path,
   type Budget,
 } from "./grid-search.ts";
-import { fillAllZones } from "./pours.ts";
+import { expandCopper, fillAllZones } from "./pours.ts";
 import {
   editable,
   operations,
@@ -93,15 +102,16 @@ interface State {
   doc: BoardDocument;
   drc: DrcReport;
   blockers: RouteBlocker[];
+  clearanceMm?: number;
 }
 
 function budget(options: RouteOptions): Budget {
   return { remaining: Math.min(options.maxNodes ?? 50_000, 200_000) };
 }
 
-function initial(doc: BoardDocument): State {
+function initial(doc: BoardDocument, { clearanceMm }: RouteOptions = {}): State {
   const filled = fillAllZones(doc);
-  return { doc: filled, drc: runDrc(filled), blockers: [] };
+  return { doc: filled, drc: runDrc(filled), blockers: [], clearanceMm };
 }
 
 function padRef(pad: Copper): PadRef {
@@ -205,18 +215,24 @@ function exhausted(state: State, pair: Pair, detours: Path[], mark: number) {
   return false;
 }
 
-function searchFallback(
+function trySearch(
+  doc: BoardDocument,
   state: State,
   pair: Pair,
-  detours: Path[],
   options: RouteOptions,
   limit: Budget,
   mark: number,
 ) {
+  const walks = walkPaths(doc, pair, options);
+  const direct = walks.filter((path) => path.tracks.length <= 2);
+  if (direct.length && tryCandidates(state, pair, direct, mark)) {
+    return true;
+  }
+  const detours = walks.filter((path) => path.tracks.length > 2);
   if (!limit.remaining) {
     return exhausted(state, pair, detours, mark);
   }
-  const search = new GridSearch(state.doc, pair, options);
+  const search = new GridSearch(doc, pair, options);
   const path = search.run(limit);
   const ranked = [...detours, ...(path ? [path] : [])].toSorted(
     (a, b) => pathCost(a, options) - pathCost(b, options),
@@ -226,15 +242,25 @@ function searchFallback(
     : failed(state, pair, search, limit);
 }
 
+export function searchBoard(doc: BoardDocument, netId: string, gap = 0) {
+  if (doc.stackup.layers !== 2 || !doc.routes.zones.length) {
+    return doc;
+  }
+  const zones = doc.routes.zones.filter(
+    (z) => z.netId === netId || gap > Math.max(z.clearanceMm, clearance(doc, netId, z.netId)),
+  );
+  return zones.length === doc.routes.zones.length
+    ? doc
+    : { ...doc, routes: { ...doc.routes, zones } };
+}
+
 function connect(state: State, pair: Pair, options: RouteOptions, limit: Budget) {
   const mark = state.blockers.length;
-  const walks = walkPaths(state.doc, pair, options);
-  const direct = walks.filter((path) => path.tracks.length <= 2);
-  if (direct.length && tryCandidates(state, pair, direct, mark)) {
+  const doc = searchBoard(state.doc, pair.from.netId, state.clearanceMm);
+  if (trySearch(doc, state, pair, options, limit, mark)) {
     return true;
   }
-  const detours = walks.filter((path) => path.tracks.length > 2);
-  return searchFallback(state, pair, detours, options, limit, mark);
+  return doc !== state.doc && trySearch(state.doc, state, pair, options, limit, mark);
 }
 
 function failed(state: State, pair: Pair, search: GridSearch, limit: Budget) {
@@ -254,11 +280,80 @@ function joined(doc: BoardDocument, { from, to }: Pair) {
   return a && b && groups.root(a) === groups.root(b);
 }
 
+function splitsCopper(before: BoardDocument, after: BoardDocument) {
+  if (!before.routes.zones.length) {
+    return false;
+  }
+  const original = getBoardCopper(before);
+  const next = getBoardCopper(after);
+  const items = Map.groupBy(next.route, (item) => item.id);
+  const groups = new Map<Copper, Copper>();
+  return original.route.some((item) => {
+    const matched = items.get(item.id)?.find((i) => i.pad === item.pad);
+    if (!matched) {
+      return true;
+    }
+    const root = original.groups.root(item);
+    const joinedTo = next.groups.root(matched);
+    if (groups.has(root) && groups.get(root) !== joinedTo) {
+      return true;
+    }
+    groups.set(root, joinedTo);
+    return false;
+  });
+}
+
+export function refillRouteOps(doc: BoardDocument, ops: BoardOp[]): BoardOp[] {
+  if (doc.stackup.layers !== 2 || !doc.routes.zones.length || !ops.length) {
+    return ops;
+  }
+  const before = initial(doc);
+  const after = append(before.doc, {
+    tracks: ops.flatMap((op) => (op.op === "add-track" ? [op.track] : [])),
+    vias: ops.flatMap((op) => (op.op === "add-via" ? [op.via] : [])),
+  });
+  if (splitsCopper(before.doc, after) || newErrors(before.drc, runDrc(after)).length) {
+    return [];
+  }
+  return operations(doc, after);
+}
+
+function refillBlocker(doc: BoardDocument, path: Path, gap = 0) {
+  if (!doc.routes.zones.length || gap <= doc.rules.minClearanceMm) {
+    return undefined;
+  }
+  const { route, zone } = getBoardCopper(doc);
+  const ids = new Set([...path.tracks, ...path.vias].map((item) => item.id));
+  for (const item of route.filter((i) => ids.has(i.id))) {
+    const halo = expandCopper(item, gap);
+    const hit = zone.find(
+      (z) => z.netId !== item.netId && commonLayer(z, item) && overlaps(halo, z.paths),
+    );
+    if (hit) {
+      return { code: "clearance", layer: hit.layers[0], itemIds: [hit.id] };
+    }
+  }
+  return undefined;
+}
+
 function verify(state: State, pair: Pair, path: Path) {
   const doc = append(state.doc, path);
+  const blocker = refillBlocker(doc, path, state.clearanceMm);
+  if (blocker) {
+    state.blockers.push({ ...endpoints(pair), ...blocker });
+    return false;
+  }
+  return acceptRoute(state, pair, doc);
+}
+
+function acceptRoute(state: State, pair: Pair, doc: BoardDocument) {
   const drc = runDrc(doc);
   const errors = newErrors(state.drc, drc);
-  if (!joined(doc, pair) || drc.unroutedCount >= state.drc.unroutedCount) {
+  if (
+    !joined(doc, pair) ||
+    drc.unroutedCount >= state.drc.unroutedCount ||
+    splitsCopper(state.doc, doc)
+  ) {
     state.blockers.push({
       ...endpoints(pair),
       code: "unconnected",
@@ -382,7 +477,7 @@ export function routeConnection(
   if (issues.length) {
     return rejected(doc, [netId], issues);
   }
-  const state = initial(doc);
+  const state = initial(doc, options);
   if (!joined(state.doc, pair)) {
     connect(state, pair, options, budget(options));
   }
@@ -458,7 +553,7 @@ function runPass(state: State, ids: string[], options: RouteAllOptions, attempt:
 }
 
 function retry(best: State, conflict: Conflict, options: RouteAllOptions, attempt: number) {
-  const candidate = initial(without(best.doc, conflict.remove));
+  const candidate = initial(without(best.doc, conflict.remove), options);
   const pending = new Set([...conflict.order, ...best.blockers.map((b) => b.netId)]);
   runPass(candidate, [...pending], options, attempt);
   if (
@@ -496,7 +591,7 @@ export function routeAll(doc: BoardDocument, options: RouteAllOptions = {}): Rou
   if (issues.length) {
     return rejected(doc, ids, issues);
   }
-  const first = initial(doc);
+  const first = initial(doc, options);
   runPass(first, ids, options, 0);
   const best = ids.length > 1 ? recover(doc, first, ids, options) : first;
   return result(doc, best, ids);

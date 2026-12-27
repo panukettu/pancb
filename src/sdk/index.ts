@@ -2,7 +2,7 @@ import paths from "node:path";
 import { pathToFileURL } from "node:url";
 
 import { generateHangerTabFeature, type HangerTabInput } from "../shared/art/index.ts";
-import { getFabProfile, runDrc, type DrcOptions } from "../shared/drc/index.ts";
+import { fabProfileOps, runDrc, type DrcOptions } from "../shared/drc/index.ts";
 import { generateFootprint, type FootprintParams } from "../shared/footprints/index.ts";
 import {
   applyBoardPatch,
@@ -314,10 +314,7 @@ export class BoardBuilder {
   }
 
   fabProfile(id: FabProfileId): this {
-    return this.apply(
-      { op: "set-meta", meta: { fabProfileId: id } },
-      { op: "set-rules", rules: getFabProfile(id) },
-    );
+    return this.apply(...fabProfileOps(id));
   }
 
   roundedOutline(widthMm: number, heightMm: number, radiusMm: number, origin?: Point2D): this {

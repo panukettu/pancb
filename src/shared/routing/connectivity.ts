@@ -122,8 +122,13 @@ export function boxContains(outer: Box64, inner: Box64): boolean {
   );
 }
 
+const OFFSET_TOLERANCE_NM = 100;
+export const OFFSET_MARGIN_MM = (OFFSET_TOLERANCE_NM + GAP_BOX_PAD_NM) / MM_TO_NM;
+
 export function offset(paths: Paths64, mm: number) {
-  return mm === 0 ? paths : inflatePaths(paths, nm(mm), JoinType.Round, EndType.Polygon, 2, 100);
+  return mm === 0
+    ? paths
+    : inflatePaths(paths, nm(mm), JoinType.Round, EndType.Polygon, 2, OFFSET_TOLERANCE_NM);
 }
 
 export function stroke(points: Point2D[], width: number, closed = false) {
@@ -374,6 +379,7 @@ export interface Copper {
   paths: Paths64;
   kind: "track" | "via" | "pad" | "zone" | "hole" | "art" | "keepout";
   ref?: string;
+  isolated?: boolean;
   pad?: Pad;
   track?: TrackSegment;
   via?: Via;
@@ -520,15 +526,19 @@ function holeCopperItem(
 export function trackShape(track: TrackSegment) {
   return stroke(trackPoints(track), track.widthMm);
 }
+export function trackAndViaCopper(doc: BoardDocument) {
+  const tracks = doc.routes.tracks.map(trackCopperItem);
+  const vias = doc.routes.vias.map((v) => viaCopperItem(doc, v));
+  return [...tracks, ...vias];
+}
+
 export function routeCopper(doc: BoardDocument): Copper[] {
   const layers = copperLayers(doc);
   const pads = doc.components.flatMap(
     (c) => doc.footprints[c.footprintId]?.pads.map((pad) => padCopper(doc, c, pad)) ?? [],
   );
-  const tracks = doc.routes.tracks.map(trackCopperItem);
-  const vias = doc.routes.vias.map((v) => viaCopperItem(doc, v));
   const holes = doc.board.mountingHoles.map((h) => holeCopperItem(layers, h));
-  return [...pads, ...tracks, ...vias, ...holes];
+  return [...pads, ...trackAndViaCopper(doc), ...holes];
 }
 
 export function zoneCopper(doc: BoardDocument) {

@@ -443,20 +443,8 @@ function removePartOps(doc: BoardDocument, part: ComponentInstance): BoardOp[] {
 
 const oppositeSide = (side: BoardSide): BoardSide => (side === "top" ? "bottom" : "top");
 
-/** Marks anchored to a part move to the other face with it. */
-export function flipPartOps(doc: BoardDocument, part: ComponentInstance): BoardOp[] {
-  const marks = doc.art.filter((a) => a.anchorComponentId === part.id);
-  return [
-    { op: "update-component", id: part.id, patch: { side: oppositeSide(part.side) } },
-    ...marks.flatMap((mark): BoardOp[] => [
-      ...unlockFirst(mark, "art"),
-      {
-        op: "update-art",
-        id: mark.id,
-        patch: { side: oppositeSide(mark.side), ...(mark.locked && { locked: true }) },
-      },
-    ]),
-  ];
+export function flipPartOps(part: ComponentInstance): BoardOp[] {
+  return [{ op: "update-component", id: part.id, patch: { side: oppositeSide(part.side) } }];
 }
 
 function componentActions(doc: BoardDocument, part: ComponentInstance): ContextAction[] {
@@ -473,7 +461,7 @@ function componentActions(doc: BoardDocument, part: ComponentInstance): ContextA
       label: "⇄ Flip",
       command: "component.flip",
       disabled: part.locked,
-      ops: () => flipPartOps(doc, part),
+      ops: () => flipPartOps(part),
     },
     {
       label: spec.buttonLabel,

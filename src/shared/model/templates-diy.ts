@@ -1,4 +1,5 @@
 import type { BoardDocument } from "../../types.ts";
+import { inmp441Footprint } from "../footprints/inmp441.ts";
 import {
   part,
   pinXY,
@@ -331,14 +332,43 @@ export function dataloggerSdRtc(doc: BoardDocument) {
 }
 
 function voiceMicAudioParts(doc: BoardDocument) {
-  const micNets = { 1: "3V3", 2: "GND", 3: "MIC_SD", 4: "MIC_WS", 5: "MIC_SCK" };
-  place(doc, part("mems-mic", { port: "top" }), {
+  const micNets = {
+    1: "MIC_SCK",
+    2: "MIC_SD",
+    3: "MIC_WS",
+    4: "GND",
+    5: "GND",
+    6: "GND",
+    7: "3V3",
+    8: "3V3",
+    9: "GND",
+  };
+  place(doc, inmp441Footprint(), {
     ref: "MK1",
     value: "INMP441",
     x: 14,
     y: 24,
     pinNets: micNets,
   });
+  place(doc, part("chip", { size: "0402" }), {
+    ref: "C1",
+    value: "100nF X7R",
+    x: 13.307,
+    y: 21,
+    rotDeg: 180,
+    pinNets: { 1: "3V3", 2: "GND" },
+  });
+  place(doc, part("chip", { size: "0603" }), {
+    ref: "R2",
+    value: "100k",
+    x: 23.5,
+    y: 18.93,
+    rotDeg: -90,
+    pinNets: { 1: "MIC_SD", 2: "GND" },
+  });
+}
+
+function voiceMicControls(doc: BoardDocument) {
   place(doc, part("audio-jack"), {
     ref: "J1",
     value: "3.5mm TRS",
@@ -401,22 +431,53 @@ function routeVoiceMicSignals(doc: BoardDocument) {
   ];
   trace(doc, "PTT", "B.Cu", 0.3, ...ptt);
   trace(doc, "LED", "F.Cu", 0.25, pinXY(doc, "R1", "2"), pinXY(doc, "D1", "2"));
-  const sck = pinXY(doc, "MK1", "5");
-  const ws = pinXY(doc, "MK1", "4");
-  const sd = pinXY(doc, "MK1", "3");
-  trace(doc, "MIC_SCK", "F.Cu", 0.25, sck, [36, sck[1]], [36, 24.81], pinXY(doc, "J2", "3"));
-  trace(doc, "MIC_WS", "F.Cu", 0.25, ws, [37.5, ws[1]], [37.5, 22.27], pinXY(doc, "J2", "4"));
-  trace(doc, "MIC_SD", "F.Cu", 0.25, sd, [12.75, 19.73], pinXY(doc, "J2", "5"));
+}
+
+function routeMicI2s(doc: BoardDocument) {
+  const sck = pinXY(doc, "MK1", "1");
+  const ws = pinXY(doc, "MK1", "3");
+  const sd = pinXY(doc, "MK1", "2");
+  const from: XY = [sd[0], 26.25];
+  const to: XY = [23.5, 21];
+  via(doc, "MIC_SD", from);
+  via(doc, "MIC_SD", to);
+  trace(doc, "MIC_SD", "F.Cu", 0.25, sd, from);
+  trace(doc, "MIC_SD", "B.Cu", 0.25, from, [18.25, 26.25], to);
+  trace(doc, "MIC_SD", "F.Cu", 0.25, to, pinXY(doc, "R2", "1"), pinXY(doc, "J2", "5"));
+  trace(doc, "MIC_SCK", "F.Cu", 0.25, sck, [18, sck[1]], [18.52, 24.81], pinXY(doc, "J2", "3"));
+  trace(
+    doc,
+    "MIC_WS",
+    "F.Cu",
+    0.25,
+    ws,
+    [ws[0], 24.5],
+    [14.26, 24],
+    [18, 24],
+    [19.73, 22.27],
+    pinXY(doc, "J2", "4"),
+  );
 }
 
 function routeVoiceMic3v3(doc: BoardDocument) {
   const vm3: XY = [8, 24.9];
   via(doc, "3V3", vm3);
-  trace(doc, "3V3", "F.Cu", 0.35, pinXY(doc, "MK1", "1"), vm3, [8, 12], pinXY(doc, "R1", "1"));
+  trace(doc, "3V3", "F.Cu", 0.35, vm3, [8, 12], pinXY(doc, "R1", "1"));
+  trace(
+    doc,
+    "3V3",
+    "F.Cu",
+    0.35,
+    [8, 19.5],
+    [13.76, 19.5],
+    pinXY(doc, "C1", "1"),
+    pinXY(doc, "MK1", "7"),
+    pinXY(doc, "MK1", "8"),
+  );
   const rail: TracePath = [
     vm3,
-    [8, 27],
-    [34, 27],
+    [8, 27.3],
+    [34, 27.3],
     [34, 24.5],
     [45.5, 24.5],
     pinXY(doc, "RV1", "3"),
@@ -427,15 +488,35 @@ function routeVoiceMic3v3(doc: BoardDocument) {
   trace(doc, "3V3", "B.Cu", 0.45, ...rail);
 }
 
+function routeMicReturns(doc: BoardDocument) {
+  const bypass: XY = [11.5, 21];
+  const gnd: XY = [17.1, 22.67];
+  const pull: XY = [21.5, 18.13];
+  for (const point of [bypass, gnd, pull]) {
+    via(doc, "GND", point);
+  }
+  trace(doc, "GND", "F.Cu", 0.3, pinXY(doc, "MK1", "4"), [12.71, 24.63]);
+  trace(
+    doc,
+    "GND",
+    "F.Cu",
+    0.3,
+    pinXY(doc, "MK1", "5"),
+    pinXY(doc, "MK1", "6"),
+    pinXY(doc, "C1", "2"),
+    bypass,
+  );
+  trace(doc, "GND", "F.Cu", 0.35, pinXY(doc, "MK1", "9"), gnd);
+  trace(doc, "GND", "B.Cu", 0.45, gnd, [17.1, 21], bypass, [11.5, 6], [21.5, 6]);
+  trace(doc, "GND", "F.Cu", 0.35, pinXY(doc, "R2", "2"), pull);
+  trace(doc, "GND", "B.Cu", 0.4, pull, [21.5, 14.25]);
+}
+
 function routeVoiceMicGround(doc: BoardDocument) {
-  const vmg: XY = [10.5, 22.5];
   const vdg: XY = [21.5, 9.5];
-  via(doc, "GND", vmg);
   via(doc, "GND", vdg);
-  trace(doc, "GND", "F.Cu", 0.35, pinXY(doc, "MK1", "2"), [10.5, 24], vmg);
   trace(doc, "GND", "F.Cu", 0.35, pinXY(doc, "D1", "1"), [21.5, 12], vdg);
-  trace(doc, "GND", "B.Cu", 0.5, vmg, [10.5, 6], [21.5, 6], vdg);
-  trace(doc, "GND", "B.Cu", 0.5, vdg, [21.5, 14.25], pinXY(doc, "SW1", "1", 0));
+  trace(doc, "GND", "B.Cu", 0.5, [21.5, 6], vdg, [21.5, 14.25], pinXY(doc, "SW1", "1", 0));
   trace(doc, "GND", "B.Cu", 0.5, [21.5, 6], [58.5, 6], [58.5, 27.35], pinXY(doc, "J2", "2"));
   const jack: TracePath = [
     pinXY(doc, "J1", "S"),
@@ -451,8 +532,11 @@ function routeVoiceMicGround(doc: BoardDocument) {
 
 export function voiceMicAmp(doc: BoardDocument) {
   voiceMicAudioParts(doc);
+  voiceMicControls(doc);
   voiceMicUiParts(doc);
   routeVoiceMicSignals(doc);
+  routeMicI2s(doc);
+  routeMicReturns(doc);
   routeVoiceMic3v3(doc);
   routeVoiceMicGround(doc);
   label(doc, "MEMS MIC + AUDIO", 31, 2.5, 1);

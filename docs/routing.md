@@ -22,7 +22,9 @@ Apply a nonempty `result.ops` once with `applyBoardPatch(doc, { baseRevision: do
 
 ## Search constraints
 
-Automatic routing supports two copper layers. Pad position and layer access follow component placement, mirroring, rotation and the stackup. The router tries a simple walkaround and searches a grid for detours and through vias. It checks filled foreign copper, keepouts, edges, cutouts, and hole spacing. It avoids drilling into pads.
+Automatic routing supports two copper layers. Pad position and layer access follow component placement, mirroring, rotation and the stackup. The router tries a simple walkaround and searches a grid for detours and through vias. It checks existing tracks, vias, pads, artwork, keepouts, edges, cutouts and hole spacing. It avoids drilling into pads.
+
+A search can cross a foreign pour when the board, net or zone clearance guarantees the requested spacing after refill. A larger requested gap keeps that fill as an obstacle. Each candidate refills both faces, then checks connectivity and DRC. A path must join its endpoints and reduce airwires without splitting an existing copper group or introducing a physical DRC error. If a refill would break a connection, the router can try a detour around the original fill within the same search budget.
 
 | Option                                   | Meaning                                                                                                                        |
 | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
@@ -33,6 +35,12 @@ Automatic routing supports two copper layers. Pad position and layer access foll
 | `maxNodes`                               | Grid nodes per net per pass, default 50,000 and capped at 200,000. A `search-limit` blocker means the budget ran out.          |
 
 The grid and retry limits can leave feasible connections open. The [routing fixtures](../test/routing-drc.test.ts) exercise patch replay, forced layer changes, via removal, impossible crossings, selective retry, and two-sided refill.
+
+## Pour order and clearances
+
+Higher priorities fill first. At equal priority the smaller zone ID in lexicographic order fills first, independent of list order. Different nets on the same layer keep the largest applicable board, net and zone clearance from each other.
+
+ENIG Gold and Raised Mask artwork reserve copper on their own face. A pour clears isolated artwork and foreign nets, including any larger net clearance. Non-isolated artwork on the same net can meet the pour. Refilling leaves the zone outlines and priority settings unchanged.
 
 ## Specctra interchange
 

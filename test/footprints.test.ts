@@ -385,7 +385,7 @@ const WIRE_CASES: WireCase[] = [
   {
     family: "jst-xh",
     pins: [2, 3, 4, 5, 6, 8],
-    pitches: ["2.54", "2.50"],
+    pitches: ["2.50"],
     mounts: ["tht"],
     styles: ["vertical", "right-angle"],
   },
@@ -460,6 +460,40 @@ describe("connector families", () => {
       expect(contacts, label).toHaveLength(Number(params.pins));
       expect(fp.model3d.cutoutTools, label).toHaveLength(1);
     }
+  });
+
+  test("unsupported ESP32-C3-MINI is absent from module search and generation", () => {
+    expect(searchFootprints("ESP32-C3-MINI")).toEqual([]);
+    expect(searchFootprints("esp32").map((hit) => hit.familyId)).not.toContain(
+      "castellated-module",
+    );
+    expect(generateFootprint("castellated-module").name).not.toContain("ESP32");
+    expect(() => generateFootprint("castellated-module", { module: "ESP32-C3-MINI" })).toThrow();
+  });
+
+  test("both JST XH entry points use the B4B-XH-A row, mounting holes and asymmetric housing", () => {
+    const direct = generateFootprint("jst-xh", { pins: "4" });
+    const umbrella = generateFootprint("jst", { series: "XH", pins: 4 });
+    expect(umbrella).toEqual(direct);
+    expect(direct.pads.map((p) => p.x)).toEqual([-3.75, -1.25, 1.25, 3.75]);
+    expect(direct.pads[0]).toMatchObject({ number: "1", shape: "rect", drillMm: 0.95 });
+    expect(generateFootprint("jst-xh").pads[0]?.drillMm).toBe(1);
+    expect(tool(direct, "jst-xh-plug")).toMatchObject({ dx: 12.4, dy: 5.75, y: -0.525, z: 7 });
+    expect(() => generateFootprint("jst-xh", { pitch: "2.54" })).toThrow();
+    expect(searchFootprints("JST XH 2.54mm")).toEqual([]);
+  });
+
+  test("S4B-XH-A mouth and mating clearance start 9.2 mm from the pin row", () => {
+    const fp = generateFootprint("jst-xh", { style: "right-angle", pins: "4" });
+    expect(fp.pads.map((p) => p.x)).toEqual([-3.75, -1.25, 1.25, 3.75]);
+    expect(fp.pads[0]?.drillMm).toBe(0.95);
+    const envelope = primitiveBounds(fp.model3d.envelopes[0]!);
+    expect(envelope.minY).toBeCloseTo(-9.2);
+    expect(envelope.maxY).toBeCloseTo(2.3);
+    expect(envelope.maxZ).toBeCloseTo(6.1);
+    const clearance = primitiveBounds(tool(fp, "jst-xh-plug")!);
+    expect(clearance.maxY).toBeCloseTo(-9.2);
+    expect(clearance.maxZ).toBeCloseTo(6.1);
   });
 
   test("legacy jst series map onto the dedicated families", () => {

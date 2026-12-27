@@ -26,6 +26,7 @@ import {
 } from "../src/shared/footprints/index.ts";
 import {
   applyBoardPatch,
+  createComponent,
   createDeviceComponent,
   createEmptyBoard,
   parseBoardDocument,
@@ -448,15 +449,6 @@ describe("verified devices and pin coverage", () => {
     expect(() => validatePinNets(board, fp, { A12: "GND", B1: "VBUS" })).toThrow(/conflict/i);
     expect(() => validatePinNets(board, fp, { Z9: "GND" })).toThrow(/Unknown pin/);
 
-    // NetlistPanel CSV import resolves secondary aliases, rejects conflicts, and updates shared pins cleanly
-    const csvOps = importNetlistOps(board, "ref,pin,net\nJ1,B1,GND\nJ1,A4,VBUS");
-    const imported = applyBoardPatch(board, { baseRevision: board.revision, ops: csvOps });
-    expect(imported.ok).toBe(true);
-    const badCsvOps = importNetlistOps(board, "ref,pin,net\nJ1,B1,VBUS");
-    expect(applyBoardPatch(board, { baseRevision: board.revision, ops: badCsvOps })).toMatchObject({
-      ok: false,
-      code: "validation",
-    });
     const reassigned = sharedPinNetPatch(board.components[0]!, fp, "B1", "VBUS");
     expect(reassigned["A12"]).toBe("VBUS");
     expect(reassigned["B1"]).toBe("VBUS");
@@ -512,6 +504,37 @@ describe("verified devices and pin coverage", () => {
     expect(parseBoardDocument(serialized).ok).toBe(false);
     expect(runDrc(serialized).violations.map((v) => v.code)).toContain("shared-pad-net-conflict");
   });
+});
+
+test.each([
+  ["CSV", "ref,pin,net\nJ1,B1,AGND\nJ1,A4,VBUS", "ref,pin,net\nJ1,A12,GND\nJ1,B1,AGND"],
+  [
+    "KiCad",
+    "(export (nets (net (name AGND) (node (ref J1) (pin A12))) (net (name VBUS) (node (ref J1) (pin B9)))))",
+    "(nets (net (name GND) (node (ref J1) (pin B1))) (net (name AGND) (node (ref J1) (pin A12))))",
+  ],
+])("%s import reconciles each shared land and rejects conflicting rows", (_, text, conflict) => {
+  const doc = createEmptyBoard();
+  const fp = generateFootprint("usb-c", { pins: "6" });
+  doc.footprints[fp.id] = fp;
+  doc.nets = ["GND", "AGND", "VBUS", "CC1"].map((id) => ({ id, name: id, netClass: "signal" }));
+  doc.components.push(
+    createComponent(doc, fp, {
+      prefix: "J",
+      pinNets: { A12: "GND", B1: "GND", B9: "VBUS", A5: "CC1" },
+    }),
+  );
+  const ops = importNetlistOps(doc, text);
+  const result = applyBoardPatch(doc, { baseRevision: doc.revision, ops });
+  if (!result.ok) throw new Error(result.error);
+  expect(result.document.components[0]?.pinNets).toEqual({
+    A12: "AGND",
+    B1: "AGND",
+    A4: "VBUS",
+    B9: "VBUS",
+    A5: "CC1",
+  });
+  expect(() => importNetlistOps(doc, conflict)).toThrow(/conflict/i);
 });
 
 const shortJack = "gct-usb4125-gf-a";

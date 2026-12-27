@@ -150,15 +150,7 @@ function visible(doc: BoardDocument, side: BoardSide, item: PickItem) {
     const layer = side === "top" ? "F.Cu" : "B.Cu";
     return doc.routes.tracks.some((t) => t.id === item.id && t.layer === layer);
   }
-  if (item.kind !== "pad") {
-    return true;
-  }
-  return visiblePad(doc, side, item);
-}
-function visiblePad(doc: BoardDocument, side: BoardSide, item: PickItem) {
-  const c = doc.components.find((part) => part.id === item.componentId);
-  const pad = c && doc.footprints[c.footprintId]?.pads.find((p) => p.number === item.number);
-  return pad?.mount === "tht" || (c?.side === side && pad?.mount === "smd");
+  return item.kind !== "pad" || item.layers?.includes(side === "top" ? "F.Cu" : "B.Cu");
 }
 const order = ["pad", "component", "hole", "slot", "art"] as const;
 function ownArt(doc: BoardDocument, items: PickItem[], compId: string) {

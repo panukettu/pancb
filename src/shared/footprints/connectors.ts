@@ -215,7 +215,6 @@ interface ModuleSpec {
 }
 
 const MODULES: Record<string, ModuleSpec> = {
-  "ESP32-C3-MINI": { size: { w: 13.2, h: 16.6 }, pitch: 0.8, counts: [14, 11, 14, 0], height: 2.4 },
   RP2040: { size: { w: 21, h: 51 }, pitch: 2.54, counts: [20, 0, 20, 0], height: 3.9 },
   nRF52: { size: { w: 13, h: 18 }, pitch: 1.27, counts: [12, 9, 12, 0], height: 2.2 },
 };
@@ -338,8 +337,8 @@ export const CONNECTOR_FAMILIES: FootprintFamily[] = [
     label: "Castellated module",
     group: "connectors",
     mount: "smd",
-    keywords: ["module", "castellated", "esp32", "wifi", "rp2040", "pico", "nrf52", "bluetooth"],
-    params: [{ key: "module", kind: "enum", default: "ESP32-C3-MINI", options: keysOf(MODULES) }],
+    keywords: ["module", "castellated", "rp2040", "pico", "nrf52", "bluetooth"],
+    params: [{ key: "module", kind: "enum", default: "RP2040", options: keysOf(MODULES) }],
     generate: generateModule,
   },
 ];

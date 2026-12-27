@@ -751,3 +751,22 @@ test("first-save rename during awaiting runMutation.prepare retains both changes
     controller.close();
   }
 });
+
+test.each([false, true])("replay a move after unlocking anchored text (remove %s)", (remove) => {
+  const base = createDialReferenceBoard();
+  const id = base.components[0]!.id;
+  base.art.push({
+    id: "legend",
+    anchorComponentId: id,
+    side: "top",
+    finishRecipe: "silkscreen",
+    locked: true,
+    geometry: { kind: "text", text: "VOL", x: 0, y: 0, rotDeg: 0, fontSizeMm: 1 },
+  });
+  const edits: BoardOp[] = [{ op: "update-art", id: "legend", patch: { locked: false } }];
+  if (remove) edits.push({ op: "remove-art", id: "legend" });
+  edits.push({ op: "update-component", id, patch: { x: 25, side: "bottom" } });
+  const target = applyAll(base, edits);
+  const replay = computeProposalDiff(base, wire(deriveBoardPatch(base, target)));
+  expect(sameBoardContent(replay.previewDoc, target)).toBeTrue();
+});

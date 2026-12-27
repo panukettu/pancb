@@ -368,13 +368,13 @@ const GROVE: WireSeries = {
 const JST_XH: WireSeries = {
   id: "jst-xh",
   name: "JST_XH",
-  label: "JST XH 2.54 mm",
-  keywords: ["jst", "xh", "2.54mm", "2.5mm", "2.54", "2.50", "balance", "wire-to-board"],
-  pitches: ["2.54", "2.50"],
+  label: "JST XH 2.50 mm",
+  keywords: ["jst", "xh", "2.5mm", "2.50", "balance", "wire-to-board"],
+  pitches: ["2.50"],
   pins: ["2", "3", "4", "5", "6", "8"],
   styles: ["vertical", "right-angle"],
   tht: { lead: 0.8, pad: { w: 1.7, h: 2 } },
-  housing: { color: IVORY, plating: TIN, extra: 4.9, mate: 7, thick: 5.75, latch: false },
+  housing: { color: IVORY, plating: TIN, extra: 4.9, mate: 7, thick: 6.1, latch: false },
 };
 
 const JST_SM: WireSeries = {
@@ -464,6 +464,10 @@ function jstPlan(params: FootprintParams): WirePlan {
 }
 
 function housingSpan({ series, lands, vertical }: WirePlan): [number, number] {
+  if (series === JST_XH) {
+    // JST XH drawing, B*B-XH-A and S*B-XH-A (C = 9.2 mm).
+    return vertical ? [-3.4, 2.35] : [-9.2, -2.2];
+  }
   if (lands.mount === "smd") {
     return lands.spec.bodyY;
   }
@@ -499,8 +503,13 @@ function smdWirePads(lands: SmdLands, xs: number[]): Pad[] {
   ];
 }
 
+function xhDrill(plan: WirePlan): number {
+  return plan.vertical && plan.pins === 2 ? 1 : 0.95;
+}
+
 function thtWirePads(lands: ThtLands, xs: number[], plan: WirePlan): Pad[] {
   const land = thtLand(lands.lead, plan.density, plan.pitch - 0.25);
+  const drill = plan.series === JST_XH ? xhDrill(plan) : land.drill;
   const size = { w: Math.min(lands.pad.w, land.pad), h: lands.pad.h };
   const pegs = lands.peg ? [npthPad(lands.peg)] : [];
   const pins = xs.map((x, i) =>
@@ -508,7 +517,7 @@ function thtWirePads(lands: ThtLands, xs: number[], plan: WirePlan): Pad[] {
       number: String(i + 1),
       at: { x, y: 0 },
       size,
-      drill: land.drill,
+      drill,
       shape: i === 0 ? "rect" : "oval",
     }),
   );
@@ -530,7 +539,46 @@ function holdDowns(lands: SmdLands, xs: number[], shroud: Shroud): BodyPrimitive
   );
 }
 
+function xhModel(shroud: Shroud, xs: number[]): BodyPrimitive3D[] {
+  const shell = shroudModel({ shroud, xs, pin: 0.64, pinColor: TIN, round: false, latch: false });
+  if (shroud.mouth === "top") {
+    return shell.map((piece) => (piece.name?.startsWith("contact-") ? { ...piece, y: 0 } : piece));
+  }
+  const ends = [-1, 1].map((sign) =>
+    box3d({
+      at: { x: sign * (shroud.size.w / 2 - 0.6), y: 0.05 },
+      size: { w: 1.2, h: 4.5 },
+      z: 0,
+      dz: shroud.height,
+      color: shroud.color,
+      name: "support",
+    }),
+  );
+  const bends = xs.flatMap((x) => [
+    box3d({
+      at: { x, y: -1.1 },
+      size: { w: 0.64, h: 2.2 },
+      z: 2.73,
+      dz: 0.64,
+      color: TIN,
+      name: "bend",
+    }),
+    box3d({
+      at: { x, y: 0 },
+      size: { w: 0.64, h: 0.64 },
+      z: 0,
+      dz: 3.37,
+      color: TIN,
+      name: "post",
+    }),
+  ]);
+  return [...shell, ...ends, ...bends];
+}
+
 function wireModel(plan: WirePlan, shroud: Shroud, xs: number[]): BodyPrimitive3D[] {
+  if (plan.series === JST_XH) {
+    return xhModel(shroud, xs);
+  }
   const { housing } = plan.series;
   const shell = shroudModel({
     shroud,

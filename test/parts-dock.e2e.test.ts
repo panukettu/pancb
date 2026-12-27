@@ -80,12 +80,20 @@ async function search(query: string) {
   await view.type(query);
 }
 
-async function place() {
+async function waitForLayout() {
   await view.evaluate(
     "new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))",
   );
-  await view.click('[aria-label="PCB viewport"]');
+}
+
+async function flushDrop() {
+  await waitForLayout();
   await view.evaluate("window.flush()");
+}
+
+async function place() {
+  await view.click('[aria-label="PCB viewport"]');
+  await flushDrop();
   const part = app.getProject().document.components.at(-1);
   if (!part) {
     throw new Error(await text(".studio"));
@@ -195,8 +203,9 @@ async function placeVariant(query: string, mpn: string, x: number) {
   await search(query);
   expect(await text(".part-card strong")).toBe(mpn);
   await view.click(".part-card");
+  await waitForLayout();
   await view.click(x, 450);
-  await view.evaluate("window.flush()");
+  await flushDrop();
 }
 
 test("package-qualified searches retain the TI shift register and leadformed onsemi transistor on reopen", async () => {
@@ -379,8 +388,8 @@ test("placing a device rejects incompatible embedded lands without overwriting t
   await search("TP4057");
   await view.click(".part-card");
   await view.click('[aria-label="PCB viewport"]');
+  await flushDrop();
   expect(await text("[role=alert]")).toContain("embedded lands");
-  await view.evaluate("window.flush()");
   const { document } = app.getProject();
   expect(document.components).toHaveLength(0);
   expect(document.footprints[footprint.id]?.pads).toEqual(footprint.pads);
@@ -477,8 +486,10 @@ async function editSpec(label: string, value: string) {
   })()`);
   expect(found, label).toBe(true);
   await view.type(value);
+  expect(await view.evaluate("document.activeElement.value")).toBe(value);
   await view.evaluate("document.activeElement.blur()");
   await view.evaluate("window.flush()");
+  await waitForLayout();
 }
 
 test("Specs edits reference and value on the selected part through undo, redo and reopen", async () => {

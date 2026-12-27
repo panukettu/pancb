@@ -15,9 +15,9 @@ import type {
   PanProposalDiff,
   PatchErrorCode,
   PatchResult,
-  Point2D,
 } from "../../types.ts";
 import { deviceSourcingIssue } from "../footprints/devices.ts";
+import { followAnchor } from "./anchored-art.ts";
 import {
   boardDocumentSchema,
   boardItems,
@@ -25,7 +25,6 @@ import {
   sameBoardItem,
   CURRENT_SCHEMA_VERSION,
 } from "./schema.ts";
-import { mmToNm, nmToMm } from "./units.ts";
 
 export interface PatchOptions {
   readOnly?: boolean;
@@ -171,13 +170,6 @@ function update<T extends Lockable>(items: T[], id: string, patch: Partial<NoInf
   return { item, updated, previous };
 }
 
-function translate(point: Point2D, delta: Point2D): Point2D {
-  return {
-    x: nmToMm(mmToNm(point.x) + mmToNm(delta.x)),
-    y: nmToMm(mmToNm(point.y) + mmToNm(delta.y)),
-  };
-}
-
 function edit(doc: BoardDocument, op: Edit): BoardOp[] {
   const { id } = op;
   if (op.op === "update-mounting-hole") {
@@ -194,37 +186,24 @@ function edit(doc: BoardDocument, op: Edit): BoardOp[] {
   return moveComponent(doc, op);
 }
 
-function shiftArt(art: ArtItem, delta: Point2D): ArtItem {
-  if (art.locked) {
-    throw new PatchError("locked", `Locked ID ${art.id}`);
-  }
-  const g = art.geometry;
-  if (g.kind === "radial-ticks") {
-    const center = translate({ x: g.cx, y: g.cy }, delta);
-    return { ...art, geometry: { ...g, cx: center.x, cy: center.y } };
-  }
-  if (g.kind === "linear-ruler") {
-    return { ...art, geometry: { ...g, ...translate(g, delta) } };
-  }
-  return art;
-}
-
 function moveComponent(doc: BoardDocument, op: OpMap["update-component"]): BoardOp[] {
   const { id } = op;
   const { item, updated, previous } = update(doc.components, id, op.patch);
-  const delta = { x: updated.x - item.x, y: updated.y - item.y };
+  const moved = updated.x !== item.x || updated.y !== item.y;
   const restore: BoardOp[] = [{ op: op.op, id, patch: previous }];
-  if (delta.x || delta.y) {
-    const back = { x: -delta.x, y: -delta.y };
+  if (moved || updated.side !== item.side) {
     doc.art = doc.art.map((art) => {
       if (art.anchorComponentId !== id) {
         return art;
       }
-      const moved = shiftArt(art, delta);
-      if (!sameOrigin(shiftArt(moved, back), art)) {
+      if (moved && art.locked) {
+        throw new PatchError("locked", `Locked ID ${art.id}`);
+      }
+      const next = followAnchor(art, item, updated);
+      if (moved && !sameOrigin(followAnchor(next, updated, item), art)) {
         restore.push({ op: "update-art", id: art.id, patch: { geometry: art.geometry } });
       }
-      return moved;
+      return next;
     });
   }
   return restore;
