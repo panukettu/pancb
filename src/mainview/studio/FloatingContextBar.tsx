@@ -105,6 +105,9 @@ function focusSpecs(event: ToggleEvent<HTMLDetailsElement>) {
     return;
   }
   closeSiblingSpecs(panel);
+  if (panel.querySelector("fieldset:focus-within")) {
+    return;
+  }
   const input = panel.querySelector("input");
   input?.focus({ preventScroll: true });
   input?.select();

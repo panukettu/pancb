@@ -506,12 +506,41 @@ async function editSpec(label: string, value: string) {
     return !!field;
   })()`);
   expect(found, label).toBe(true);
+  await typeSpec(value);
+}
+
+async function typeSpec(value: string) {
   await view.type(value);
   expect(await view.evaluate("document.activeElement.value")).toBe(value);
   await view.evaluate("document.activeElement.blur()");
   await view.evaluate("window.flush()");
   await waitForLayout();
 }
+
+test("Specs keeps the Value selection made while opening from Marks", async () => {
+  await search("0805 resistor");
+  await view.click(".part-card");
+  const part = await place();
+  await view.evaluate(`new Promise(resolve => {
+    const marks = document.querySelector(".marks");
+    marks.addEventListener("toggle", () => resolve(), { once: true });
+    marks.querySelector("summary").click();
+  })`);
+  const initialFocus = await view.evaluate(`new Promise(resolve => {
+    const specs = document.querySelector(".specs");
+    specs.querySelector("summary").click();
+    const field = [...specs.querySelectorAll("label")].find(l => l.textContent === "Value").control;
+    field.focus();
+    field.select();
+    const label = document.activeElement.closest("label")?.textContent;
+    specs.addEventListener("toggle", () => resolve(label), { once: true });
+  })`);
+  expect(initialFocus).toBe("Value");
+  expect(await view.evaluate('document.querySelector(".marks").open')).toBe(false);
+  expect(await view.evaluate('document.activeElement.closest("label")?.textContent')).toBe("Value");
+  await typeSpec("4.7k");
+  expect(app.getProject().document.components[0]).toMatchObject({ x: part.x, value: "4.7k" });
+});
 
 test("Specs edits reference and value on the selected part through undo, redo and reopen", async () => {
   await search("0805 resistor");
