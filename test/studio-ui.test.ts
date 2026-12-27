@@ -34,6 +34,7 @@ import { PartCard } from "../src/mainview/studio/VisualPartsDock.tsx";
 import type { UnifiedViewportProps } from "../src/mainview/viewport/types.ts";
 import { compileAllArt } from "../src/shared/art/index.ts";
 import { runDrc } from "../src/shared/drc/index.ts";
+import { emitExcellonFiles, parseExcellon } from "../src/shared/export/index.ts";
 import { generateFootprint } from "../src/shared/footprints/index.ts";
 import {
   STARTER_TEMPLATES,
@@ -158,7 +159,13 @@ test("context actions edit components, holes, art and the board edge", () => {
   expect(square.board.outline.edges.some((e) => e.kind === "arc")).toBe(false);
   expect(contextActions(square, edge).find((a) => a.label === "R0")?.pressed).toBe(true);
   const hung = act(doc, edge, "Hanger Tab");
-  expect(hung.board.panelFeatures.map((f) => f.kind)).toEqual(["hanger-tab"]);
+  expect(runDrc(hung).violations).toEqual(runDrc(doc).violations);
+  const { holes } = parseExcellon(emitExcellonFiles(hung).npth);
+  const tab = holes.filter((h) => h.y >= 40).sort((a, b) => a.y - b.y || a.x - b.x);
+  expect(tab).toEqual([
+    ...[29.9, 30.95, 32, 33.05, 34.1].map((x) => ({ x, y: 40, diameterMm: 0.5 })),
+    { x: 32, y: 45, diameterMm: 3.6 },
+  ]);
 });
 
 test("selection actions clear the gizmo, rail, ViewCube and status strip", () => {
