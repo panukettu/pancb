@@ -45,7 +45,7 @@ A datasheet device keeps its order code. You can give it a descriptive value. If
 
 With nothing selected, the floating bar starts placement previews for parts, mounting holes, slots and silkscreen labels (press **R** to rotate, **F** to flip sides, click to place, **Esc** or right-click to cancel). Selecting a component offers its default silkscreen mark (such as a reference label, Pin 1 pointer, polarity `+`, dial scale or fader scale) plus a **Marks** menu with all available marks, attached so they move, rotate and flip with the part. Flipping transfers each attached mark to the opposite face and preserves its lock. Drag any attached mark directly on the board to reposition it relative to its component, or select it to rotate, **Detach**, or edit its offset, snap side and **Specs**.
 
-For generic LEDs, diodes and polarized axial parts, the cathode stripe and minus sign follow pad 1. The plus sign follows pad 2. On the CR2032 holder both clips are positive, so the minus sign aligns with the center contact. Named devices use their pin maps.
+For generic LEDs, diodes and polarized axial parts, the default action is **+ Cathode**. The cathode stripe and minus sign follow pad 1. The plus sign follows pad 2. On the CR2032 holder both clips are positive, so the minus sign aligns with the center contact. Named devices use their pin maps.
 
 Turning on plating for a mounting hole adds a copper ring of 0.50 mm on each side of the drill, or the board minimum if larger. Editing the drill preserves the pad diameter. Check the ring again after resizing. Turning plating off removes the land and mask openings. NPTH means non-plated through hole.
 

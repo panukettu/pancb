@@ -739,7 +739,8 @@ test("silkscreen marks pick sensible per-part defaults and compile cleanly", () 
   };
   expect(byRef("SW_ENC1")).toContain("+ Dial Scale");
   expect(byRef("J1")).toContain("+ Pin 1");
-  expect(byRef("D1")).toContain("+ Polarity +");
+  expect(byRef("D1")).toContain("+ Cathode");
+  expect(byRef("D1")).not.toContain("+ Polarity +");
   expect(byRef("R_DNP")).toContain("+ Ref Label");
   expect(byRef("SW1")).toContain("+ Ref Label");
 
@@ -749,7 +750,8 @@ test("silkscreen marks pick sensible per-part defaults and compile cleanly", () 
   expect(defaultMarkForPart(generateFootprint("soic"))).toBe("pin1");
   expect(defaultMarkForPart(generateFootprint("ec11"))).toBe("dial-300");
   expect(defaultMarkForPart(generateFootprint("chip"))).toBe("label");
-  expect(defaultMarkForPart(generateFootprint("smd-led"))).toBe("polarity");
+  expect(defaultMarkForPart(generateFootprint("axial", { polarized: false }))).toBe("label");
+  expect(defaultMarkForPart(generateFootprint("tantalum"))).toBe("polarity");
 
   const { footprint: verifiedLedFp, component: verifiedLed } = createDeviceComponent(
     doc,

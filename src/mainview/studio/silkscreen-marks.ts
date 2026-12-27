@@ -349,7 +349,7 @@ export function defaultMarkForPart(
   fp?: EmbeddedFootprint,
   part?: ComponentInstance,
 ): SilkscreenMarkKind {
-  const polarity = devicePolarity(fp, part);
+  const polarity = markPolarity(fp, part);
   if (polarity) {
     return polarity.hasCathode ? "cathode" : "polarity";
   }
