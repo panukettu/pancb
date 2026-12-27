@@ -3,6 +3,7 @@ import type {
   BoardSlot,
   ClosedContour,
   ComponentInstance,
+  FootprintGraphic,
   MountingHole,
   Pad,
   Point2D,
@@ -10,8 +11,9 @@ import type {
 } from "../../types.ts";
 import { resolvePadNetId } from "../footprints/pads.ts";
 import { SLOT_RING_MM } from "../model/geometry.ts";
+import { nmToPoint, pointToNm } from "../model/units.ts";
 import { closedEdges, edgeLoops, slotContour } from "./dxf-svg.ts";
-import { placePad } from "./excellon.ts";
+import { placePad, placedLayer } from "./excellon.ts";
 import { flattenCubic } from "./gerber.ts";
 
 function quote(s: string) {
@@ -75,12 +77,35 @@ function padLayers(p: Pad) {
   return ['"*.Cu"', ...mask.map(quote)].join(" ");
 }
 
+function pasteMargin(p: Pad) {
+  if (
+    p.mount !== "smd" ||
+    p.pasteMarginMm === undefined ||
+    !p.layers.some((l) => l.endsWith(".Paste"))
+  ) {
+    return "";
+  }
+  return ` (solder_paste_margin ${p.pasteMarginMm})`;
+}
+
 function padEntry(p: Pad, net: number, name: string) {
   const kind = { tht: "thru_hole", smd: "smd", npth: "np_thru_hole" }[p.mount];
   const shape = p.shape === "polygon" ? "custom" : p.shape;
   const size = p.shape === "polygon" ? "0.01 0.01" : `${p.widthMm} ${p.heightMm}`;
-  const mask = p.maskExpandMm ? `(solder_mask_margin ${p.maskExpandMm})` : "";
-  return `(pad ${quote(p.number)} ${kind} ${shape} (at ${xy(p)} ${p.rotDeg}) (size ${size}) ${drill(p)} (layers ${padLayers(p)}) ${extra(p)} ${mask} (net ${net} ${quote(name)}))`;
+  const mask = p.maskExpandMm ? ` (solder_mask_margin ${p.maskExpandMm})` : "";
+  return `(pad ${quote(p.number)} ${kind} ${shape} (at ${xy(p)} ${p.rotDeg}) (size ${size}) ${drill(p)} (layers ${padLayers(p)}) ${extra(p)}${mask}${pasteMargin(p)} (net ${net} ${quote(name)}))`;
+}
+
+function pastePolygon(g: FootprintGraphic, bottom: boolean) {
+  if (g.kind !== "polygon" || !g.layer.endsWith(".Paste") || !g.points?.length) {
+    return [];
+  }
+  const local = g.points.map(({ x, y }) => nmToPoint(pointToNm({ x: bottom ? -x : x, y })));
+  const layer = placedLayer(g.layer, bottom);
+  const stroke = `(stroke (width ${g.fill ? 0 : g.widthMm}) (type solid))`;
+  return [
+    `(fp_poly (pts ${points(local)}) ${stroke} (fill ${g.fill ? "solid" : "none"}) (layer ${quote(layer)}))`,
+  ];
 }
 
 function footprint(doc: BoardDocument, c: ComponentInstance, nets: Map<string, number>) {
@@ -97,8 +122,10 @@ function footprint(doc: BoardDocument, c: ComponentInstance, nets: Map<string, n
       doc.nets[net - 1]?.name ?? "",
     );
   });
-  const side = c.side === "top" ? "F" : "B";
-  return `(footprint ${quote(fp.name)} (layer "${side}.Cu") (at ${xy(c)} ${c.rotDeg}) (property "Reference" ${quote(c.ref)} (at 0 0) (layer "${side}.SilkS")) (property "Value" ${quote(c.value)} (at 0 0) (layer "${side}.Fab")) ${pads.join(" ")})`;
+  const bottom = c.side === "bottom";
+  const side = bottom ? "B" : "F";
+  const paste = fp.graphics.flatMap((g) => pastePolygon(g, bottom));
+  return `(footprint ${quote(fp.name)} (layer "${side}.Cu") (at ${xy(c)} ${c.rotDeg}) (property "Reference" ${quote(c.ref)} (at 0 0) (layer "${side}.SilkS")) (property "Value" ${quote(c.value)} (at 0 0) (layer "${side}.Fab")) ${[...paste, ...pads].join(" ")})`;
 }
 
 function track(t: TrackSegment, net: number) {

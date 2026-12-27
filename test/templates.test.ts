@@ -1,13 +1,14 @@
 import { expect, test } from "bun:test";
 
-import { runDrc } from "../src/shared/drc/index.ts";
-import { buildFabPackage, inspectFabZip } from "../src/shared/export/index.ts";
+import { getFabProfile, runDrc } from "../src/shared/drc/index.ts";
+import { buildFabPackage, inspectFabZip, type GerberLayer } from "../src/shared/export/index.ts";
 import {
   DEFAULT_STARTER_TEMPLATE_ID,
   STARTER_TEMPLATES,
   contourBBox,
   createStarterTemplate,
   parseBoardDocument,
+  pointInPolygon,
   serializeBoardDocument,
   type StarterTemplateId,
 } from "../src/shared/model/index.ts";
@@ -215,4 +216,147 @@ test("camera socket breaks individual signals out to the adjacent holes", () => 
   expect(Object.values(connectedPadsByNet).filter((count) => count === 2)).toHaveLength(34);
   expect(doc.keepouts.map((k) => k.layer)).toContain("3d-envelope");
   expect(doc.keepouts.map((k) => k.layer)).toContain("all-copper");
+});
+
+test("OLED handheld feeds the display and Qwiic from the enabled AP2112K output only", () => {
+  const doc = createStarterTemplate("oled-handheld");
+  const parts = Object.fromEntries(doc.components.map((c) => [c.ref, c]));
+  expect(parts["J1"]?.pinNets).toEqual({ 1: "VBAT", 2: "GND" });
+  expect(parts["SW_PWR"]?.pinNets).toEqual({ 1: "VBAT", 2: "VSYS" });
+  expect(parts["U1"]?.pinNets).toEqual({ 1: "GND", 2: "3V3", 3: "SCL", 4: "SDA" });
+  expect(parts["J2"]?.pinNets).toEqual({ 1: "GND", 2: "3V3", 3: "SDA", 4: "SCL" });
+  expect(parts["U2"]?.value).toBe("AP2112K-3.3");
+  expect(parts["U2"]?.pinNets).toEqual({ 1: "VSYS", 2: "GND", 3: "VSYS", 5: "3V3" });
+  checkHandheldBypass(doc, parts);
+  expect(computeConnectivity(doc).connectedPadsByNet).toMatchObject({ VBAT: 2, VSYS: 4, "3V3": 4 });
+});
+
+function checkHandheldBypass(doc: BoardDocument, parts: Record<string, ComponentInstance>) {
+  const ldo = parts["U2"]!;
+  const fp = doc.footprints[ldo.footprintId]!;
+  expect(fp.name).toBe("SOT-23-5_N");
+  expect(fp.pads.map((p) => [p.number, Math.sign(p.x), p.y])).toEqual([
+    ["1", -1, 0.95],
+    ["2", -1, 0],
+    ["3", -1, -0.95],
+    ["4", 1, -0.95],
+    ["5", 1, 0.95],
+  ]);
+  for (const [ref, number, rail] of [
+    ["C1", "1", "VSYS"],
+    ["C2", "5", "3V3"],
+  ] as const) {
+    const cap = parts[ref]!;
+    expect(cap).toMatchObject({ value: "10uF", pinNets: { 1: rail, 2: "GND" } });
+    const pin = resolvePadPosition(
+      ldo,
+      fp.pads.find((p) => p.number === number)!,
+    );
+    const bypass = resolvePadPosition(cap, doc.footprints[cap.footprintId]!.pads[0]!);
+    expect(Math.hypot(pin.x - bypass.x, pin.y - bypass.y)).toBeLessThan(3);
+  }
+}
+
+test("XT30 hub advertises 5V DC only beside J1 and switches that input to the regulator and VSW", () => {
+  const doc = createStarterTemplate("power-hub-xt30");
+  const parts = Object.fromEntries(doc.components.map((c) => [c.ref, c]));
+  expect(STARTER_TEMPLATES.find((t) => t.id === "power-hub-xt30")?.summary).toContain("5V DC only");
+  expect(parts["J1"]?.value).toContain("5V");
+  expect(parts["SW1"]?.pinNets).toEqual({ 1: "VIN", 2: "VSW" });
+  expect(parts["U1"]?.pinNets).toEqual({ 1: "VSW", 2: "GND", 3: "VSW", 5: "3V3" });
+  expect(parts["J4"]?.pinNets).toEqual({ 1: "VSW", 2: "3V3", 3: "GND", 4: "GND" });
+  const label = doc.art.find((a) => a.geometry.kind === "text" && a.geometry.text === "5V DC ONLY");
+  expect(label).toMatchObject({ side: "top", finishRecipe: "silkscreen" });
+  const { layers } = inspectFabZip(
+    buildFabPackage(doc, { target: "jlcpcb", drcErrors: runDrc(doc).errors }).zipBytes,
+  );
+  const silk = Object.values(layers).find((l) => l.fileFunction === "Legend,Top");
+  const ink = silk?.regions.flatMap((r) => r.contours.flat()) ?? [];
+  expect(ink.some((p) => Math.abs(p.x - 11) < 3 && Math.abs(p.y - 30) < 1)).toBe(true);
+});
+
+test("INMP441 left channel drives SD with CHIPEN high and a local supply bypass", () => {
+  const doc = createStarterTemplate("voice-mic-amp");
+  const parts = Object.fromEntries(doc.components.map((c) => [c.ref, c]));
+  const mic = parts["MK1"]!;
+  expect(mic.value).toBe("INMP441");
+  expect(mic.pinNets).toEqual({
+    1: "MIC_SCK",
+    2: "MIC_SD",
+    3: "MIC_WS",
+    4: "GND",
+    5: "GND",
+    6: "GND",
+    7: "3V3",
+    8: "3V3",
+    9: "GND",
+  });
+  expect(parts["J2"]?.pinNets).toMatchObject({ 3: "MIC_SCK", 4: "MIC_WS", 5: "MIC_SD" });
+  expect(parts["R2"]).toMatchObject({ value: "100k", pinNets: { 1: "MIC_SD", 2: "GND" } });
+  expect(parts["C1"]).toMatchObject({ value: "100nF X7R", pinNets: { 1: "3V3", 2: "GND" } });
+  expect(Math.hypot(mic.x - parts["C1"]!.x, mic.y - parts["C1"]!.y)).toBeLessThan(3.5);
+  expect(computeConnectivity(doc).connectedPadsByNet).toMatchObject({
+    MIC_SCK: 2,
+    MIC_WS: 2,
+    MIC_SD: 3,
+  });
+});
+
+test("INMP441 top view mirrors the package underside, with its bottom port under pad 5", () => {
+  const doc = createStarterTemplate("voice-mic-amp");
+  const mic = doc.components.find((c) => c.ref === "MK1")!;
+  const fp = doc.footprints[mic.footprintId]!;
+  const lands = fp.pads.filter((p) => p.number && p.number !== "5");
+  expect(lands.map((p) => [p.number, p.x, p.y])).toEqual([
+    ["1", 1.86, 1.33],
+    ["2", 0.81, 1.33],
+    ["3", -0.24, 1.33],
+    ["4", -1.29, 1.33],
+    ["6", -1.29, -1.33],
+    ["7", -0.24, -1.33],
+    ["8", 0.81, -1.33],
+    ["9", 1.86, -1.33],
+  ]);
+  expect(lands.every((p) => p.widthMm === 0.4 && p.heightMm === 0.6 && p.shape === "rect")).toBe(
+    true,
+  );
+  expect(fp.model3d.detailed[0]).toMatchObject({ dx: 4.72, dy: 3.76 });
+  expect(fp.model3d.cutoutTools[0]).toMatchObject({
+    x: -1.29,
+    y: 0,
+    axis: "z",
+  });
+  expect(fp.model3d.cutoutTools[0]!.z).toBeLessThan(0);
+});
+
+function checkPortRing(layer: GerberLayer, inner: number, outer: number) {
+  const paths = layer.regions.flatMap((r) => r.contours);
+  const center = { x: 12.71, y: 24 };
+  const radii = paths.flat().map((p) => Math.hypot(p.x - center.x, p.y - center.y));
+  expect(Math.min(...radii)).toBeCloseTo(inner, 3);
+  expect(Math.max(...radii)).toBeCloseTo(outer, 3);
+  expect(paths.some((path) => pointInPolygon(center, path))).toBe(false);
+  expect(paths.some((path) => pointInPolygon({ x: 13.34, y: 24 }, path))).toBe(true);
+}
+
+test("INMP441 fabrication leaves a 0.5 mm acoustic NPTH clear of copper and stencil paste", () => {
+  const doc = createStarterTemplate("voice-mic-amp");
+  const fab = inspectFabZip(
+    buildFabPackage(doc, { target: "jlcpcb", drcErrors: runDrc(doc).errors }).zipBytes,
+  );
+  const holes = Object.entries(fab.drills).find(([file]) => file.endsWith("-NPTH.drl"))![1].holes;
+  expect(holes).toContainEqual({ x: 12.71, y: 24, diameterMm: 0.5 });
+  const layers = Object.values(fab.layers);
+  const copper = layers.find((l) => l.fileFunction === "Copper,L1,Top")!;
+  const paste = layers.find((l) => l.fileFunction === "Paste,Top")!;
+  checkPortRing(copper, 0.48, 0.78);
+  checkPortRing(paste, 0.525, 0.8);
+  expect(paste.regions).toHaveLength(2);
+});
+
+test("INMP441 data vias clear the supply rail at 0.2 mm spacing", () => {
+  const doc = createStarterTemplate("voice-mic-amp");
+  doc.meta.fabProfileId = "generic-2l";
+  doc.rules = getFabProfile(doc.meta.fabProfileId);
+  expect(runDrc(doc).violations).toEqual([]);
 });

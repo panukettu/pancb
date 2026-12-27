@@ -18,6 +18,7 @@ import {
 } from "../../shared/model/geometry.ts";
 import { applyBoardPatch } from "../../shared/model/ops.ts";
 import { normalizeDeg } from "../../shared/model/units.ts";
+import { refillRouteOps, searchBoard } from "../../shared/routing/autoroute.ts";
 import { getBoardCopper, padLayers } from "../../shared/routing/connectivity.ts";
 import type { BoardDocument, BoardOp, CopperLayer, Point2D } from "../../types.ts";
 import { findAlignmentGuides, snapPointToGrid, type AlignmentGuide } from "../canvas2d/spatial.ts";
@@ -282,7 +283,8 @@ function layerOf(route: Route) {
   return route.vias.length % 2 === 0 ? route.layer : switchLayer(route.layer);
 }
 function routeOps(doc: BoardDocument, r: Route) {
-  return buildDirectRouteOps(doc, r.pad, r.end, r.layer, r.vias);
+  const board = searchBoard(doc, r.pad.netId ?? "");
+  return buildDirectRouteOps(board, r.pad, r.end, r.layer, r.vias);
 }
 function routeTarget(props: Props, camera: Camera, r: Route, p: Point2D): Route {
   const side = layerOf(r) === "B.Cu" ? "bottom" : "top";
@@ -984,8 +986,9 @@ class Studio {
     if (route && !route.destination) {
       return;
     }
-    if (ops.length) {
-      this.props.onDispatch(ops, route ? "Route pads" : `Edit ${g.target.kind}`);
+    const edits = route ? refillRouteOps(this.props.doc, ops) : ops;
+    if (edits.length) {
+      this.props.onDispatch(edits, route ? "Route pads" : `Edit ${g.target.kind}`);
     }
   }
   private resetEdit() {

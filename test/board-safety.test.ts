@@ -387,18 +387,45 @@ test.each([
   },
 );
 
-test("generic smd-led and battery-holder do not assume K on pad 1", () => {
-  for (const family of ["smd-led", "battery-holder"] as const) {
+test.each(["smd-led", "tht-led", "diode", "axial"])(
+  "generic %s marks follow cathode 1 and anode 2 through rotation and flipping",
+  (family) => {
+    const fp = generateFootprint(family, family === "axial" ? { polarized: true } : {});
+    for (const side of ["top", "bottom"] as const) {
+      const init = { id: "D1", side, rotDeg: 215 };
+      const plus = markDoc(fp, init, "polarity");
+      assertMarkCloserToPad(plus.baseDoc, plus.doc, plus.part, "2", "1");
+      for (const kind of ["minus", "cathode"] as const) {
+        const mark = markDoc(fp, init, kind);
+        assertMarkCloserToPad(mark.baseDoc, mark.doc, mark.part, "1", "2");
+      }
+    }
+  },
+);
+
+test.each(["battery-holder", "cr2032-holder"])(
+  "%s keeps + at contact 1 and − nearer contact 2 than either positive tab",
+  (family) => {
     const fp = generateFootprint(family);
-    const plus = markDoc(fp, { id: "P1", side: "top", rotDeg: 0 }, "polarity");
+    const init = { id: "BT1", side: "bottom" as const, rotDeg: 90 };
+    const plus = markDoc(fp, init, "polarity");
     expect(defaultMarkForPart(fp, plus.part)).toBe("polarity");
     assertMarkCloserToPad(plus.baseDoc, plus.doc, plus.part, "1", "2");
-    const minus = markDoc(fp, { id: "P1", side: "top", rotDeg: 0 }, "minus");
-    assertMarkCloserToPad(minus.baseDoc, minus.doc, minus.part, "2", "1");
-    const cathode = markDoc(fp, { id: "P1", side: "top", rotDeg: 0 }, "cathode");
-    assertMarkCloserToPad(cathode.baseDoc, cathode.doc, cathode.part, "2", "1");
-  }
-});
+    for (const kind of ["minus", "cathode"] as const) {
+      const { baseDoc, doc, part } = markDoc(fp, init, kind);
+      const ink = addedSilkPoints(baseDoc, doc, part.side);
+      const negative = resolvePadPosition(
+        part,
+        fp.pads.find((p) => p.number === "2")!,
+      );
+      for (const tab of fp.pads.filter((p) => p.number === "1")) {
+        expect(minDistance(ink, negative)).toBeLessThan(
+          minDistance(ink, resolvePadPosition(part, tab)),
+        );
+      }
+    }
+  },
+);
 
 test("logic inputs named A and MOSFET body-diode prose do not trigger polarity defaults", () => {
   for (const [deviceId, farPad] of [

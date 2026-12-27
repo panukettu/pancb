@@ -2,6 +2,8 @@
 
 For a first board, choose **Guides** (the book icon) and start [Hold to blink](blinker.md). The guide takes you from an empty project to a local Gerber ZIP. You can save the project, undo a step or pause to inspect the board.
 
+For starter boards, check the [power and assembly notes](starter-hardware.md) before choosing parts or connecting a supply.
+
 ## Finding tools
 
 Hover over a tool or focus it with **Tab** to see a tip. Move away or press **Esc** to dismiss the tip while keeping your selection and panel open. **Settings → General** controls tool labels, shortcut hints and tips independently. **Settings → Keybindings** lists commands and gestures by context. [Settings](settings.md) covers preferences and custom key assignments.
@@ -35,7 +37,9 @@ A package search such as `TO-92`, `DIP-8` or `1206` presets the matching control
 
 Select a card to start placement. Move the preview, press **R** to rotate or **F** to flip sides, then click to place. Right-click or press **Esc** to cancel. To move a placed part, select it and drag its handles. Use **Specs** for precise position, rotation, sourcing identifiers and JLCPCB angle correction. Duplicating a part gives it a new reference. **DNP** leaves the footprint on the board and excludes it from assembly lists. Check its paste openings separately.
 
-With nothing selected, the floating bar starts placement previews for parts, mounting holes, slots and silkscreen labels (press **R** to rotate, **F** to flip sides, click to place, **Esc** or right-click to cancel). Selecting a component offers its default silkscreen mark (such as a reference label, Pin 1 pointer, polarity `+`, dial scale or fader scale) plus a **Marks** menu with all available marks, attached so they move and rotate with the part. Drag any attached mark directly on the board to reposition it relative to its component, or select it to rotate, **Detach**, or edit its offset, snap side and **Specs**.
+With nothing selected, the floating bar starts placement previews for parts, mounting holes, slots and silkscreen labels (press **R** to rotate, **F** to flip sides, click to place, **Esc** or right-click to cancel). Selecting a component offers its default silkscreen mark (such as a reference label, Pin 1 pointer, polarity `+`, dial scale or fader scale) plus a **Marks** menu with all available marks, attached so they move, rotate and flip with the part. Flipping transfers each attached mark to the opposite face and preserves its lock. Drag any attached mark directly on the board to reposition it relative to its component, or select it to rotate, **Detach**, or edit its offset, snap side and **Specs**.
+
+For generic LEDs, diodes and polarized axial parts, the cathode stripe and minus sign follow pad 1. The plus sign follows pad 2. On the CR2032 holder both clips are positive, so the minus sign aligns with the center contact. Named devices use their pin maps.
 
 Turning on plating for a mounting hole adds a copper ring of 0.50 mm on each side of the drill, or the board minimum if larger. Editing the drill preserves the pad diameter. Check the ring again after resizing. Turning plating off removes the land and mask openings. NPTH means non-plated through hole.
 
@@ -56,8 +60,10 @@ A finish preset changes the board’s appearance. The artwork recipe determines 
 
 ## Connect and inspect
 
+Pick a pad from its copper face. For a top-mounted hot-swap switch, pick the socket lands from the bottom. CSV and KiCad netlist imports assign all aliases of a shared land together. Conflicting assignments within one import reject the entire batch.
+
 1. Select a pad. The net picker and schematic show the pin name when available. Choose **Net** or enter a new net name and press **Enter**. Assign the other pads that should connect to the same net.
-2. Turn on **NETS** to see unrouted connections. Drag from one pad to another on the same net to draw copper. During a valid segment, **E** adds a via and changes layer. Release over the destination to finish or press **Esc** to cancel.
+2. Turn on **NETS** to see unrouted connections. Drag from one pad to another on the same net to draw copper. During a valid segment, **E** adds a via and changes layer. Release over the destination to finish or press **Esc** to cancel. On two-layer boards a route can cross a pour. The edit refills both faces and rejects paths that split existing connections or add physical DRC errors.
 3. Use **Items** to inspect nets and copper layers. **Fill Copper Pour** recalculates existing zones. Refill after edits. For external routing, export a Specctra DSN and import the corresponding SES routing session.
 4. Switch to **Schematic** to search by reference or net. Click a symbol or pin, drag to pan, scroll to zoom, or use **Fit**. The routing readout tracks the copper still missing on Board.
 
@@ -65,6 +71,6 @@ Right-drag on the board or drag the view cube to orbit. You can tilt in either d
 
 ## Check and export
 
-Select the matching fab profile, run **DRC** and click a violation to find it. Resolve errors and unrouted connections. **JLCPCB ZIP** and **PCBWay ZIP** write local packages. **All export options** includes a generic target, optional KiCad and IPC-D-356 outputs, and STEP modes. Check the ZIP and placement data before ordering. The [fabrication checklist](fabrication.md) explains layers, drill files, BOMs, offsets and limitations.
+Selecting a fab profile in Studio or calling the SDK’s `fabProfile` sets the layer count and design rules together. Move or remove inner-layer copper and keepouts before switching to two layers. Run **DRC** and click a violation to find it. Resolve errors and unrouted connections. **JLCPCB ZIP** and **PCBWay ZIP** write local packages. **All export options** includes a generic target, optional KiCad and IPC-D-356 outputs, and STEP modes. Check the ZIP and placement data before ordering. The [fabrication checklist](fabrication.md) explains layers, drill files, BOMs, offsets and limitations.
 
 Use **Export STEP (Shapr3D)** for enclosure fit with cutout tools. The desktop STEP options also support board-only and detailed assembly models. Check the reported bounds and placeholders against real parts before machining.

@@ -14,7 +14,7 @@ import {
 } from "../src/shared/model/index.ts";
 import { getBoardCopper } from "../src/shared/routing/connectivity.ts";
 import { computeConnectivity, resolvePadPosition } from "../src/shared/routing/index.ts";
-import type { ComponentInstance, Pad, PinCoverageEntry } from "../src/types.ts";
+import type { ArtItem, ComponentInstance, Pad, PinCoverageEntry } from "../src/types.ts";
 
 const initial = [
   "inspect_board",
@@ -1182,4 +1182,48 @@ test.each([
   for (const part of parts) {
     expect(part.packageName, part.partId).toStartWith(pkg);
   }
+});
+
+test("move_components flips relative labels once and leaves free labels on their face", async () => {
+  const { tools } = setup();
+  const parts = await placed(tools);
+  const componentId = parts.components[2].id;
+  const labels = await correctedLabels(tools, token(parts));
+  await call(tools, "move_components", {
+    ...token(labels),
+    components: [
+      { componentId, side: "bottom" },
+      { componentId, side: "bottom", rotDeg: 0 },
+    ],
+  });
+  const result = await call(tools, "inspect_board", {});
+  expect(result.labels.map((a: ArtItem) => a.side)).toEqual([
+    "top",
+    "top",
+    "top",
+    "top",
+    "top",
+    "bottom",
+  ]);
+  expect(result.labels.at(-1).geometry).toMatchObject({ text: "K", x: 28, y: 12.27 });
+});
+
+test("route_all routes an LED circuit after both ground pours are already filled", async () => {
+  const { tools, drafts } = setup();
+  const circuit = await wired(tools);
+  const zone = backZone(circuit.nets[2].id);
+  const back = await call(tools, "upsert_zone", { ...token(circuit), zone });
+  const front = await call(tools, "upsert_zone", {
+    ...token(back),
+    zone: { ...zone, layer: "F.Cu" },
+  });
+  const filled = await call(tools, "refill_zones", token(front));
+  expect(filled.zones[0].polygons).toBeGreaterThan(0);
+  expect(filled.zones[1].polygons).toBeGreaterThan(0);
+  const result = await call(tools, "route_all", token(filled));
+  expect(result.connectivity.unroutedCount).toBe(0);
+  await call(tools, "submit_proposal", token(result));
+  const preview = drafts.getReview()!.proposal.previewDoc;
+  expect(preview.routes.tracks.length).toBeGreaterThan(0);
+  expect(runDrc(preview).violations).toEqual([]);
 });

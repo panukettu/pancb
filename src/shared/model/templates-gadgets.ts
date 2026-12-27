@@ -51,10 +51,21 @@ export function tieTactPin1(doc: BoardDocument, ref: string) {
   trace(doc, "GND", "B.Cu", 0.45, pinXY(doc, ref, "1", 0), pinXY(doc, ref, "1", 1));
 }
 
-export function placeRegulator(doc: BoardDocument, x: number, y: number, inNet: string) {
+interface RegulatorLayout {
+  ref: string;
+  capOffset: number;
+}
+
+export function placeRegulator(
+  doc: BoardDocument,
+  x: number,
+  y: number,
+  inNet: string,
+  { ref, capOffset }: RegulatorLayout = { ref: "U1", capOffset: 6 },
+) {
   const cap = part("chip", { size: "0805" });
   place(doc, ldoFootprint(), {
-    ref: "U1",
+    ref,
     value: "AP2112K-3.3",
     x,
     y,
@@ -63,7 +74,7 @@ export function placeRegulator(doc: BoardDocument, x: number, y: number, inNet: 
   place(doc, cap, {
     ref: "C1",
     value: "10uF",
-    x: x - 6,
+    x: x - capOffset,
     y,
     rotDeg: -90,
     pinNets: { 1: inNet, 2: "GND" },
@@ -71,7 +82,7 @@ export function placeRegulator(doc: BoardDocument, x: number, y: number, inNet: 
   place(doc, cap, {
     ref: "C2",
     value: "10uF",
-    x: x + 6,
+    x: x + capOffset,
     y,
     rotDeg: -90,
     pinNets: { 1: "3V3", 2: "GND" },
@@ -459,7 +470,7 @@ function handheldParts(doc: BoardDocument) {
   }
   place(doc, part("jst-ph", { pins: "2" }), {
     ref: "J1",
-    value: "LiPo 2P",
+    value: "1S LiPo 3.7-4.2V",
     x: 68,
     y: 37,
     pinNets: { 1: "VBAT", 2: "GND" },
@@ -469,8 +480,9 @@ function handheldParts(doc: BoardDocument) {
     value: "Power",
     x: 68,
     y: 9.5,
-    pinNets: { 1: "VBAT", 2: "3V3" },
+    pinNets: { 1: "VBAT", 2: "VSYS" },
   });
+  placeRegulator(doc, 54, 6.2, "VSYS", { ref: "U2", capOffset: 3.5 });
   place(doc, part("jst-sh", { pins: "4" }), {
     ref: "J2",
     value: "Qwiic I2C",
@@ -526,8 +538,8 @@ function routeHandheldRightGround(doc: BoardDocument) {
   trace(doc, "GND", "B.Cu", 0.45, vg, [22, 9.5]);
 }
 
-function routeHandheldPower(doc: BoardDocument) {
-  const v3: XY = [40.5, 10.5];
+function routeHandheldBattery(doc: BoardDocument) {
+  const input: XY = [49.2, 7.15];
   trace(
     doc,
     "VBAT",
@@ -540,21 +552,32 @@ function routeHandheldPower(doc: BoardDocument) {
     [66, 13.5],
     pinXY(doc, "SW_PWR", "1"),
   );
-  via(doc, "3V3", v3);
-  trace(doc, "3V3", "F.Cu", 0.45, pinXY(doc, "J2", "2"), v3);
+  via(doc, "VSYS", input);
+  trace(doc, "VSYS", "B.Cu", 0.5, pinXY(doc, "SW_PWR", "2"), [68, 6], [50.35, 6], input);
+  trace(doc, "VSYS", "F.Cu", 0.5, input, pinXY(doc, "C1", "1"), pinXY(doc, "U2", "1"));
+  trace(doc, "VSYS", "F.Cu", 0.3, [51.6, 7.15], [51.6, 5.25], pinXY(doc, "U2", "3"));
+}
+
+function routeHandheldRegulator(doc: BoardDocument) {
+  const output: XY = [58.8, 7.15];
+  const v3: XY = [40.5, 10.5];
   trace(
     doc,
-    "3V3",
-    "B.Cu",
-    0.45,
-    pinXY(doc, "SW_PWR", "2"),
-    [68, 6.2],
-    [47, 6.2],
-    [47, 10.5],
-    v3,
-    [39.73, 11.27],
-    pinXY(doc, "U1", "2"),
+    "GND",
+    "F.Cu",
+    0.5,
+    pinXY(doc, "C1", "2"),
+    [50.5, 3.8],
+    [57.5, 3.8],
+    pinXY(doc, "C2", "2"),
   );
+  trace(doc, "GND", "F.Cu", 0.35, [54, 3.8], [54, 6.2], pinXY(doc, "U2", "2"));
+  trace(doc, "GND", "F.Cu", 0.5, [57.5, 3.8], [61, 3.8], [61, 21.25], pinXY(doc, "SW_B", "1"));
+  trace(doc, "3V3", "F.Cu", 0.45, pinXY(doc, "U2", "5"), pinXY(doc, "C2", "1"), output);
+  via(doc, "3V3", output);
+  via(doc, "3V3", v3);
+  trace(doc, "3V3", "F.Cu", 0.45, pinXY(doc, "J2", "2"), v3);
+  trace(doc, "3V3", "B.Cu", 0.45, output, [58.8, 10.5], v3, [39.73, 11.27], pinXY(doc, "U1", "2"));
 }
 
 function routeHandheldI2c(doc: BoardDocument) {
@@ -578,17 +601,21 @@ export function oledHandheld(doc: BoardDocument) {
   handheldParts(doc);
   routeHandheldDpadGround(doc);
   routeHandheldRightGround(doc);
-  routeHandheldPower(doc);
+  routeHandheldBattery(doc);
+  routeHandheldRegulator(doc);
   routeHandheldI2c(doc);
   label(doc, "OLED POCKET HANDHELD", 41, 43.2, 1.05);
   label(doc, "D-PAD", 14, 5.5, 0.9);
   label(doc, "A / B", 67.5, 32, 0.9);
+  label(doc, "1S 3.7-4.2V", 68, 42, 1);
+  label(doc, "+", 63.5, 37, 1.2);
+  label(doc, "-", 72.5, 37, 1.2);
 }
 
 function powerHubInputs(doc: BoardDocument) {
   place(doc, part("amass-xt30u"), {
     ref: "J1",
-    value: "XT30 IN",
+    value: "XT30 5V DC IN",
     x: 11,
     y: 22,
     rotDeg: 90,
@@ -664,7 +691,7 @@ function routePowerHubSupply(doc: BoardDocument) {
     [44, 13.73],
     pinXY(doc, "J3", "1"),
   );
-  trace(doc, "3V3", "F.Cu", 0.55, [44, 13.73], [44, 10], [32.73, 10], pinXY(doc, "J4", "2"));
+  trace(doc, "3V3", "F.Cu", 0.55, [44, 13.73], [44, 10], [32.75, 10], pinXY(doc, "J4", "2"));
   trace(
     doc,
     "3V3",
@@ -696,7 +723,7 @@ function routePowerHubBackGround(doc: BoardDocument) {
 }
 
 function routePowerHubFrontGround(doc: BoardDocument) {
-  const vg: XY = [35.27, 18.8];
+  const vg: XY = [35.25, 18.8];
   const d1g = pinXY(doc, "D1", "1");
   trace(
     doc,
@@ -721,6 +748,7 @@ export function powerHub(doc: BoardDocument) {
   routePowerHubBackGround(doc);
   routePowerHubFrontGround(doc);
   label(doc, "XT30 DUAL-RAIL POWER HUB", 32, 39.2, 1.05);
+  label(doc, "5V DC ONLY", 11, 30, 1.3);
   label(doc, "VSW", 47.5, 29, 0.85);
   label(doc, "3V3", 47.5, 15, 0.85);
 }
