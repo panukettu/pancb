@@ -359,10 +359,19 @@ function recoverBoard(dir: string, board: KnownBoard, pending: KnownBoard) {
   return loadedBoard(board, false);
 }
 
+const WATCH_DEBOUNCE_MS = 75;
+const WATCH_POLL_MS = 250;
+
 interface BoardWatch {
+  dir: string;
+  board: string;
   last: string;
+  closed: boolean;
   callbacks: Set<() => void>;
-  close: () => void;
+  debounce?: ReturnType<typeof setTimeout>;
+  startup?: ReturnType<typeof setTimeout>;
+  poll?: ReturnType<typeof setInterval>;
+  watcher: ReturnType<typeof watch>;
 }
 
 const watchers = new Map<string, BoardWatch>();
@@ -372,36 +381,78 @@ function fileVersion(path: string) {
   return stat ? `${stat.ino}:${stat.mtimeNs}:${stat.size}` : "";
 }
 
-function notifyChange(dir: string) {
-  const watched = watchers.get(dir);
-  if (!watched) {
+function notifyChange(watched: BoardWatch) {
+  if (watched.closed || watchers.get(watched.dir) !== watched) {
     return;
   }
-  const version = fileVersion(paths.join(dir, BOARD));
-  if (version !== watched.last) {
-    watched.last = version;
-    for (const notify of watched.callbacks) {
+  const version = fileVersion(watched.board);
+  if (version === watched.last) {
+    return;
+  }
+  watched.last = version;
+  const callbacks = [...watched.callbacks];
+  for (const notify of callbacks) {
+    if (watched.callbacks.has(notify)) {
       notify();
     }
   }
 }
 
+function scheduleWatchNotify(watched: BoardWatch) {
+  if (watched.closed) {
+    return;
+  }
+  clearTimeout(watched.debounce);
+  watched.debounce = setTimeout(() => {
+    watched.debounce = undefined;
+    notifyChange(watched);
+  }, WATCH_DEBOUNCE_MS);
+}
+
+function pollWatch(watched: BoardWatch) {
+  if (watched.closed || watched.debounce) {
+    return;
+  }
+  if (fileVersion(watched.board) !== watched.last) {
+    scheduleWatchNotify(watched);
+  }
+}
+
+function closeWatch(watched: BoardWatch) {
+  if (watched.closed) {
+    return;
+  }
+  watched.closed = true;
+  clearTimeout(watched.debounce);
+  clearTimeout(watched.startup);
+  clearInterval(watched.poll);
+  watched.watcher.close();
+}
+
 function openWatch(dir: string): BoardWatch {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const watcher = watch(dir, (_event, file) => {
-    if (!file || file === BOARD) {
-      clearTimeout(timer);
-      timer = setTimeout(() => notifyChange(dir), 75);
-    }
-  });
-  return {
+  const board = paths.join(dir, BOARD);
+  const last = fileVersion(board);
+  const watched: BoardWatch = {
+    dir,
+    board,
+    last,
+    closed: false,
     callbacks: new Set(),
-    last: fileVersion(paths.join(dir, BOARD)),
-    close: () => {
-      clearTimeout(timer);
-      watcher.close();
-    },
+    watcher: watch(dir, (_event, file) => {
+      if (!file || file === BOARD) {
+        scheduleWatchNotify(watched);
+      }
+    }),
   };
+  watched.watcher.on("error", () => undefined);
+  watched.startup = setTimeout(() => {
+    watched.startup = undefined;
+    pollWatch(watched);
+  }, WATCH_DEBOUNCE_MS);
+  watched.startup.unref?.();
+  watched.poll = setInterval(() => pollWatch(watched), WATCH_POLL_MS);
+  watched.poll.unref?.();
+  return watched;
 }
 
 export function watchProjectBoard(projectDir: string, onExternalChange: () => void) {
@@ -409,11 +460,18 @@ export function watchProjectBoard(projectDir: string, onExternalChange: () => vo
   const watched = watchers.get(dir) ?? openWatch(dir);
   watchers.set(dir, watched);
   watched.callbacks.add(onExternalChange);
+  let active = true;
   return () => {
+    if (!active) {
+      return;
+    }
+    active = false;
     watched.callbacks.delete(onExternalChange);
     if (watched.callbacks.size === 0) {
-      watched.close();
-      watchers.delete(dir);
+      closeWatch(watched);
+      if (watchers.get(dir) === watched) {
+        watchers.delete(dir);
+      }
     }
   };
 }
