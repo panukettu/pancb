@@ -37,6 +37,8 @@ Select a card to start placement. Move the preview, press **R** to rotate or **F
 
 With nothing selected, the floating bar starts placement previews for parts, mounting holes, slots and silkscreen labels (press **R** to rotate, **F** to flip sides, click to place, **Esc** or right-click to cancel). Selecting a component offers its default silkscreen mark (such as a reference label, Pin 1 pointer, polarity `+`, dial scale or fader scale) plus a **Marks** menu with all available marks, attached so they move and rotate with the part. Drag any attached mark directly on the board to reposition it relative to its component, or select it to rotate, **Detach**, or edit its offset, snap side and **Specs**. A plated hole has a metal barrel; NPTH means non-plated through hole.
 
+For generic LEDs, diodes and polarized axial parts, the cathode stripe and minus sign follow pad 1. The plus sign follows pad 2. On the CR2032 holder both clips are positive, so the minus sign aligns with the center contact. Named devices use their pin maps.
+
 ## Artwork and fabrication layers
 
 A finish preset changes the board’s appearance. The artwork recipe determines which fabrication layers form a motif or imported graphic. Check the actual supplier order settings for the intended metal finish, mask and silkscreen.
