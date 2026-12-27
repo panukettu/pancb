@@ -970,6 +970,16 @@ function bridges(contour: Point2D[]) {
   return pairs;
 }
 
+function gerberContour(points: Point2D[], holes: Point2D[][]) {
+  const files = emitGerberLayers(createEmptyBoard("Cuts"), {
+    artLayers: [{ layer: "F.Cu", polarity: "dark", points, holes }],
+  });
+  const regions = parseGerber(files["Cuts.GTL"]!).regions;
+  expect(regions).toHaveLength(1);
+  expect(regions[0]!.contours).toHaveLength(1);
+  return regions[0]!.contours[0]!;
+}
+
 interface CutInCase {
   label: string;
   notch: Point2D[];
@@ -1004,21 +1014,87 @@ const cutInCases: CutInCase[] = [
     cuts: [[8, 15, 10]],
     area: 545,
   },
+  {
+    label: "the nearest edge without crossing a third hole",
+    notch: [],
+    holes: [
+      [p(5, 6), p(8, 16), p(5, 16)],
+      [p(10, 6), p(25, 16), p(20, 16)],
+      [p(11, 9), p(12, 9), p(12, 15), p(11, 15)],
+    ],
+    cuts: [
+      [0, 5, 6],
+      [5.45, 11.5, 7.5],
+      [5.9, 11, 9],
+    ],
+    area: 554,
+  },
 ];
 test.each(cutInCases)(
   "Gerber cut-ins stop at $label in both windings",
   ({ notch, holes, cuts, area }) => {
     const outline = [p(0, 0), ...notch, p(30, 0), p(30, 20), p(0, 20)];
     for (const points of [outline, outline.toReversed()]) {
-      const files = emitGerberLayers(createEmptyBoard("Cuts"), {
-        artLayers: [{ layer: "F.Cu", polarity: "dark", points, holes }],
-      });
-      const regions = parseGerber(files["Cuts.GTL"]!).regions;
-      expect(regions).toHaveLength(1);
-      const contour = regions[0]!.contours[0]!;
+      const contour = gerberContour(points, holes);
       expect(bridges(contour).toSorted()).toEqual(cuts.toSorted());
       expect(polygonArea(contour)).toBe(area);
     }
+  },
+);
+
+interface ApexCase {
+  label: string;
+  holes: Point2D[][];
+  traversal: Point2D[][];
+}
+
+const triangle = [p(5, 10), p(8, 20), p(5, 20)];
+const square = [p(15, 10), p(20, 10), p(20, 20), p(15, 20)];
+const enterTriangle = [p(5, 10), p(5, 20), p(8, 20), p(6.5, 15)];
+const leaveTriangle = [p(6.5, 15), p(5, 10)];
+const apexCases: ApexCase[] = [
+  {
+    label: "a lower apex",
+    holes: [triangle, square],
+    traversal: [
+      enterTriangle,
+      [p(15, 15), p(15, 20), p(20, 20), p(20, 10), p(15, 10), p(15, 15)],
+      leaveTriangle,
+    ],
+  },
+  {
+    label: "an upper apex",
+    holes: [
+      [p(5, 10), p(6, 2), p(9, 2)],
+      [p(15, 10), p(16, 2), p(19, 2)],
+    ],
+    traversal: [
+      [p(5, 10), p(7, 6)],
+      [p(15.5, 6), p(15, 10), p(19, 2), p(16, 2), p(15.5, 6)],
+      [p(7, 6), p(9, 2), p(6, 2), p(5, 10)],
+    ],
+  },
+  {
+    label: "three aligned holes",
+    holes: [square, [p(11, 10), p(14, 20), p(12, 20)], triangle],
+    traversal: [
+      enterTriangle,
+      [p(11.5, 15), p(12, 20), p(14, 20), p(11, 10)],
+      [p(15, 10), p(15, 20), p(20, 20), p(20, 10), p(15, 10)],
+      [p(11, 10), p(11.5, 15)],
+      leaveTriangle,
+    ],
+  },
+];
+
+test.each(apexCases)(
+  "Gerber cut-ins avoid crossing at $label in both windings",
+  ({ holes, traversal }) => {
+    const outline = [p(0, 0), p(30, 0), p(30, 30), p(0, 30)];
+    const cut = [p(0, 10), ...traversal.flat(), p(0, 10)];
+    expect(gerberContour(outline, holes)).toEqual([...outline, ...cut, p(0, 0)]);
+    const reversed = outline.toReversed();
+    expect(gerberContour(reversed, holes)).toEqual([...reversed, ...cut.toReversed(), p(0, 30)]);
   },
 );
 
