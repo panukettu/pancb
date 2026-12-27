@@ -404,6 +404,12 @@ async function checkConnectorReview() {
 }
 
 async function checkReviewLayout() {
+  const lastBlockerVisible = await view.evaluate(`(() => {
+    const blockers = document.querySelector(".proposal [aria-label=Blockers]");
+    blockers.scrollTop = blockers.scrollHeight;
+    return (${centerHit})(blockers.lastElementChild);
+  })()`);
+  expect(lastBlockerVisible).toBe(true);
   const layout = await view.evaluate(`(() => {
     const list = document.querySelector(".proposal [aria-label='Board changes']");
     const actions = document.querySelectorAll(".proposal button");
