@@ -1,14 +1,15 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 
-import { type Proposal, resolveProposal } from "../src/pan/parts.ts";
-import { rectContour } from "../src/shared/model/geometry.ts";
-import { createStarterTemplate } from "../src/shared/model/index.ts";
+import { createStarterTemplate, rectContour } from "../src/shared/model/index.ts";
+import { panBridge, picoDraft, type FrozenEvent, type PicoEdit } from "./fixtures/docks-pan.ts";
 
 let server: Bun.Server<undefined>;
 let view: Bun.WebView;
 
 beforeAll(async () => {
+  const rpc = `${process.cwd()}/src/mainview/rpc.ts`;
   const bundle = await Bun.build({
+    files: { [rpc]: (await Bun.file(rpc).text()) + panBridge },
     entrypoints: ["src/mainview/index.tsx"],
     target: "browser",
     minify: true,
@@ -264,34 +265,46 @@ async function openPico() {
     .find(card => card.innerText.includes("Pico / Pico 2W")).click()`);
 }
 
-async function pastePico(ops: Proposal["ops"]) {
-  const doc = createStarterTemplate("pico-proto");
-  const patch = resolveProposal(doc, { baseRevision: doc.revision, ops });
-  await view.click('button[aria-label="Pan AI"]');
+async function connectPan() {
+  await view.evaluate("window.connectPan()");
+  await open("Pan AI");
   await open("Pan settings");
-  if (!(await view.evaluate('document.querySelector(".pan details").open'))) {
-    await view.click(".pan summary");
-  }
   await view.evaluate(`(() => {
-    const readText = async () => JSON.stringify(${JSON.stringify(patch)});
-    Object.defineProperty(navigator, "clipboard", {configurable: true, value: {readText, writeText: async () => {}}});
+    const profile = document.querySelector(".pan-settings select");
+    profile.value = "test";
+    profile.dispatchEvent(new Event("change", { bubbles: true }));
   })()`);
-  await choose("Paste Proposal JSON");
+}
+
+async function sendPan(prompt: string) {
+  await view.click(".pan-composer textarea", { timeout: 1500 });
+  await view.type(prompt);
+  await open("Send");
+  await view.evaluate("new Promise(requestAnimationFrame)");
+  expect(await view.evaluate("window.sent?.prompt")).toBe(prompt);
+}
+
+async function startPico(edit: PicoEdit) {
+  await connectPan();
+  await sendPan("Edit Pico");
+  const { events, frozen } = await picoDraft(edit);
+  await view.evaluate(`${JSON.stringify(events)}.forEach(window.deliver)`);
+  await view.evaluate("new Promise(requestAnimationFrame)");
+  return frozen;
+}
+
+async function freezePico(event: FrozenEvent) {
+  await view.evaluate(`window.deliver(${JSON.stringify(event)})`);
   await view.evaluate("new Promise(requestAnimationFrame)");
   return { hint: await text(".hints"), drawer: await text(".pan .proposal") };
 }
 
-async function previewPico(ops: Proposal["ops"]) {
+async function previewPico(edit: PicoEdit) {
   await openPico();
-  return pastePico(ops);
+  return freezePico(await startPico(edit));
 }
 
-const connector = {
-  op: "place-part",
-  familyId: "jst-sh",
-  params: { pins: "4" },
-  pinNets: { 1: "GND", 2: "3V3" },
-} as const;
+const twoConnectors = { connectors: 2 };
 
 async function inspectConnectorMarker() {
   await view.evaluate(`[...document.querySelectorAll(".drc-pin button")]
@@ -305,16 +318,16 @@ test("discard after inspecting a proposed connector restores J1 in the editor an
   await view.evaluate(`document.querySelector('[title^="Focus J1 ·"]').click()`);
   await open("Close Items");
   expect(await text(".context")).toContain("J1");
-  await pastePico([connector, connector]);
+  const frozen = await startPico(twoConnectors);
+  await freezePico(frozen);
   await inspectConnectorMarker();
   const live = await text(".pan-selection");
   await choose("Discard");
   const editor = await text(".context");
-  await open("Pan settings");
-  await choose("Copy Request JSON");
-  const next = await view.evaluate(
-    'JSON.parse(document.querySelector(".pan textarea[readonly]").value).selectedIds',
-  );
+  expect(await view.evaluate("window.discarded.draftId")).toBe(frozen.review.draftId);
+  await choose("Ask");
+  await sendPan("Check selection");
+  const next = await view.evaluate("window.sent.selectedIds");
   expect({ live, editor, next }).toEqual({
     live: "J1",
     editor: expect.stringContaining("J1"),
@@ -323,7 +336,7 @@ test("discard after inspecting a proposed connector restores J1 in the editor an
 });
 
 test("accept keeps the connector selected by its DRC marker and undo clears it", async () => {
-  await previewPico([connector, connector]);
+  await previewPico(twoConnectors);
   await inspectConnectorMarker();
   expect(await text(".canvas")).toContain("ΔY 35.20 mm");
   await choose("Accept");
@@ -334,16 +347,19 @@ test("accept keeps the connector selected by its DRC marker and undo clears it",
 });
 
 test("Pan previews two Pico connectors separately from their shared footprint", async () => {
-  const { hint, drawer } = await previewPico([connector, connector]);
+  const { hint, drawer } = await previewPico(twoConnectors);
   for (const preview of [hint, drawer]) {
+    expect(preview).toContain("Incomplete");
     expect(preview).toContain("+2 parts");
     expect(preview).toContain("+1 footprint");
     expect(preview).toContain("DRC 0 → 4");
   }
   expect(drawer).toContain("4 unrouted");
-  expect(drawer).toContain("J2 · JST SH 4P");
-  expect(drawer).toContain("J3 · JST SH 4P");
-  expect(drawer).not.toContain("J1");
+  const changes = await text(".pan .proposal-changes");
+  expect(changes).toContain("J2 · JST SH 4P");
+  expect(changes).toContain("J3 · JST SH 4P");
+  expect(changes).not.toContain("J1");
+  expect(await text(".proposal-blockers")).toContain("Unconnected net 3V3");
   const dimensions = await view.evaluate(`(() => {
     const pan = document.querySelector(".pan");
     return [pan.offsetWidth, pan.scrollWidth - pan.clientWidth];
@@ -388,6 +404,12 @@ async function checkConnectorReview() {
 }
 
 async function checkReviewLayout() {
+  const lastBlockerVisible = await view.evaluate(`(() => {
+    const blockers = document.querySelector(".proposal [aria-label=Blockers]");
+    blockers.scrollTop = blockers.scrollHeight;
+    return (${centerHit})(blockers.lastElementChild);
+  })()`);
+  expect(lastBlockerVisible).toBe(true);
   const layout = await view.evaluate(`(() => {
     const list = document.querySelector(".proposal [aria-label='Board changes']");
     const actions = document.querySelectorAll(".proposal button");
@@ -406,14 +428,11 @@ async function checkReviewLayout() {
 }
 
 test("a modified Pico pin shows its previous assignment separately from copper status", async () => {
-  const [pico] = createStarterTemplate("pico-proto").components;
-  if (!pico) {
-    throw new Error("Missing Pico");
-  }
-  const pinNets = { ...pico.pinNets, 1: "3V3" };
-  const { drawer } = await previewPico([
-    { op: "update-component", id: pico.id, patch: { pinNets } },
-  ]);
+  const pins = [{ componentId: "J1", number: "1" }];
+  const { drawer } = await previewPico({
+    name: "connect_pins",
+    args: { nets: [{ netId: "3V3", pins }] },
+  });
   expect(drawer).toContain("J1 · Pico-2W");
   expect(drawer).toContain("Modified");
   expect(drawer).toMatch(/1\s+Unassigned → 3V3\s+Unrouted/u);
@@ -488,18 +507,16 @@ test("Pan keeps the draft on Escape", async () => {
   );
 });
 
-test("Pan copies a populated viewport PNG", async () => {
-  await view.click('button[aria-label="Pan AI"]');
-  await open("Pan settings");
-  await view.click(".pan summary");
-  await view.evaluate(`(() => {
-    Object.defineProperty(navigator, "clipboard", {value: {writeText: async () => {}}});
-    [...document.querySelectorAll(".pan label")].find(l => l.innerText === "Viewport PNG").click();
-  })()`);
-  await choose("Copy Request JSON");
-  await view.click(".pan textarea[readonly]", { timeout: 1500 });
+test("Pan sends a populated viewport PNG", async () => {
+  await connectPan();
+  await view.evaluate(
+    `[...document.querySelectorAll(".pan label")].find(l => l.innerText === "Viewport PNG").click()`,
+  );
+  await choose("Ask");
+  await sendPan("Inspect board");
+  expect(await view.evaluate("window.sent.viewportPngBase64.slice(0, 11)")).toBe("iVBORw0KGgo");
   const [width, height, colors] = await view.evaluate<number[]>(`(async () => {
-    const { viewportPngBase64 } = JSON.parse(document.querySelector(".pan textarea[readonly]").value);
+    const { viewportPngBase64 } = window.sent;
     const image = new Image();
     image.src = "data:image/png;base64," + viewportPngBase64;
     await image.decode();
@@ -546,8 +563,27 @@ async function checkBar() {
   expect(overlaps).toEqual([]);
 }
 
+async function waitForPicoCamera() {
+  await view.evaluate(`(async () => {
+    const deadline = performance.now() + 1500;
+    while (performance.now() < deadline) {
+      await new Promise(requestAnimationFrame);
+      const width = document.querySelector('[aria-label^="Board width 60.00"]')?.getBoundingClientRect();
+      if (width && Math.abs(width.left + width.width / 2 - innerWidth / 2) < 1) return;
+    }
+    throw new Error("Pico camera did not center");
+  })()`);
+}
+
 test("Pan previews the proposed board size and restores it on discard", async () => {
-  await previewPico([{ op: "set-outline", outline: rectContour(0, 0, 85, 52) }]);
+  await openPico();
+  await waitForPicoCamera();
+  const frozen = await startPico({
+    name: "set_outline",
+    args: { outline: rectContour(0, 0, 85, 52) },
+  });
+  expect(await text(".identity .badge")).toBe("85 × 52 mm");
+  await freezePico(frozen);
   expect(await text(".identity .badge")).toBe("85 × 52 mm");
   await view.click(".pan .proposal button:last-child");
   expect(await text(".identity .badge")).toBe("60 × 45 mm");
@@ -574,7 +610,7 @@ test("board dimensions stay accessible beside the Pan drawer in the initial wind
 });
 
 test("Schematic follows the Pico proposal through discard, accept and one undo", async () => {
-  await previewPico([connector, connector]);
+  await previewPico(twoConnectors);
   await open("Schematic");
   const parts = '[aria-label="Schematic sheet"] [data-ref]';
   const connectors = `${parts}:is([data-ref="J2"], [data-ref="J3"])`;
@@ -596,7 +632,7 @@ test("Schematic follows the Pico proposal through discard, accept and one undo",
   expect(await view.evaluate(`document.querySelectorAll('${connectors}').length`)).toBe(0);
   await open("Board");
   await open("Close Pan");
-  await pastePico([connector, connector]);
+  await freezePico(await startPico(twoConnectors));
   await open("Schematic");
   await choose("Accept");
   expect(await view.evaluate(`document.querySelectorAll('${connectors}').length`)).toBe(2);
@@ -686,14 +722,23 @@ test("quick ZIP shows the rules used and its own vendor placements in Gerber", a
 });
 
 test("a Pan proposal cannot silently export the unchanged project underneath", async () => {
-  await previewPico([connector]);
+  await openPico();
+  const frozen = await startPico({ connectors: 1 });
+  expect(await text(".pan-draft-status")).toContain("2 airwires");
   await open("Export");
+  await checkExportBlocked("Pan draft in progress");
+  await freezePico(frozen);
+  await checkExportBlocked("Awaiting Pan review");
+});
+
+async function checkExportBlocked(reason: string) {
+  expect(await view.evaluate('document.querySelector(".fab-actions fieldset").title')).toBe(reason);
   expect(
     await view.evaluate(
       'document.querySelectorAll(".fab-actions fieldset button:disabled").length',
     ),
   ).toBe(2);
-});
+}
 
 test("select all leaves the board unhighlighted and still selects a Pan draft", async () => {
   await view.click(".identity .name");

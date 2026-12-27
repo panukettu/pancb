@@ -1765,10 +1765,19 @@ details > summary small {
   background: var(--surface);
   gap: 10px;
 }
+.pan .proposal:has(.proposal-blockers) {
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+.proposal-blockers {
+  margin: 0;
+  padding-left: 1.5em;
+  max-height: 3lh;
+}
 .pan .diff-head span,
 .pan .diff-counts {
   font: 550 11px var(--font);
 }
+.proposal-blockers,
 .proposal-changes {
   overflow: auto;
   overscroll-behavior: contain;
