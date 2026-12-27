@@ -52,6 +52,7 @@ import {
   transform,
   type BoardCopperCache,
   type Box64,
+  type ComponentPose,
   type Copper,
   type Hasher,
 } from "../routing/connectivity.ts";
@@ -202,7 +203,7 @@ function centeredGraphic(g: FootprintGraphic, center: Point2D, rotation: number)
   return textBounds(center, g.fontSizeMm ?? 1, g.text ?? "", rotation);
 }
 
-function graphicPaths(c: ComponentInstance, g: FootprintGraphic) {
+function graphicPaths(c: ComponentPose, g: FootprintGraphic) {
   const center = resolvePadPosition(c, g.center ?? g.points?.[0] ?? { x: 0, y: 0 });
   if (g.kind === "circle" || g.kind === "text") {
     return centeredGraphic(g, center, c.rotDeg);
@@ -211,6 +212,18 @@ function graphicPaths(c: ComponentInstance, g: FootprintGraphic) {
   return g.fill
     ? polygon(points)
     : stroke(points, g.widthMm, g.kind === "rect" || g.kind === "polygon");
+}
+
+type LayerShape = Pick<Surface, "paths" | "layers">;
+
+export function footprintSilk(c: ComponentPose, graphics: FootprintGraphic[]) {
+  return graphics
+    .filter((g) => g.layer === "F.SilkS" || g.layer === "B.SilkS")
+    .map((g) => {
+      const front = (g.layer === "F.SilkS") === (c.side === "top");
+      const layers: CopperLayer[] = [front ? "F.Cu" : "B.Cu"];
+      return { paths: graphicPaths(c, g), layers, width: g.widthMm };
+    });
 }
 
 function silks(doc: BoardDocument): Surface[] {
@@ -228,25 +241,18 @@ function silks(doc: BoardDocument): Surface[] {
     });
   for (const c of doc.components) {
     const graphics = doc.footprints[c.footprintId]?.graphics ?? [];
-    for (const g of graphics.filter((s) => s.layer === "F.SilkS" || s.layer === "B.SilkS")) {
-      const front = (g.layer === "F.SilkS") === (c.side === "top");
-      surfaces.push({
-        id: c.id,
-        point: c,
-        paths: graphicPaths(c, g),
-        layers: [front ? "F.Cu" : "B.Cu"],
-        width: g.widthMm,
-      });
+    for (const silk of footprintSilk(c, graphics)) {
+      surfaces.push({ id: c.id, point: c, ...silk });
     }
   }
   return surfaces;
 }
 
-function activeSilkPaths(paths: Paths64, pads: Copper[], gapNm: number): Paths64 {
+function activeSilkPaths(paths: Paths64, pads: LayerShape[], gapNm: number): Paths64 {
   if (paths.length <= 1 || paths.some((p) => area(p) <= 0)) {
     return paths;
   }
-  const padBoxes = pads.map(copperBounds);
+  const padBoxes = pads.map((pad) => pathsBounds(pad.paths));
   const margin = gapNm + GAP_BOX_PAD_NM;
   return paths.filter((p) => {
     const box = pathsBounds([p]);
@@ -254,7 +260,11 @@ function activeSilkPaths(paths: Paths64, pads: Copper[], gapNm: number): Paths64
   });
 }
 
-function silkPadHits(s: Surface, pads: SpatialIndex<Copper>, minGap: number): Copper[] {
+export function silkPadHits<T extends LayerShape>(
+  s: LayerShape,
+  pads: SpatialIndex<T>,
+  minGap: number,
+): T[] {
   const near = pads
     .nearBox(pathsBounds(s.paths), minGap)
     .filter((p) => p.layers.some((l) => s.layers.includes(l)));
