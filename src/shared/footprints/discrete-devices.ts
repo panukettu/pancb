@@ -398,7 +398,15 @@ export const DISCRETE_DEVICES: readonly DeviceDefinition[] = [
     defaultValue: "SS14",
     packageName: "SMA-1 (DO-214AC)",
     footprintFamily: "diode",
-    footprintParams: { package: "SMA" },
+    footprintParams: {
+      package: "SMA",
+      padLength: 2.1,
+      padWidth: 1.7,
+      padSpan: 3.7,
+      bodyLength: 4.6,
+      bodyWidth: 2.79,
+      bodyHeight: 2.9,
+    },
     keywords: [
       "ss14",
       "ss14-m3/ia",
@@ -422,8 +430,8 @@ export const DISCRETE_DEVICES: readonly DeviceDefinition[] = [
     url: "https://www.vishay.com/docs/98678/ss14hm3_bia_ss14-m3ia.pdf",
     limitations: [
       "Verified specifically for Vishay Semiconductors SS14-M3/IA (marking S4, SMA-1 / DO-214AC Doc 97292 Rev. 19-Feb-2025, 7,500/reel); automotive SS14HM3_B/IA shares the same outline.",
-      "IPC-7351B D_SMA_N lands (2.21 x 1.56 mm, 5.59 mm outer span, 1.17 mm inner gap) exceed Vishay Doc 97292 recommended pad length (1.52 mm min), span ref (5.28 mm), and max gap (1.88 mm), but nominal pad width is 1.56 mm vs Vishay 1.68 mm min and 5.59 mm is 0.01 mm shy of 5.60 mm max span; select density M (1.68 mm width, 5.79 mm outer span) when maximum Vishay fillet margin is required.",
-      "3D body height uses standard SMA 2.30 mm vs SMA-1 Doc 97292 max height 2.90 mm; verify enclosure vertical clearance separately.",
+      "Fixed lands (2.10 x 1.70 mm at 3.70 mm pitch: 5.80 mm outer span, 1.60 mm inner gap) satisfy Vishay Doc 97292 Mounting Pad Layout minimums/maximums (1.52 mm min length, 1.68 mm min width, 1.88 mm max gap, 5.28 mm ref span) and clear the 4.80-5.60 mm package span and 1.25-1.65 mm lead width; density selects courtyard excess only.",
+      "Body and 3D envelope use Doc 97292 maximum package dimensions (4.60 x 2.79 x 2.90 mm).",
     ],
   }),
   discreteDevice({
@@ -435,7 +443,15 @@ export const DISCRETE_DEVICES: readonly DeviceDefinition[] = [
     defaultValue: "SS34",
     packageName: "SMA (DO-214AC)",
     footprintFamily: "diode",
-    footprintParams: { package: "SMA" },
+    footprintParams: {
+      package: "SMA",
+      padLength: 1.52,
+      padWidth: 1.68,
+      padSpan: 3.93,
+      bodyLength: 4.5,
+      bodyWidth: 2.8,
+      bodyHeight: 2.45,
+    },
     keywords: [
       "ss34",
       "mdd",
@@ -458,7 +474,7 @@ export const DISCRETE_DEVICES: readonly DeviceDefinition[] = [
     limitations: [
       "Verified specifically for Microdiode Electronics (Shenzhen) SS34 in JEDEC DO-214AC/SMA (marking MDD SS34); other manufacturers' SS34 parts (including Vishay Doc 88751 and onsemi Case 403AG) use the larger SMC (DO-214AB) package and do not fit this SMA footprint.",
       "MDD datasheet lists SS34 without separate packing suffixes (5,000/13-inch reel in packing table).",
-      "IPC-7351B D_SMA_N lands (5.59 mm outer span, 2.21 mm length, 1.17 mm inner gap) exceed MDD suggested pad span (5.45 mm) and length (1.52 mm), while nominal width is 1.56 mm vs MDD lead width 1.30-1.70 mm / suggested 1.68 mm (select density M for 1.68 mm width); 3D body height is 2.30 mm vs MDD max 2.45 mm.",
+      "Fixed lands match MDD page 3 Suggested Pad Layout verbatim (B=1.52 mm length, A=1.68 mm width, C=3.93 mm pitch, D=2.41 mm inner gap, E=5.45 mm outer span); note A=1.68 mm is 0.02 mm narrower than the 1.70 mm max lead width on page 1, and density selects courtyard excess only. Body and 3D envelope use page 1 maximum dimensions (4.50 x 2.80 x 2.45 mm).",
     ],
   }),
   discreteDevice({
@@ -471,7 +487,15 @@ export const DISCRETE_DEVICES: readonly DeviceDefinition[] = [
     defaultValue: "IRLZ44N",
     packageName: "TO-220 (PG-TO220-3-U05)",
     footprintFamily: "to-tht",
-    footprintParams: { package: "TO-220", orientation: "vertical", leadDiameter: 1.18 },
+    footprintParams: {
+      package: "TO-220",
+      orientation: "vertical",
+      leadDiameter: 1.18,
+      bodyWidth: 10.67,
+      bodyFront: 2.8,
+      bodyBack: 2.92,
+      bodyHeight: 20.57,
+    },
     keywords: [
       "irlz44n",
       "irlz44npbf",
@@ -504,7 +528,7 @@ export const DISCRETE_DEVICES: readonly DeviceDefinition[] = [
     limitations: [
       "Verified specifically for vertical-mount Infineon IRLZ44NPbF (PG-TO220-3-U05, 50/tube); horizontal bent-lead mounting is not verified by this entry.",
       "Viewing the marked front face (-Y side) with leads down, pins run left-to-right 1=Gate, 2=Drain, 3=Source on 2.54 mm pitch; silkscreen tab bar on +Y marks the metal heatsink tab (live at Drain potential).",
-      "Lower leads (b 0.38-1.01 mm, c 0.36-0.61 mm, max diagonal 1.180 mm) clear the 1.40 mm nominal drill (1.35-1.45 mm across L/N/M); upper lead shoulders (b1 up to 1.78 mm, L1 3.56-4.06 mm) seat above the PCB so total height can reach 20.57 mm vs 18.4 mm 3D body height and body width E up to 10.67 mm vs 10.0 mm 3D body.",
+      "Lower leads (b 0.38-1.01 mm, c 0.36-0.61 mm, max diagonal 1.180 mm) clear the 1.40 mm nominal drill (1.35-1.45 mm across L/N/M). Body, 3D envelope, and courtyard cover PG-TO220-3-U05 worst-case dimensions relative to leads: E max 10.67 mm (±5.335 mm X), A2 max 2.92 mm behind leads (+Y), worst-case A max - A2 min 2.80 mm in front of leads (-Y), and seated height D max + L1 max = 20.57 mm with upper lead shoulders (b1 up to 1.78 mm, L1 3.56-4.06 mm) above the board.",
     ],
   }),
 ];

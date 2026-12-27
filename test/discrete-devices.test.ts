@@ -10,10 +10,12 @@ import {
   generateFootprint,
   getDevice,
   listDevices,
+  primitiveBounds,
   searchDevices,
   searchFootprints,
   validateFootprint,
 } from "../src/shared/footprints/index.ts";
+import { footprintId } from "../src/shared/footprints/ipc7351.ts";
 import {
   applyBoardPatch,
   createComponent,
@@ -280,12 +282,28 @@ describe("verified discrete devices", () => {
       for (const pad of variant.pads) {
         expect(pad.drillMm!).toBeGreaterThanOrEqual(1.35);
       }
+      expect(variant.courtyard.minX).toBeLessThanOrEqual(-5.335);
+      expect(variant.courtyard.maxX).toBeGreaterThanOrEqual(5.335);
+      expect(variant.courtyard.minY).toBeLessThanOrEqual(-2.8);
+      expect(variant.courtyard.maxY).toBeGreaterThanOrEqual(2.92);
     }
+    const mosfetEnv = primitiveBounds(mosfet.model3d.envelopes[0]!);
+    expect(mosfetEnv.minX).toBeLessThanOrEqual(-5.335);
+    expect(mosfetEnv.maxX).toBeGreaterThanOrEqual(5.335);
+    expect(mosfetEnv.minY).toBeLessThanOrEqual(-2.8);
+    expect(mosfetEnv.maxY).toBeGreaterThanOrEqual(2.92);
+    expect(mosfet.model3d.bodyHeightMm).toBeCloseTo(20.57, 6);
+    expect(() => generateDeviceFootprint("infineon-irlz44npbf", { bodyWidth: 10 })).toThrow(
+      /fixed/,
+    );
+    expect(() => generateDeviceFootprint("infineon-irlz44npbf", { bodyBack: 2.25 })).toThrow(
+      /fixed/,
+    );
     const tabLines = mosfet.graphics.filter(
       (g) =>
         g.layer === "F.SilkS" &&
         g.kind === "line" &&
-        g.points?.every((pt) => pt.y > 1.5 && Math.abs(pt.y - g.points![0]!.y) < 1e-6),
+        g.points?.every((pt) => pt.y > 2 && Math.abs(pt.y - g.points![0]!.y) < 1e-6),
     );
     expect(tabLines.length).toBeGreaterThanOrEqual(2);
     expect(getDevice("infineon-irlz44npbf")?.pins[1]?.notes).toMatch(/tab/i);
@@ -353,8 +371,9 @@ describe("verified discrete devices", () => {
       ).toBe(true);
     }
 
-    for (const id of ["vishay-ss14-m3-ia", "mdd-ss34"]) {
-      const fp = generateDeviceFootprint(id);
+    const ss14 = generateDeviceFootprint("vishay-ss14-m3-ia");
+    const ss34 = generateDeviceFootprint("mdd-ss34");
+    for (const fp of [ss14, ss34]) {
       const [p1, p2] = fp.pads;
       expect(p1?.number).toBe("1");
       expect(p2?.number).toBe("2");
@@ -362,10 +381,7 @@ describe("verified discrete devices", () => {
       expect(p2!.x).toBeGreaterThan(0);
       expect(fp.pin1Pos).toEqual({ x: p1!.x, y: p1!.y });
       expect(fp.jlcpcbRotationOffsetDeg).toBe(180);
-      const outerSpan = p2!.x + p2!.widthMm / 2 - (p1!.x - p1!.widthMm / 2);
-      const innerGap = p2!.x - p2!.widthMm / 2 - (p1!.x + p1!.widthMm / 2);
-      expect(outerSpan).toBeGreaterThan(5.45);
-      expect(innerGap).toBeLessThan(1.6);
+      expect(fp.id).toBe(footprintId(fp));
       expect(
         fp.graphics.some(
           (g) =>
@@ -376,6 +392,33 @@ describe("verified discrete devices", () => {
         ),
       ).toBe(true);
     }
+
+    const [s14p1, s14p2] = ss14.pads;
+    expect(s14p1!.heightMm).toBeGreaterThanOrEqual(1.68);
+    expect(s14p1!.widthMm).toBeGreaterThanOrEqual(1.52);
+    expect(s14p2!.x + s14p2!.widthMm / 2 - (s14p1!.x - s14p1!.widthMm / 2)).toBeGreaterThanOrEqual(
+      5.6,
+    );
+    expect(s14p2!.x - s14p2!.widthMm / 2 - (s14p1!.x + s14p1!.widthMm / 2)).toBeLessThanOrEqual(
+      1.88,
+    );
+    expect(ss14.model3d.bodyHeightMm).toBeCloseTo(2.9, 6);
+    expect(ss14.courtyard.maxY - ss14.courtyard.minY).toBeGreaterThan(2.79);
+
+    const [s34p1, s34p2] = ss34.pads;
+    expect(s34p1!.heightMm).toBeCloseTo(1.68, 6);
+    expect(s34p1!.widthMm).toBeCloseTo(1.52, 6);
+    expect(s34p2!.x - s34p1!.x).toBeCloseTo(3.93, 6);
+    expect(s34p2!.x - s34p2!.widthMm / 2 - (s34p1!.x + s34p1!.widthMm / 2)).toBeCloseTo(2.41, 6);
+    expect(s34p2!.x + s34p2!.widthMm / 2 - (s34p1!.x - s34p1!.widthMm / 2)).toBeCloseTo(5.45, 6);
+    expect(ss34.model3d.bodyHeightMm).toBeCloseTo(2.45, 6);
+    expect(ss34.courtyard.maxY - ss34.courtyard.minY).toBeGreaterThan(2.8);
+
+    expect(() => generateDeviceFootprint("vishay-ss14-m3-ia", { padWidth: 1.56 })).toThrow(/fixed/);
+    expect(() => generateDeviceFootprint("mdd-ss34", { padSpan: 3.38 })).toThrow(/fixed/);
+    expect(() => generateFootprint("diode", { package: "SMA", padLength: 4, padSpan: 4 })).toThrow(
+      /span|narrow/i,
+    );
   });
 
   test("places all 11 discretes cleanly with full pin coverage, multi-profile DRC, cathode silk defaults, and persistence", () => {
@@ -523,11 +566,15 @@ describe("verified discrete devices", () => {
       generateFootprint("to-tht", { package: "TO-220", orientation: "vertical" }).id,
     );
     expect(genericN.pads.map((p) => p.drillMm)).toEqual([1.2, 1.2, 1.2]);
+    expect(genericN.courtyard).toEqual({ minX: -5.25, minY: -2.5, maxX: 5.25, maxY: 2.5 });
+    expect(genericN.model3d.bodyHeightMm).toBe(18.4);
 
     expect(l7805.name).toBe("TO-220_Vertical_M");
     expect(l7805.id).toMatch(/^to-220-vertical-m-[0-9a-f]{12}$/);
     expect(l7805.id).toBe(genericM.id);
     expect(l7805.pads.map((p) => p.drillMm)).toEqual([1.25, 1.25, 1.25]);
+    expect(l7805.courtyard).toEqual({ minX: -5.5, minY: -2.75, maxX: 5.5, maxY: 2.75 });
+    expect(l7805.model3d.bodyHeightMm).toBe(18.4);
 
     expect(irlzN.id).not.toBe(genericN.id);
     expect(irlzN.pads.map((p) => p.drillMm)).toEqual([1.4, 1.4, 1.4]);
@@ -604,6 +651,73 @@ describe("verified discrete devices", () => {
     expect(drillsFor(fetN.component.id)).toEqual([1.4, 1.4, 1.4]);
     expect(drillsFor(fetM.component.id)).toEqual([1.45, 1.45, 1.45]);
     expect(drillsFor(genericComp.id)).toEqual([1.2, 1.2, 1.2]);
+    expect(runDrc(reopened).violations.filter((v) => v.code !== "unconnected")).toEqual([]);
+  });
+
+  test("preserves generic SMA search/geometry and coexists SS14-M3/IA, MDD SS34, and generic SMA through reopen", () => {
+    expect(searchFootprints("SMA")[0]).toMatchObject({
+      familyId: "diode",
+      params: { package: "SMA" },
+    });
+
+    const genericSma = generateFootprint("diode", { package: "SMA" });
+    expect(genericSma.id).toBe(footprintId(genericSma));
+    expect(genericSma.pads[0]).toMatchObject({ widthMm: 2.21, heightMm: 1.56 });
+    expect(genericSma.model3d.bodyHeightMm).toBe(2.3);
+
+    const doc = createEmptyBoard();
+    doc.nets.push(
+      { id: "VCC", name: "VCC", netClass: "power" },
+      { id: "GND", name: "GND", netClass: "power" },
+    );
+    const d14 = createDeviceComponent(doc, "vishay-ss14-m3-ia", {
+      at: { x: 14, y: 14 },
+      pinNets: { "1": "VCC", "2": "GND" },
+    });
+    const d34 = createDeviceComponent(doc, "mdd-ss34", {
+      at: { x: 30, y: 14 },
+      pinNets: { "1": "VCC", "2": "GND" },
+    });
+    const genericComp = createComponent(doc, genericSma, {
+      prefix: "D",
+      at: { x: 46, y: 14 },
+      value: "SMA",
+    });
+
+    expect(new Set([d14.footprint.id, d34.footprint.id, genericSma.id]).size).toBe(3);
+
+    const placed = applyBoardPatch(doc, {
+      baseRevision: doc.revision,
+      ops: [
+        { op: "upsert-footprint", footprint: d14.footprint },
+        { op: "upsert-footprint", footprint: d34.footprint },
+        { op: "upsert-footprint", footprint: genericSma },
+        { op: "add-component", component: d14.component },
+        { op: "add-component", component: d34.component },
+        { op: "add-component", component: genericComp },
+      ],
+    });
+    expect(placed.ok).toBe(true);
+    if (!placed.ok) {
+      return;
+    }
+
+    const parsed = parseBoardDocument(JSON.parse(serializeBoardDocument(placed.document)));
+    expect(parsed.ok && !parsed.readOnly).toBe(true);
+    if (!parsed.ok || parsed.readOnly) {
+      return;
+    }
+
+    const reopened = parsed.document;
+    expect(Object.keys(reopened.footprints)).toHaveLength(3);
+    const padSizeFor = (id: string) => {
+      const p =
+        reopened.footprints[reopened.components.find((c) => c.id === id)!.footprintId]!.pads[0]!;
+      return [p.widthMm, p.heightMm];
+    };
+    expect(padSizeFor(d14.component.id)).toEqual([2.1, 1.7]);
+    expect(padSizeFor(d34.component.id)).toEqual([1.52, 1.68]);
+    expect(padSizeFor(genericComp.id)).toEqual([2.21, 1.56]);
     expect(runDrc(reopened).violations.filter((v) => v.code !== "unconnected")).toEqual([]);
   });
 });

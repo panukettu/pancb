@@ -6,9 +6,11 @@ import {
   IPC_THT,
   SILK_BODY_OFFSET,
   SILK_PAD_CLEARANCE,
+  type FilletGoals,
   type FootprintDraft,
   type FootprintFamily,
   type FootprintParams,
+  type Land,
   type LandFamily,
   type Range,
   type Size,
@@ -19,6 +21,7 @@ import {
   fmt,
   gullWingGoals,
   lineGraphic,
+  mm,
   npthPad,
   num,
   padBox,
@@ -29,8 +32,9 @@ import {
   text,
   thtLand,
   thtPad,
+  twoTerminalPads,
 } from "./ipc7351.ts";
-import { type TwoTerminalPackage, twoTerminalFootprint } from "./passives.ts";
+import type { TwoTerminalPackage } from "./passives.ts";
 
 interface SotPackage {
   left: string[];
@@ -330,32 +334,54 @@ const DIODE_PACKAGES: Record<string, DiodePackage> = {
   },
 };
 
-function diodeCathodeBar(pkg: DiodePackage, pads: Pad[]): FootprintGraphic[] {
+function diodeCathodeBar(body: Size, pads: Pad[]): FootprintGraphic[] {
   const [pad1] = pads;
   if (!pad1) {
     return [];
   }
-  const x =
-    Math.min(padBox(pad1).minX - SILK_PAD_CLEARANCE, -pkg.body.w / 2 - SILK_BODY_OFFSET) - 0.05;
-  const halfY = pkg.body.h / 2 + SILK_BODY_OFFSET;
+  const x = Math.min(padBox(pad1).minX - SILK_PAD_CLEARANCE, -body.w / 2 - SILK_BODY_OFFSET) - 0.05;
+  const halfY = body.h / 2 + SILK_BODY_OFFSET;
   return [lineGraphic("F.SilkS", { x, y: -halfY }, { x, y: halfY })];
+}
+
+function resolveDiodeLand(pkg: DiodePackage, goals: FilletGoals, params: FootprintParams): Land {
+  const solved = solveLand(pkg, goals);
+  const padLength = num(params, "padLength");
+  const padWidth = num(params, "padWidth");
+  const padSpan = num(params, "padSpan");
+  const length = padLength || solved.length;
+  const width = padWidth || solved.width;
+  const rowSpan = padSpan || solved.rowSpan;
+  if ((padLength > 0 || padSpan > 0) && rowSpan - length < 0.3) {
+    throw new Error("diode pad span is too narrow for pad length");
+  }
+  return { length, width, rowSpan };
 }
 
 function generateDiode(params: FootprintParams): EmbeddedFootprint {
   const name = text(params, "package");
   const pkg = pick(DIODE_PACKAGES, name);
   const density = densityOf(params);
-  const fp = twoTerminalFootprint({
+  const goals = IPC_FILLETS[pkg.lands][density];
+  const land = resolveDiodeLand(pkg, goals, params);
+  const bodySize: Size = {
+    w: num(params, "bodyLength") || pkg.body.w,
+    h: num(params, "bodyWidth") || pkg.body.h,
+  };
+  const height = num(params, "bodyHeight") || pkg.height;
+  const pads = twoTerminalPads(land);
+  return assembleFootprint({
     name: `D_${name}_${density}`,
     family: "diode",
     packageKey: name,
+    mount: "smd",
     density,
-    pkg,
-    goals: IPC_FILLETS[pkg.lands][density],
-    color: COLORS.body,
-    polarized: true,
+    pads,
+    body: { size: bodySize, height, color: COLORS.body },
+    courtyardExcess: goals.courtyard,
+    pin1Mark: true,
+    graphics: diodeCathodeBar(bodySize, pads),
   });
-  return { ...fp, graphics: [...fp.graphics, ...diodeCathodeBar(pkg, fp.pads)] };
 }
 
 type ToOrientationMark = "flat-bottom" | "tab-top";
@@ -489,9 +515,27 @@ function toHorizontal(pkg: ToPackage): ToLayout {
   };
 }
 
+function resolveToPackage(pkg: ToPackage, params: FootprintParams): ToPackage {
+  const width = num(params, "bodyWidth") || pkg.body.w;
+  const baseY = pkg.bodyY ?? 0;
+  const front = num(params, "bodyFront") || pkg.body.h / 2 - baseY;
+  const back = num(params, "bodyBack") || pkg.body.h / 2 + baseY;
+  const height = num(params, "bodyHeight") || pkg.height;
+  if (height <= pkg.standoff) {
+    throw new Error("TO body height must exceed standoff");
+  }
+  const bodyY = mm((back - front) / 2);
+  return {
+    ...pkg,
+    body: { w: width, h: mm(front + back) },
+    bodyY: bodyY === 0 ? undefined : bodyY,
+    height,
+  };
+}
+
 function generateTo(params: FootprintParams): EmbeddedFootprint {
   const name = text(params, "package");
-  const pkg = pick(TO_PACKAGES, name);
+  const pkg = resolveToPackage(pick(TO_PACKAGES, name), params);
   const horizontal = text(params, "orientation") === "horizontal";
   const leadOverride = num(params, "leadDiameter");
   const leadSuffix = leadOverride > 0 ? `_Lead${fmt(leadOverride)}mm` : "";
@@ -561,6 +605,12 @@ export const DISCRETE_FAMILIES: FootprintFamily[] = [
     keywords: ["diode", "schottky", "zener", "tvs", "rectifier", "sod", "do-214"],
     params: [
       { key: "package", kind: "enum", default: "SOD-123", options: keysOf(DIODE_PACKAGES) },
+      { key: "padLength", kind: "number", default: 0, min: 0, max: 10 },
+      { key: "padWidth", kind: "number", default: 0, min: 0, max: 10 },
+      { key: "padSpan", kind: "number", default: 0, min: 0, max: 20 },
+      { key: "bodyLength", kind: "number", default: 0, min: 0, max: 15 },
+      { key: "bodyWidth", kind: "number", default: 0, min: 0, max: 15 },
+      { key: "bodyHeight", kind: "number", default: 0, min: 0, max: 10 },
       DENSITY_PARAM,
     ],
     generate: generateDiode,
@@ -580,6 +630,10 @@ export const DISCRETE_FAMILIES: FootprintFamily[] = [
         options: ["vertical", "horizontal"],
       },
       { key: "leadDiameter", kind: "number", default: 0, min: 0, max: 2 },
+      { key: "bodyWidth", kind: "number", default: 0, min: 0, max: 30 },
+      { key: "bodyFront", kind: "number", default: 0, min: 0, max: 15 },
+      { key: "bodyBack", kind: "number", default: 0, min: 0, max: 15 },
+      { key: "bodyHeight", kind: "number", default: 0, min: 0, max: 40 },
       DENSITY_PARAM,
     ],
     generate: generateTo,
