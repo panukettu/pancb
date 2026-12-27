@@ -840,6 +840,69 @@ test("explicit draft rip-up preserves the entire path around a locked via", () =
   expect(computeConnectivity(cleared).unroutedCount).toBe(1);
 });
 
+test.each([0.15, 0.25])(
+  "a 45° corner crosses a ground pour at the governing %s mm clearance",
+  (clearanceMm) => {
+    const doc = createEmptyBoard();
+    doc.nets.push(
+      { id: "a", name: "Signal", netClass: "signal" },
+      { id: "b", name: "GND", netClass: "power" },
+    );
+    doc.footprints = { tp: footprint() };
+    doc.components = [
+      part("J1", 10, 20),
+      part("J2", 35, 25),
+      part("G1", 20, 15, "b"),
+      part("G2", 20, 30, "b"),
+    ];
+    if (clearanceMm > doc.rules.minClearanceMm) {
+      doc.nets[0]!.clearanceMm = clearanceMm;
+    }
+    doc.routes.zones = [zone({ netId: "b", clearanceMm, outline: rect(0, 0, 64, 40) })];
+    const before = fillAllZones(doc);
+    expect(computeConnectivity(before).brokenNets).toEqual(["a"]);
+    const result = routing.routeConnection(before, first, second, { widthMm: 0.25, clearanceMm });
+    expect(result.blockers).toEqual([]);
+    const done = routed(before, result);
+    expect(done.routes.tracks).toMatchObject([
+      { start: p(10, 20), end: p(15, 25), layer: "F.Cu" },
+      { start: p(15, 25), end: p(35, 25), layer: "F.Cu" },
+    ]);
+    const fill = done.routes.zones[0]!.filledPolygons!;
+    const edge = 25 + 0.25 / 2 + clearanceMm;
+    expect(inside(fill, 25, edge)).toBeFalse();
+    expect(inside(fill, 25, edge + 0.00015)).toBeTrue();
+    expect(done.routes.zones).toEqual(fillAllZones(done).routes.zones);
+    expect(computeConnectivity(done).airwires).toEqual([]);
+    expect(runDrc(done).errors).toBe(0);
+  },
+);
+
+test("a via crosses both ground pours at the requested net clearance", () => {
+  const doc = board();
+  doc.nets[1]!.clearanceMm = 0.25;
+  doc.components[1]!.side = "bottom";
+  doc.components[1]!.y = 9;
+  doc.components.push(part("G1", 3, 14, "b"), { ...part("G2", 15, 14, "b"), side: "bottom" });
+  doc.routes.vias.push(insertLayerSwitchVia(doc, "b", p(9, 14), "F.Cu", "B.Cu"));
+  doc.routes.zones = [
+    zone({ netId: "b", clearanceMm: 0.25 }),
+    zone({ id: "back", netId: "b", layer: "B.Cu", clearanceMm: 0.25 }),
+  ];
+  const before = fillAllZones(doc);
+  expect(computeConnectivity(before).brokenNets).toEqual(["a"]);
+  const result = routing.routeConnection(before, first, second, {
+    widthMm: 0.25,
+    clearanceMm: 0.25,
+  });
+  expect(result.blockers).toEqual([]);
+  const done = routed(before, result);
+  expect(done.routes.vias.filter((via) => via.netId === "a")).toHaveLength(1);
+  expect(done.routes.zones).toEqual(fillAllZones(done).routes.zones);
+  expect(computeConnectivity(done).airwires).toEqual([]);
+  expect(runDrc(done).errors).toBe(0);
+});
+
 test("a via pair can cross a foreign plane after a verified refill", () => {
   const doc = crossing();
   doc.components.push({ ...part("J3", 9, 12, "b"), side: "bottom" });

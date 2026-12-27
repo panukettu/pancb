@@ -45,7 +45,7 @@ export function expandCopper(item: Copper, gapMm: number): Paths64 {
   if (item.radiusMm !== undefined) {
     return circumscribedCircle(item.point, item.radiusMm + gapMm);
   }
-  return offset(item.paths, item.kind === "art" ? gapMm + OFFSET_MARGIN_MM : gapMm);
+  return offset(item.paths, gapMm);
 }
 
 function spokes(pad: Copper, zone: CopperZone, gap: Paths64, extension = 0) {
@@ -79,7 +79,7 @@ function obstacle(ctx: PourContext, z: CopperZone, zBox: Box64, item: Copper): P
       boxesOverlap(copperBounds(item), zBox, nm(z.thermalGapMm) + GAP_BOX_PAD_NM);
     return padHit ? thermalCuts(item, z) : [];
   }
-  const gap = zoneGap(ctx, z.netId, item.netId, z.clearanceMm);
+  const gap = zoneGap(ctx, z.netId, item.netId, z.clearanceMm) + OFFSET_MARGIN_MM;
   if (!boxesOverlap(copperBounds(item), zBox, nm(gap) + GAP_BOX_PAD_NM)) {
     return [];
   }
