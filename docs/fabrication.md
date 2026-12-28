@@ -18,7 +18,7 @@ Use the Gerbers and both Excellon files. Check layer count, order, board dimensi
 | `.GKO`                  | Single unplated profile, including board and artwork cutouts. Measure along the stroke centerline. |
 | `-PTH.drl`, `-NPTH.drl` | Plated and non-plated holes and G85 slots respectively                                             |
 
-PanCB writes metric RS-274X Gerbers with X2 attributes and 4.6 coordinates. Drills use absolute decimal millimetres. All films, holes and placements use the same board coordinates, with X right and Y up as viewed from above. Changing display units or `meta.datum` does not rebase the output. Bottom footprints mirror local X before rotation. Keep the bottom films registered in the same frame.
+PanCB writes metric RS-274X Gerbers with X2 attributes and 4.6 coordinates. Arcs retain circular interpolation when their center offsets fit that format. Larger offsets use straight segments with the original endpoints. Drills use absolute decimal millimetres. All films, holes and placements use the same board coordinates, with X right and Y up as viewed from above. Changing display units or `meta.datum` does not rebase the output. Bottom footprints mirror local X before rotation. Keep the bottom films registered in the same frame.
 
 Regions with holes use [Gerber cut-ins](https://www.ucamco.com/files/downloads/file_en/554/gerber-layer-format-specification-revision-2026-05_en.pdf#page=98). Each horizontal cut stops at the nearest boundary and retraces the same segment. If two cuts would share an endpoint, PanCB moves the second cut to a different height. Mask and paste margins offset both rims of a polygon pad. Check narrow rings and gaps at the selected margin because an offset can close a void or remove a thin feature.
 

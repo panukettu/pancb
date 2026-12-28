@@ -21,7 +21,7 @@ import {
   slotLands,
 } from "../model/geometry.ts";
 import { stackupConflict } from "../model/stackup.ts";
-import { getBoardCopper, padShape } from "../routing/connectivity.ts";
+import { arcPoints, getBoardCopper, nm as roundedNm, padShape } from "../routing/connectivity.ts";
 import { circleThrough, closedEdges, transform } from "./dxf-svg.ts";
 import { padsOf, placedLayer } from "./excellon.ts";
 
@@ -67,9 +67,13 @@ export function boardName(doc: BoardDocument) {
   return doc.meta.name.replace(/[^A-Za-z0-9_-]+/g, "_") || "board";
 }
 
+function fitsGerber(nanometers: number) {
+  return Math.abs(nanometers) < 10_000_000_000;
+}
+
 function nm(n: number) {
-  const result = Math.round(n * 1_000_000);
-  if (!Number.isFinite(result) || Math.abs(result) >= 10_000_000_000) {
+  const result = roundedNm(n);
+  if (!fitsGerber(result)) {
     throw new RangeError("Gerber 4.6 overflow");
   }
   return result;
@@ -298,17 +302,26 @@ export function flattenCubic(a: Point2D, e: Cubic) {
   return Array.from({ length: count }, (_, i) => cubicPoint(a, e, (i + 1) / count));
 }
 
-function drawEdge(plot: Plot, a: Point2D, e: ContourEdge) {
-  if (e.kind === "arc") {
-    const { center, clockwise } = circleThrough(a, e.mid, e.to);
-    const mode = clockwise ? "G02" : "G03";
-    plot.body.push(`${mode}${xy(e.to)}I${nm(center.x) - nm(a.x)}J${nm(center.y) - nm(a.y)}D01*`);
-  } else {
-    const path = e.kind === "line" ? [e.to] : flattenCubic(a, e);
-    for (const p of path) {
-      plot.body.push(`G01${xy(p)}D01*`);
-    }
+function drawLines(plot: Plot, points: Point2D[]) {
+  for (const p of points) {
+    plot.body.push(`G01${xy(p)}D01*`);
   }
+}
+
+function drawEdge(plot: Plot, a: Point2D, e: ContourEdge) {
+  if (e.kind !== "arc") {
+    drawLines(plot, e.kind === "line" ? [e.to] : flattenCubic(a, e));
+    return;
+  }
+  const { center, clockwise } = circleThrough(a, e.mid, e.to);
+  const i = roundedNm(center.x) - nm(a.x);
+  const j = roundedNm(center.y) - nm(a.y);
+  if (!fitsGerber(i) || !fitsGerber(j)) {
+    drawLines(plot, arcPoints(a, e.mid, e.to).slice(1));
+    return;
+  }
+  const mode = clockwise ? "G02" : "G03";
+  plot.body.push(`${mode}${xy(e.to)}I${i}J${j}D01*`);
 }
 
 function drawLoop(plot: Plot, loop: ClosedContour) {

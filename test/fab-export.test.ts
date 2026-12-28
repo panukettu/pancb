@@ -1169,3 +1169,23 @@ test.each(["pcbway", "jlcpcb"] as const)(
     expect(bom).toContain('"R1,R2"');
   },
 );
+
+test("Gerber segments shallow profile arcs when the center offset exceeds 4.6", () => {
+  const doc = createEmptyBoard("Bow");
+  doc.board.outline = {
+    start: p(0, 0),
+    edges: [
+      { kind: "arc", mid: p(30, -0.04), to: p(60, 0) },
+      { kind: "line", to: p(60, 30) },
+      { kind: "line", to: p(0, 30) },
+    ],
+  };
+  const plot = parseGerber(emitGerberLayers(doc)["Bow.GKO"]!);
+  expect(plot.arcs).toHaveLength(0);
+  expect(plot.draws[0]?.start).toEqual(p(0, 0));
+  const bow = plot.draws.slice(0, -3);
+  expect(bow.at(-1)?.end).toEqual(p(60, 0));
+  expect(Math.min(...bow.map((d) => d.end.y))).toBeCloseTo(-0.04, 3);
+  doc.board.outline.start.x = -10000;
+  expect(() => emitGerberLayers(doc)).toThrow(/4.6 overflow/);
+});
