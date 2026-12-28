@@ -41,6 +41,7 @@ class AppUpdater {
   private readonly hooks: AppUpdaterHooks;
   private current: UpdateState = { phase: "idle", currentVersion: "" };
   private pending?: Promise<UpdateState>;
+  private manual = false;
   private installing = false;
   private startup?: ReturnType<typeof setTimeout>;
   private periodic?: ReturnType<typeof setInterval>;
@@ -58,10 +59,10 @@ class AppUpdater {
     return state;
   }
 
-  private async download(info: RemoteUpdate, currentVersion: string, manual: boolean) {
+  private async download(info: RemoteUpdate, currentVersion: string) {
     let { version } = info;
     if (!info.updateReady) {
-      this.emit({ phase: "downloading", currentVersion, version, manual });
+      this.emit({ phase: "downloading", currentVersion, version, manual: this.manual });
       await this.driver.downloadUpdate();
       const after = this.driver.updateInfo();
       if (after.error || !after.updateReady) {
@@ -69,67 +70,76 @@ class AppUpdater {
       }
       version = after.version || version;
     }
-    return this.emit({ phase: "ready", currentVersion, version, manual });
+    return this.emit({ phase: "ready", currentVersion, version, manual: this.manual });
   }
 
-  private async checkRemote(currentVersion: string, manual: boolean) {
-    if (manual) {
-      this.emit({ phase: "checking", currentVersion, manual });
-    }
-    const info = await this.driver.checkForUpdate();
-    if (info.error) {
-      throw new Error(info.error);
-    }
-    if (info.updateAvailable) {
-      return this.download(info, currentVersion, manual);
-    }
-    return manual
-      ? this.emit({ phase: "up-to-date", currentVersion, manual })
-      : this.emit({ phase: "idle", currentVersion });
-  }
-
-  private unavailable(local: LocalUpdate, manual: boolean) {
-    if (!manual) {
+  private unavailable(local: LocalUpdate) {
+    if (!this.manual) {
       return this.current;
     }
     const message =
       local.channel === "dev"
         ? "Auto-update is disabled in dev builds."
         : "Auto-update is not configured for this build.";
-    return this.emit({ phase: "up-to-date", currentVersion: local.version, manual, message });
+    return this.emit({ phase: "up-to-date", currentVersion: local.version, manual: true, message });
   }
 
-  private async runCheck(manual: boolean) {
+  private async checkRemote(currentVersion: string) {
+    if (this.manual) {
+      this.emit({ phase: "checking", currentVersion, manual: true });
+    }
+    const info = await this.driver.checkForUpdate();
+    if (info.error) {
+      throw new Error(info.error);
+    }
+    return info;
+  }
+
+  private async checkSource() {
+    const local = await this.driver.getLocalInfo();
+    return { local, configured: local.channel !== "dev" && Boolean(local.baseUrl) };
+  }
+
+  private async runCheck() {
     let { currentVersion } = this.current;
     try {
-      const local = await this.driver.getLocalInfo();
+      const { local, configured } = await this.checkSource();
       currentVersion = local.version;
-      if (local.channel === "dev" || !local.baseUrl) {
-        return this.unavailable(local, manual);
+      if (!configured) {
+        return this.unavailable(local);
       }
-      return await this.checkRemote(currentVersion, manual);
-    } catch (error) {
-      const message = errorMessage(error);
-      this.hooks.logError?.(message);
-      return manual
-        ? this.emit({ phase: "error", currentVersion, error: message, manual })
+      const info = await this.checkRemote(currentVersion);
+      if (info.updateAvailable) {
+        return await this.download(info, currentVersion);
+      }
+      return this.manual
+        ? this.emit({ phase: "up-to-date", currentVersion, manual: true })
         : this.emit({ phase: "idle", currentVersion });
+    } catch (error) {
+      return this.failedCheck(currentVersion, errorMessage(error));
+    } finally {
+      this.pending = undefined;
     }
+  }
+
+  private failedCheck(currentVersion: string, error: string) {
+    this.hooks.logError?.(error);
+    return this.manual
+      ? this.emit({ phase: "error", currentVersion, error, manual: true })
+      : this.emit({ phase: "idle", currentVersion });
   }
 
   check = async ({ manual = false }: CheckOptions = {}): Promise<UpdateState> => {
     if (this.pending) {
+      this.manual ||= manual;
       return this.pending;
     }
     if (this.current.phase === "ready" || this.current.phase === "applying") {
       return manual ? this.emit({ ...this.current, manual }) : this.current;
     }
-    this.pending = this.runCheck(manual);
-    try {
-      return await this.pending;
-    } finally {
-      this.pending = undefined;
-    }
+    this.manual = manual;
+    this.pending = this.runCheck();
+    return this.pending;
   };
 
   private async apply(): Promise<InstallResult> {

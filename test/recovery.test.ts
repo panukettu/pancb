@@ -286,7 +286,11 @@ function updateScenario(channel: string) {
       name: "pancb",
       identifier: "dev.pk.pancb",
     }),
-    checkForUpdate: async () => info,
+    checkForUpdate: async () => {
+      options.checks++;
+      await Bun.sleep(1);
+      return info;
+    },
     updateInfo: () => info,
     downloadUpdate: async () => {
       events.push("download");
@@ -299,14 +303,14 @@ function updateScenario(channel: string) {
     },
     getStatusHistory: () => [...history],
   };
-  const options = { allow: false, relaunch: true };
+  const options = { allow: false, relaunch: true, checks: 0 };
   const updater = createAppUpdater(driver, {
     onState: (state) => states.push(state),
     prepareApply: async () => options.allow,
     approveQuit: (allowed) => events.push(`quit ${allowed}`),
     logError: (message) => events.push(message),
   });
-  return { updater, events, states, options, info };
+  return { updater, events, states, options, info, driver };
 }
 
 test("development builds skip automatic updates and explain manual checks", async () => {
@@ -317,6 +321,38 @@ test("development builds skip automatic updates and explain manual checks", asyn
   expect(manual.phase).toBe("up-to-date");
   expect(manual.message).toContain("dev");
   expect(events).toEqual([]);
+});
+
+test.each(["", "Connection failed"])(
+  "manual checks joining background work report the result (%s)",
+  async (error) => {
+    const { updater, info, states, options } = updateScenario("stable");
+    info.updateAvailable = false;
+    info.error = error;
+    const background = updater.check();
+    await Promise.resolve();
+    const manual = await updater.check({ manual: true });
+    await background;
+    expect(options.checks).toBe(1);
+    expect(manual).toMatchObject({ phase: error ? "error" : "up-to-date", manual: true });
+    expect(manual.error ?? "").toBe(error);
+    expect(states.at(-1)).toEqual(manual);
+    expect(await updater.check()).toEqual({ phase: "idle", currentVersion: "1" });
+  },
+);
+
+test("a manual check joining background work recovers when local metadata throws", async () => {
+  const { updater, driver } = updateScenario("stable");
+  const readInfo = driver.getLocalInfo;
+  driver.getLocalInfo = () => {
+    throw new Error("Metadata unavailable");
+  };
+  const background = updater.check();
+  const manual = await updater.check({ manual: true });
+  await background;
+  expect(manual).toMatchObject({ phase: "error", manual: true, error: "Metadata unavailable" });
+  driver.getLocalInfo = readInfo;
+  expect((await updater.check()).phase).toBe("ready");
 });
 
 test("updater downloads once and preserves the ready update across a quit veto", async () => {

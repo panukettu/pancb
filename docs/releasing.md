@@ -14,7 +14,7 @@ This installs the latest release to `/Applications/pancb.app` and clears its qua
 
 Stable builds check GitHub Releases 5 seconds after startup and every 6 hours, then download a newer version in the background. Choose **Restart** in the status hint to install it. Unsaved edits prompt first, and cancelling keeps the board open and the update ready.
 
-**pancb → Check for Updates…** checks immediately and reports the result. It also brings back a dismissed update. Turn off background checks with **Settings → General → Automatic updates**. Development builds never update.
+**pancb → Check for Updates…** reports the result of the current check or starts a check immediately. It also brings back a dismissed update. Turn off background checks with **Settings → General → Automatic updates**. Development builds never update.
 
 ## Release
 
