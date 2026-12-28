@@ -10,6 +10,7 @@ import { createAppController } from "../src/bun/app-controller.ts";
 import { saveNewProject } from "../src/bun/project.ts";
 import { NetlistPanel } from "../src/mainview/panels/NetlistPanel.tsx";
 import { studio } from "../src/mainview/store.ts";
+import { emitGerberLayers } from "../src/shared/export/index.ts";
 import { generateDeviceFootprint, generateFootprint } from "../src/shared/footprints/index.ts";
 import type { BoardPatch } from "../src/types.ts";
 
@@ -323,6 +324,46 @@ test.each([
     ]);
   },
 );
+
+async function previewMod(graphic: string) {
+  await view.evaluate(`(() => {
+    const field = document.querySelector(".sheet textarea");
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value").set;
+    setter.call(field, ${JSON.stringify(`(footprint Logo ${graphic})`)});
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  })()`);
+  await waitForLayout();
+  return view.evaluate<boolean>('!!document.querySelector(".sheet button.primary:enabled")');
+}
+
+test("Parts embeds a silk-only logo and plots its stroke without admitting empty geometry", async () => {
+  await view.evaluate(
+    '[...document.querySelectorAll(".sheet button")].find(b=>b.innerText.includes("Wizard")).click()',
+  );
+  await view.evaluate(
+    '[...document.querySelectorAll(".sheet button")].find(b=>b.innerText.includes("Import .kicad_mod")).click()',
+  );
+  expect(await previewMod("")).toBeFalse();
+  expect(
+    await previewMod("(fp_rect (start 0 0) (end 4 2) (width 0.1) (layer F.CrtYd))"),
+  ).toBeFalse();
+  const line = "(fp_line (start 0 0) (end 5 0) (width 0.2) (layer F.SilkS))";
+  expect(await previewMod(line.replace("5 0", "0 0"))).toBeFalse();
+  expect(await previewMod(line.replace("F.SilkS", "F.Cu"))).toBeFalse();
+  expect(await previewMod(line)).toBeTrue();
+  await view.evaluate(
+    'document.querySelector(".sheet button.primary").scrollIntoView({block:"center"})',
+  );
+  await view.click(".sheet button.primary", { timeout: 1500 });
+  await flushDrop();
+  const { document } = await reopen("Logo");
+  const part = document.components[0]!;
+  expect(document.footprints[part.footprintId]?.pads).toEqual([]);
+  const silk = Object.entries(emitGerberLayers(document)).find(([file]) =>
+    file.endsWith(".GTO"),
+  )?.[1];
+  expect(silk).toContain(`X${Math.round((part.x + 5) * 1e6)}Y${Math.round(part.y * 1e6)}D01*`);
+});
 
 test("the wizard previews and embeds a device with fixed lands", async () => {
   await view.evaluate(

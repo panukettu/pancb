@@ -10,6 +10,7 @@ import type {
   PadMount,
   Transform3D,
 } from "../../types.ts";
+import { polygonArea } from "../model/geometry.ts";
 import {
   COURTYARD_WIDTH,
   NPTH_LAYERS,
@@ -235,11 +236,49 @@ export function checkFootprintCopper(doc: BoardDocument) {
   }
 }
 
+function visibleGraphic(g: FootprintGraphic) {
+  if (!/\.(?:SilkS|Paste|Mask)$/u.test(g.layer)) {
+    return false;
+  }
+  return g.kind === "text" ? Boolean(g.text?.trim()) && (g.fontSizeMm ?? 1) > 0 : visibleShape(g);
+}
+
+function visibleShape(g: FootprintGraphic) {
+  if (!g.fill && g.widthMm <= 0) {
+    return false;
+  }
+  if (g.kind === "circle") {
+    return (g.radiusMm ?? 0) > 0;
+  }
+  return visiblePath(g);
+}
+
+function visiblePath(g: FootprintGraphic) {
+  const points = g.points ?? [];
+  const [a, b] = points;
+  if (!a || !b) {
+    return false;
+  }
+  if (g.kind === "line") {
+    return a.x !== b.x || a.y !== b.y;
+  }
+  if (g.kind === "rect") {
+    return a.x !== b.x && a.y !== b.y;
+  }
+  return polygonArea(points) > 0;
+}
+
 export function validateFootprint(footprint: EmbeddedFootprint): FootprintIssue[] {
   const copper = copperGraphicIssue(footprint);
   const empty: FootprintIssue[] =
-    footprint.pads.length === 0
-      ? [{ code: "no-pads", severity: "error", message: "footprint has no pads" }]
+    footprint.pads.length === 0 && !footprint.graphics.some(visibleGraphic)
+      ? [
+          {
+            code: "no-pads",
+            severity: "error",
+            message: "footprint has no pads or visible graphics",
+          },
+        ]
       : [];
   return [
     ...empty,
