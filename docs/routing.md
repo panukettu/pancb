@@ -54,4 +54,4 @@ When the [JLCPCB NPTH-to-track minimum](fabrication.md#jlcpcb-mechanical-checks)
 
 The [Cadence SPECCTRA Design Language Reference v10, pp. 15 and 48–49](https://github.com/freerouting/freerouting/blob/master/docs/reference/Cadence_SPECCTRA_Design_Language_Reference_v10_%282000-05%29.md) defines circles by layer, diameter and center, and describes keepout IDs and area clearances.
 
-SES import skips consecutive vertices that coincide at board resolution. Refill zones and run DRC after importing a session.
+SES import keeps existing routes and skips coincident vertices, repeated straight segments in either direction and repeated vias at board resolution. Matches require the same net, layers and dimensions. Refill zones and run DRC after importing a session.

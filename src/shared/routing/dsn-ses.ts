@@ -7,6 +7,7 @@ import type {
   Net,
   Pad,
   Point2D,
+  TrackSegment,
   Via,
 } from "../../types.ts";
 import { edgeCuts } from "../art/edge-cuts.ts";
@@ -324,14 +325,47 @@ function layerName(doc: BoardDocument, name: string | undefined): CopperLayer {
   }
   return layer;
 }
-function wire(ctx: Context, node: Scope): BoardOp[] {
+type SessionOp = Extract<BoardOp, { op: "add-track" | "add-via" }>;
+
+function trackKey(t: TrackSegment) {
+  const endpoints = [t.start, t.end].map(({ x, y }) => `${nm(x)},${nm(y)}`).toSorted();
+  return JSON.stringify([t.netId, t.layer, nm(t.widthMm), ...endpoints]);
+}
+
+function viaKey(v: Via) {
+  return JSON.stringify([
+    v.netId,
+    v.layers.toSorted(),
+    nm(v.x),
+    nm(v.y),
+    nm(v.diameterMm),
+    nm(v.drillMm),
+  ]);
+}
+
+function newRoutes({ tracks, vias }: BoardDocument["routes"], ops: SessionOp[]) {
+  const seen = new Set([
+    ...tracks.filter((t) => t.kind === "line").map(trackKey),
+    ...vias.map(viaKey),
+  ]);
+  return ops.filter((op) => {
+    const key = op.op === "add-track" ? trackKey(op.track) : viaKey(op.via);
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
+}
+
+function wire(ctx: Context, node: Scope): SessionOp[] {
   const path = child(node, "path");
   if (!path || path.args.length < 7 || path.args.length % 2 !== 1) {
     throw new SyntaxError("Invalid wire path");
   }
   const layer = layerName(ctx.doc, path.args[1]);
   const widthMm = numeric(path.args[2]) * ctx.factor;
-  const ops: BoardOp[] = [];
+  const ops: SessionOp[] = [];
   for (let i = 5; i < path.args.length; i += 2) {
     const start = position(ctx, path.args, i - 2);
     const end = position(ctx, path.args, i);
@@ -352,7 +386,7 @@ function wire(ctx: Context, node: Scope): BoardOp[] {
   }
   return ops;
 }
-function routed(ctx: Context, node: Scope): BoardOp[] {
+function routed(ctx: Context, node: Scope): SessionOp[] {
   if (node.args[0] === "wire") {
     return wire(ctx, node);
   }
@@ -384,9 +418,10 @@ export function importSpecctraSes(doc: BoardDocument, sesText: string): BoardOp[
   }
   const factor = scale(routes, session);
   const vias = sessionVias(doc, routes, factor);
-  return network.children
+  const ops = network.children
     .filter((n) => n.args[0] === "net")
     .flatMap((net) => netOps(doc, net, factor, vias));
+  return newRoutes(doc.routes, ops);
 }
 function netOps(doc: BoardDocument, net: Scope, factor: number, vias: Map<string, ViaSpec>) {
   const target =

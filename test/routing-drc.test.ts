@@ -365,7 +365,7 @@ test("live results drop stale revisions and match a fresh check after edits", as
 test("DSN and SES retain quoted net names, coordinates, via dimensions and layer switches", () => {
   const doc = board();
   doc.components[1]!.side = "bottom";
-  doc.routes.tracks.push(line(p(3, 5), p(8, 5)));
+  doc.routes.tracks.push({ ...line(p(3, 5), p(8, 5)), id: "protected" });
   const dsn = exportSpecctraDsn(doc);
   for (const section of [
     "structure",
@@ -386,26 +386,36 @@ test("DSN and SES retain quoted net names, coordinates, via dimensions and layer
   expect(dsn).toContain('"Net A"');
   const name = /\(via "([^"]+)"/.exec(dsn)?.[1];
   expect(name).toBeDefined();
-  const ses = `(session "Wave 1" (routes (resolution um 10) (parser (string_quote ")) (network_out (net "Net A" (wire (path F.Cu 2500 30000 50000 80000 50000)) (via "${name}" 80000 50000) (wire (path B.Cu 2500 80000 50000 100000 50000 150000 50000))))))`;
+  const ses = `(session "Wave 1" (routes (resolution um 10) (parser (string_quote ")) (network_out (net "Net A" (wire (path F.Cu 2500 80000 50000 30000 50000) (type protect)) (via "${name}" 80000 50000) (wire (path B.Cu 2500 80000 50000 100000 50000 150000 50000))))))`;
   const ops = importSpecctraSes(doc, ses);
-  expect(ops).toHaveLength(4);
-  doc.routes.tracks = [];
-  for (const op of ops) {
-    if (op.op === "add-track") {
-      doc.routes.tracks.push(op.track);
-    }
-    if (op.op === "add-via") {
-      doc.routes.vias.push(op.via);
-    }
-  }
-  expect(doc.routes.tracks[0]).toMatchObject({
-    start: p(3, 5),
-    end: p(8, 5),
-    netId: "a",
-    widthMm: 0.25,
-  });
-  expect(doc.routes.vias[0]?.drillMm).toBe(doc.rules.minViaDrillMm);
-  expect(runDrc(doc).errors).toBe(0);
+  expect(ops).toHaveLength(3);
+  const result = applyBoardPatch(doc, { baseRevision: doc.revision, ops });
+  if (!result.ok) throw new Error(result.error);
+  const routed = result.document;
+  expect(routed.routes.tracks[0]).toEqual(doc.routes.tracks[0]);
+  expect(routed.routes.vias[0]?.drillMm).toBe(doc.rules.minViaDrillMm);
+  expect(runDrc(routed).errors).toBe(0);
+  expect(importSpecctraSes(routed, ses)).toEqual([]);
+});
+
+test("SES keeps distinct widths, layers, nets and vias while skipping echoes inside a session", () => {
+  const doc = board();
+  doc.routes.tracks.push(line());
+  const via = insertLayerSwitchVia(doc, "a", p(9, 5), "B.Cu", "F.Cu");
+  doc.routes.vias.push(via);
+  const ses = `(session s (routes (unit mm) (network_out
+    (net a (wire (path F.Cu 0.3 3 5 15 5 3 5)) (wire (path B.Cu 0.25 3 5 15 5))
+      (via v 9 5) (via v 12 5) (via v 12 5))
+    (net b (wire (path F.Cu 0.25 3 5 15 5)) (via v 9 5)))))`;
+  expect(importSpecctraSes(doc, ses)).toMatchObject([
+    { track: { widthMm: 0.3 } },
+    { track: { layer: "B.Cu" } },
+    { via: { x: 12 } },
+    { track: { netId: "b" } },
+    { via: { netId: "b" } },
+  ]);
+  via.drillMm += 0.01;
+  expect(importSpecctraSes(doc, ses)).toHaveLength(6);
 });
 
 test("plated holes, via spacing and layer-specific keepouts survive live edits", async () => {
