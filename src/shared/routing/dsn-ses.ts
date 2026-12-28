@@ -327,26 +327,31 @@ function layerName(doc: BoardDocument, name: string | undefined): CopperLayer {
 }
 type SessionOp = Extract<BoardOp, { op: "add-track" | "add-via" }>;
 
-function trackKey(t: TrackSegment) {
-  const endpoints = [t.start, t.end].map(({ x, y }) => `${nm(x)},${nm(y)}`).toSorted();
-  return JSON.stringify([t.netId, t.layer, nm(t.widthMm), ...endpoints]);
+function dsnNm(mm: number) {
+  return um(mm) * 1000;
 }
 
-function viaKey(v: Via) {
+function trackKey(t: TrackSegment, measure = nm) {
+  const endpoints = [t.start, t.end].map(({ x, y }) => `${measure(x)},${measure(y)}`).toSorted();
+  return JSON.stringify([t.netId, t.layer, measure(t.widthMm), ...endpoints]);
+}
+
+function viaKey(v: Via, position = nm, size = position) {
   return JSON.stringify([
     v.netId,
     v.layers.toSorted(),
-    nm(v.x),
-    nm(v.y),
-    nm(v.diameterMm),
-    nm(v.drillMm),
+    position(v.x),
+    position(v.y),
+    size(v.diameterMm),
+    size(v.drillMm),
   ]);
 }
 
 function newRoutes({ tracks, vias }: BoardDocument["routes"], ops: SessionOp[]) {
   const seen = new Set([
-    ...tracks.filter((t) => t.kind === "line").map(trackKey),
-    ...vias.map(viaKey),
+    ...tracks.filter((t) => t.kind === "line").flatMap((t) => [trackKey(t), trackKey(t, dsnNm)]),
+    // A named DSN via stack restores the original dimensions at the exported position.
+    ...vias.flatMap((v) => [viaKey(v), viaKey(v, dsnNm), viaKey(v, dsnNm, nm)]),
   ]);
   return ops.filter((op) => {
     const key = op.op === "add-track" ? trackKey(op.track) : viaKey(op.via);

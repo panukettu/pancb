@@ -398,6 +398,42 @@ test("DSN and SES retain quoted net names, coordinates, via dimensions and layer
   expect(importSpecctraSes(routed, ses)).toEqual([]);
 });
 
+test("SES skips off-grid DSN echoes without rounding new high-resolution routes", () => {
+  const doc = board();
+  doc.components[1]!.side = "bottom";
+  const point = p(291 * 0.0254, 5.0004);
+  const via = insertLayerSwitchVia(doc, "a", point, "F.Cu", "B.Cu");
+  via.drillMm += 0.0004;
+  via.diameterMm += 0.0004;
+  doc.routes.vias.push(via);
+  doc.routes.tracks.push(
+    { ...line(p(3, 5), point), id: "front", widthMm: 0.2504 },
+    { ...line(point, p(15, 5)), id: "back", layer: "B.Cu" },
+  );
+  const original = structuredClone(doc.routes);
+  const wiring = exportSpecctraDsn(doc)
+    .split("(wiring ")[1]!
+    .split("(type route))")
+    .slice(0, 3)
+    .map((item) => item.replace('(net "Net A")', "") + "(type protect))")
+    .join(" ");
+  const echo = `(session s (routes (resolution um 1) (network_out (net a ${wiring}))))`;
+  expect(importSpecctraSes(doc, echo)).toEqual([]);
+  expect(importSpecctraSes(doc, echo.replace(/"via_[^"]+"/u, "v"))).toEqual([]);
+  expect(doc.routes).toEqual(original);
+  const fine = `(session s (routes (resolution um 10) (network_out (net a
+    (wire (path F.Cu 2501 30000 50000 73910 50000))
+    (wire (path F.Cu 2502 30000 50000 73910 50000))
+    (via v 73911 50000) (via v 73912 50000)))))`;
+  const ops = importSpecctraSes(doc, fine);
+  expect(ops).toHaveLength(4);
+  const result = applyBoardPatch(doc, { baseRevision: doc.revision, ops });
+  if (!result.ok) throw new Error(result.error);
+  expect(result.document.routes.tracks.at(-1)?.widthMm).toBeCloseTo(0.2502, 6);
+  expect(result.document.routes.vias.at(-1)?.x).toBeCloseTo(7.3912, 6);
+  expect(importSpecctraSes(result.document, fine)).toEqual([]);
+});
+
 test("SES keeps distinct widths, layers, nets and vias while skipping echoes inside a session", () => {
   const doc = board();
   doc.routes.tracks.push(line());
