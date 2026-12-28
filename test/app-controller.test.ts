@@ -413,12 +413,27 @@ test("live DRC locates case-insensitive duplicate references and clears after re
   expect((await app.exportFab({ target: "jlcpcb" })).drcErrors).toBe(0);
 });
 
+test.each(["Untitled-jlcpcb.zip", "Untitled.GBL", "bom-jlcpcb.csv", "cpl-jlcpcb.csv"])(
+  "an unsaved export refuses %s before writing any member",
+  async (name) => {
+    app.newProject({ name: "Untitled" });
+    const outputDir = join(dir, "manual");
+    mkdirSync(outputDir);
+    writeFileSync(join(outputDir, name), "previous order");
+    await expect(app.exportFab({ target: "jlcpcb", outputDir })).rejects.toThrow(/already exists/i);
+    expect(readdirSync(outputDir)).toEqual([name]);
+    expect(readFileSync(join(outputDir, name), "utf8")).toBe("previous order");
+  },
+);
+
 test("Dial fab preflight blocks errors until overridden and writes each ZIP member", async () => {
   createProject(dir, createDialReferenceBoard());
   app.openProject(dir);
   await expect(app.exportFab({ target: "jlcpcb" })).rejects.toThrow("DRC blocked");
   const report = await app.exportFab({ target: "jlcpcb", allowDrcOverride: true });
   expect(report.drcErrors).toBeGreaterThan(0);
+  const repeat = await app.exportFab({ target: "jlcpcb", allowDrcOverride: true });
+  expect(repeat.zipPath).toBe(report.zipPath);
   expect(report.outputDir).toBe(realpathSync(join(dir, "exports")));
   const files = unzipSync(readFileSync(report.zipPath));
   expect(files["bom-jlcpcb.csv"]?.length).toBeGreaterThan(0);

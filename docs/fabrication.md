@@ -2,7 +2,7 @@
 
 Choose the board stackup and the matching DRC profile before exporting. Use **Fill Copper Pour** after layout edits, then run DRC. In **Manufacturing**, choose **JLCPCB ZIP**, **PCBWay ZIP** or **All export options**. For a generic ZIP, open **All export options**, select **Generic** under **Target** and choose **Export ZIP**.
 
-The vendor ZIPs bundle fabrication and assembly files. Generic omits the assembly CSVs. The desktop also writes loose files. Use the latest ZIP as the source for one order. Repacking the whole export directory can mix revisions, layer counts, old filenames and vendor files. Keep optional KiCad and IPC-D-356 outputs separate from the manufacturing set.
+The vendor ZIPs bundle fabrication and assembly files. Generic omits the assembly CSVs. The desktop also writes loose files. For an unsaved board, choose a folder without any matching ZIP or loose filenames, including the vendor BOM and CPL. A collision stops the entire export before writing. Saved projects can refresh files in their managed `exports/` folder. Use the latest ZIP as the source for one order. Repacking the whole export directory can mix revisions, layer counts, old filenames and vendor files. Keep optional KiCad and IPC-D-356 outputs separate from the manufacturing set.
 
 ## Bare board
 

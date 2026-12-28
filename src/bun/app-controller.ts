@@ -1,4 +1,4 @@
-import { mkdirSync, statSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 
@@ -334,6 +334,14 @@ const staleBoard: PatchResult = {
   code: "stale-revision",
   error: DISK_EDIT_CONFLICT,
 };
+
+function checkExportDestination(dir: string, files: string[]) {
+  for (const file of files) {
+    if (lstatSync(path.join(dir, file), { throwIfNoEntry: false })) {
+      throw new Error(`${file} already exists. Choose another export folder.`);
+    }
+  }
+}
 
 function exportPath(dir: string | null, file = "") {
   if (!dir) {
@@ -808,10 +816,13 @@ class AppController {
       drcErrors: this.runDrc().errors,
     });
     mkdirSync(outputDir, { recursive: true });
-    for (const [file, bytes] of Object.entries(files)) {
-      writeFileSync(safeProjectPath(outputDir, file), bytes);
+    const outputs = { ...files, [path.basename(report.zipPath)]: zipBytes };
+    if (!projectDir) {
+      checkExportDestination(outputDir, Object.keys(outputs));
     }
-    writeFileSync(safeProjectPath(outputDir, path.basename(report.zipPath)), zipBytes);
+    for (const [file, bytes] of Object.entries(outputs)) {
+      writeFileSync(safeProjectPath(outputDir, file), bytes, { flag: projectDir ? "w" : "wx" });
+    }
     return report;
   };
 
