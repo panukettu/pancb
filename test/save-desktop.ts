@@ -86,6 +86,17 @@ async function command(action: string) {
   await Bun.sleep(0);
 }
 
+async function initialHandoff() {
+  const close = prepareClose();
+  const project = await request.getProject(undefined);
+  studio.receiveProject(structuredClone(project));
+  assert.equal(await close, true);
+  const stale = prepareClose();
+  const document = { ...project.document, revision: project.document.revision + 1 };
+  studio.receiveProject({ ...project, document });
+  assert.equal(await stale, false);
+}
+
 async function newBoard() {
   await command("file.new");
   assert.deepEqual(panels, []);
@@ -129,6 +140,9 @@ async function failedEdit() {
   studio.attach(async () => ({ ok: false, code: "locked", error: "Edit refused" }));
   assert(studio.edit([{ op: "set-meta", meta: { revisionLabel: "B" } }]));
   await save();
+  assert.equal(studio.getState().error, "Edit refused");
+  assert(studio.edit([{ op: "set-meta", meta: { revisionLabel: "C" } }]));
+  assert.equal(await prepareClose(), false);
   assert.equal(studio.getState().error, "Edit refused");
   assert.deepEqual(panels, []);
   assert(studio.getState().project.dirty);
@@ -191,6 +205,7 @@ async function reopened() {
   await command("file.new");
 }
 
+await initialHandoff();
 await newBoard();
 await changedDuringSave();
 await cancelled();

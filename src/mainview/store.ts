@@ -978,8 +978,21 @@ function transformParts(rotate: boolean) {
     studio.edit(ops);
   }
 }
+function initialHandoff(initial: ProjectStatePayload) {
+  return (
+    !initial.dirty &&
+    !initial.conversationId &&
+    !initial.projectDir &&
+    studio.getState().project.conversationId
+  );
+}
+
 export async function prepareClose() {
-  const project = await flushedProject();
+  const initial = studio.getState().project;
+  let project = await flushedProject();
+  if (!project && initialHandoff(initial)) {
+    project = await flushedProject();
+  }
   if (!project || saving) {
     return false;
   }
