@@ -1,6 +1,6 @@
 {
   "name": "pancb",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
   "description": "Standalone native macOS PCB studio with STEP AP214, JLCPCB/PCBWay export, Teenage Engineering art recipes, and local pan AI integration",
   "type": "module",
