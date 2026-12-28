@@ -938,6 +938,43 @@ describe(".kicad_mod importer", () => {
     }
   });
 
+  test("graphics-only footprints have a usable courtyard including stroke width", () => {
+    const result = importKicadMod(`(footprint Logo
+      (fp_line (start 0 0) (end 5 0) (stroke (width 0.2)) (layer F.SilkS))
+      (fp_circle (center 1 1) (end 1 2) (width 0.2) (layer F.Mask)))`);
+    if (!result.ok) throw new Error(result.unsupportedPrimitives.join());
+    const { footprint } = result;
+    expect(footprint.courtyard.minY).toBeLessThanOrEqual(-2.1);
+    expect(footprint.courtyard.maxX).toBeGreaterThanOrEqual(5.1);
+    expect(
+      applyBoardPatch(createEmptyBoard(), {
+        baseRevision: 0,
+        ops: [{ op: "upsert-footprint", footprint }],
+      }).ok,
+    ).toBeTrue();
+  });
+
+  test("imports without usable geometry fail even when lossy import is enabled", () => {
+    const result = importKicadMod(
+      "(footprint Blank (fp_line (start 0 0) (end 1 0) (layer F.Fab)))",
+      { allowLossy: true },
+    );
+    expect(result.ok).toBeFalse();
+    expect(result.unsupportedPrimitives.join()).toMatch(/bounds/);
+  });
+
+  test("only visible rotated labels warn about losing their angle", () => {
+    const result = importKicadMod(`(footprint Mark
+      (pad 1 smd rect (at 0 0) (size 1 1) (layers F.Cu))
+      (fp_text user "AB" (at 1 2 90) (layer F.SilkS))
+      (fp_text user "CD" (at 1 2 0) (layer F.SilkS))
+      (fp_text user "EF" (at 1 2 -45) (layer F.SilkS) hide))`);
+    expect(result.ok).toBeTrue();
+    expect(result.warnings.filter((w) => /rotat/i.test(w))).toEqual([
+      expect.stringMatching(/AB.*90/),
+    ]);
+  });
+
   test("rejects malformed S-expressions", () => {
     expect(() => importKicadMod("(footprint x (pad 1 smd rect)")).toThrow(/S-expression/);
     expect(() => importKicadMod("(symbol x)")).toThrow(/footprint/);

@@ -24,11 +24,13 @@ import {
   toPaths64,
   unionPaths,
 } from "../art/geometry.ts";
+import { textGeometryPolygons } from "../art/typography.ts";
 import { arcPoints, padShape } from "../routing/connectivity.ts";
 import { deriveMount } from "./editor.ts";
 import {
   COURTYARD_WIDTH,
   courtyardOf,
+  expandBox,
   jlcpcbZeroRotation,
   mm,
   padBox,
@@ -495,6 +497,10 @@ function omitText(node: SList, ctx: ImportContext) {
     ctx.warnings.push("omitted footprint reference text");
     return true;
   }
+  const angle = numbers(childOf(node, "at"))[2] ?? 0;
+  if (angle % 360 !== 0) {
+    ctx.warnings.push(`Imported fp_text "${value}" without its ${angle}° rotation`);
+  }
   return false;
 }
 
@@ -581,17 +587,47 @@ const HANDLED = new Set([...METADATA, ...Object.keys(GRAPHIC_PARSERS), "pad", "m
 const isCourtyardGraphic = (graphic: FootprintGraphic): boolean =>
   graphic.layer === "F.CrtYd" || graphic.layer === "B.CrtYd";
 
-function courtyardFrom(graphics: FootprintGraphic[], pads: Pad[], ctx: ImportContext): BBox2D {
-  const boxes = graphics
-    .filter(isCourtyardGraphic)
-    .map((graphic) =>
-      graphic.kind === "circle" ? circleBox(graphic) : pointsBox(graphic.points ?? []),
-    );
-  if (boxes.length > 0) {
+function textBoxes(g: FootprintGraphic): BBox2D[] {
+  if (!g.center || !g.text) {
+    return [];
+  }
+  const text = textGeometryPolygons({
+    kind: "text",
+    ...g.center,
+    text: g.text,
+    fontSizeMm: g.fontSizeMm ?? 1,
+    rotDeg: 0,
+  });
+  return text.polygons.length ? [text.bounds] : [];
+}
+
+function graphicBoxes(g: FootprintGraphic): BBox2D[] {
+  if (!g.points) {
+    return g.kind === "circle" ? [circleBox(g)] : textBoxes(g);
+  }
+  const { points } = g;
+  const [a, b, c] = points;
+  if (g.kind === "arc" && a && b && c) {
+    return [pointsBox(arcPoints(a, b, c))];
+  }
+  return points.length ? [pointsBox(points)] : [];
+}
+
+function courtyardFrom(graphics: FootprintGraphic[], pads: Pad[], ctx: ImportContext) {
+  const boxes = graphics.filter(isCourtyardGraphic).flatMap(graphicBoxes);
+  if (boxes.length) {
     return unionBox(boxes);
   }
-  ctx.warnings.push("no courtyard in source; derived from pads with 0.25 mm excess");
-  return courtyardOf(pads.map(padBox), 0.25);
+  const source = pads.length ? "pads" : "graphics";
+  const bounds = pads.length
+    ? pads.map(padBox)
+    : graphics.flatMap((g) => graphicBoxes(g).map((box) => expandBox(box, g.widthMm / 2)));
+  if (!bounds.length) {
+    ctx.unsupported.add("no usable footprint bounds");
+    return undefined;
+  }
+  ctx.warnings.push(`no courtyard in source; derived from ${source} with 0.25 mm excess`);
+  return courtyardOf(bounds, 0.25);
 }
 
 function circleBox(graphic: FootprintGraphic): BBox2D {
@@ -648,12 +684,15 @@ function buildFootprint(
   root: SList,
   ctx: ImportContext,
   options: KicadImportOptions,
-): EmbeddedFootprint {
+): EmbeddedFootprint | undefined {
   const [name = "unnamed"] = atoms(root);
   const parsed = lists(root).flatMap((node) => parseGraphic(node, ctx));
   const lands = childrenOf(root, "pad").flatMap((node) => parsePad(node, ctx, parsed));
   const pads = lands.filter((pad) => !pasteOnly(pad));
   const courtyard = courtyardFrom(parsed, lands, ctx);
+  if (!courtyard) {
+    return undefined;
+  }
   const pin1 = pads.find((pad) => pad.number === "1");
   const model = parseModel(childrenOf(root, "model"), ctx);
   return {
@@ -674,18 +713,20 @@ function buildFootprint(
   };
 }
 
-/**
- * Imports a `.kicad_mod` (KiCad 5–9) as a frozen project-embedded footprint. Any construct the model cannot
- * represent is listed in `unsupportedPrimitives`; unless `allowLossy` is set, such imports return `ok: false`.
- */
-export function importKicadMod(
-  source: string,
-  options: KicadImportOptions = {},
-): KicadImportResult {
+function footprintRoot(source: string) {
   const root = parseSExpr(source);
   if (headOf(root) !== "footprint" && headOf(root) !== "module") {
     throw new Error(`expected a footprint or module, found ${headOf(root) || "nothing"}`);
   }
+  return root;
+}
+
+/** Lossy import still rejects free copper and footprints without usable bounds. */
+export function importKicadMod(
+  source: string,
+  options: KicadImportOptions = {},
+): KicadImportResult {
+  const root = footprintRoot(source);
   const ctx = contextFor(root);
   const copper = lists(root).flatMap(unsupportedCopper);
   if (copper.length) {
@@ -693,7 +734,7 @@ export function importKicadMod(
   }
   const footprint = buildFootprint(root, ctx, options);
   const unsupportedPrimitives = [...ctx.unsupported].toSorted();
-  if (unsupportedPrimitives.length > 0 && options.allowLossy !== true) {
+  if (!footprint || (unsupportedPrimitives.length > 0 && options.allowLossy !== true)) {
     return { ok: false, unsupportedPrimitives, warnings: ctx.warnings };
   }
   if (footprint.model3d.envelopes.length === 0) {
