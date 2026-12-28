@@ -14,9 +14,8 @@ import type {
 import { edgeCuts } from "../art/edge-cuts.ts";
 import { resolveAnchoredArt } from "../art/motifs.ts";
 import { artCopper, artShapePaths, compileAllArt } from "../art/recipes.ts";
-import { deviceSourcingIssue } from "../footprints/devices.ts";
+import { deviceSourcingIssue, validateFootprintPinNets } from "../footprints/devices.ts";
 import { copperGraphicIssue } from "../footprints/editor.ts";
-import { findPadNetConflicts } from "../footprints/pads.ts";
 import { createHasher, mixInt, mixStr, type Hasher } from "../model/geometry-hash.ts";
 import { SLOT_RING_MM } from "../model/geometry.ts";
 import { INNER_LAYER_ERROR, stackupConflict } from "../model/stackup.ts";
@@ -808,34 +807,28 @@ function componentLocation(part: ComponentInstance, point: Point2D = part): Loca
   return { id: part.id, point, layers: [part.side === "top" ? "F.Cu" : "B.Cu"] };
 }
 
-function componentPadConflicts(doc: BoardDocument, component: ComponentInstance): DrcViolation[] {
-  const fp = doc.footprints[component.footprintId];
+function footprintChecks(doc: BoardDocument, part: ComponentInstance): DrcViolation[] {
+  const fp = doc.footprints[part.footprintId];
   if (!fp) {
     return [];
   }
-  return findPadNetConflicts(fp, component.pinNets).map((conflict) => {
-    const pad = fp.pads.find((p) => p.number === conflict.padNumber);
-    const point = pad ? resolvePadPosition(component, pad) : { x: component.x, y: component.y };
-    const detail = Object.entries(conflict.assigned)
-      .map(([pin, netId]) => `${pin}=${netId}`)
-      .join(", ");
-    return issue(
-      "shared-pad-net-conflict",
-      `Shared land ${conflict.padNumber} (${conflict.pinNumbers.join("/")}) has conflicting nets: ${detail}`,
-      componentLocation(component, point),
-    );
+  const errors = validateFootprintPinNets(fp, part.pinNets).map(({ code, pin, message }) => {
+    const pad = fp.pads.find((p) => p.number === pin);
+    const point = pad ? resolvePadPosition(part, pad) : part;
+    const violation = issue(code, `${part.ref} ${message}`, componentLocation(part, point));
+    return { ...violation, id: `${violation.id}:${pin}` };
   });
+  const copper = copperGraphicIssue(fp);
+  if (copper) {
+    errors.push(issue(copper.code, `${part.ref} ${copper.message}`, componentLocation(part)));
+  }
+  return errors;
 }
 
 function componentChecks(doc: BoardDocument): DrcViolation[] {
   const refs = new Map<string, ComponentInstance>();
   return doc.components.flatMap((part) => {
-    const errors = componentPadConflicts(doc, part);
-    const fp = doc.footprints[part.footprintId];
-    const copper = fp && copperGraphicIssue(fp);
-    if (copper) {
-      errors.push(issue(copper.code, `${part.ref} ${copper.message}`, componentLocation(part)));
-    }
+    const errors = footprintChecks(doc, part);
     const ref = part.ref.toUpperCase();
     const other = refs.get(ref);
     if (other) {

@@ -112,7 +112,7 @@ function check(doc: BoardDocument, assignments: DraftBlocker[]) {
   const errors = drc.violations.filter((v) => v.severity === "error");
   const blockers: DraftBlocker[] = [
     ...coverageBlockers(coverage, pins),
-    ...assignments,
+    ...assignments.filter((a) => a.code === "unknown-net"),
     ...errors.map(({ code, message, itemIds }) => ({ code, message, itemIds })),
   ];
   return {

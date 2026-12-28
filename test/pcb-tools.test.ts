@@ -14,7 +14,13 @@ import {
 } from "../src/shared/model/index.ts";
 import { getBoardCopper } from "../src/shared/routing/connectivity.ts";
 import { computeConnectivity, resolvePadPosition } from "../src/shared/routing/index.ts";
-import type { ArtItem, ComponentInstance, Pad, PinCoverageEntry } from "../src/types.ts";
+import type {
+  ArtItem,
+  ComponentInstance,
+  DrcViolation,
+  Pad,
+  PinCoverageEntry,
+} from "../src/types.ts";
 
 const initial = [
   "inspect_board",
@@ -731,6 +737,10 @@ test("preexisting assignments to nonexistent pins stay visible as blockers", asy
   expect(result.ok).toBeTrue();
   const current = await call(tools, "inspect_board", {});
   const checks = await call(tools, "validate_board", token(current));
+  expect(checks.drc.violations.filter((v: DrcViolation) => v.code === "unknown-pin")).toHaveLength(
+    1,
+  );
+  expect(checks.blockers.filter((v: DraftBlocker) => v.code === "unknown-pin")).toHaveLength(1);
   expect(checks.blockers).toContainEqual(
     expect.objectContaining({
       code: "unknown-pin",

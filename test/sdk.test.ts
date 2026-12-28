@@ -63,6 +63,23 @@ test("a failed script leaves the input board untouched", async () => {
   expect(doc).toEqual(before);
 });
 
+test("unknown diode pin assignments on a saved board block fabrication", () => {
+  const built = createBoardBuilder()
+    .net("GND")
+    .net("SIG")
+    .place("D1", "", { familyId: "diode" }, { x: 10, y: 10, pinNets: { K: "GND", A: "SIG" } })
+    .build();
+  const saved = createBoardBuilder(JSON.parse(JSON.stringify(built)));
+  const report = saved.drc();
+  const errors = report.violations.filter((v) => v.severity === "error");
+  expect(errors.map((v) => v.code)).toEqual(["unknown-pin", "unknown-pin"]);
+  expect(new Set(errors.map((v) => v.id)).size).toBe(2);
+  expect(errors.map((v) => v.message).join()).toMatch(/D1.*pin K.*D1.*pin A/);
+  expect(() =>
+    buildFabPackage(saved.build(), { target: "generic", drcErrors: report.errors }),
+  ).toThrow(/DRC blocked/);
+});
+
 test("SDK profile changes keep layer count and rules together", () => {
   const sdk = createBoardBuilder().fabProfile("jlcpcb-4l-adv");
   expect(sdk.build()).toMatchObject({

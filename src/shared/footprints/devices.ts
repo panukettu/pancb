@@ -531,7 +531,7 @@ export function generateDeviceFootprint(
 function pinNetEntryIssue(
   footprint: EmbeddedFootprint,
   validPins: Set<string>,
-  validNets: Set<string>,
+  validNets: Set<string> | undefined,
   pinHint: string,
   pin: string,
   netId: string,
@@ -545,7 +545,7 @@ function pinNetEntryIssue(
       hint: pinHint,
     };
   }
-  if (!validNets.has(netId)) {
+  if (validNets && !validNets.has(netId)) {
     return {
       code: "unknown-net",
       pin,
@@ -575,8 +575,15 @@ export function validateComponentPinNets(
   footprint: EmbeddedFootprint,
   pinNets: ComponentInstance["pinNets"],
 ): PinNetValidationIssue[] {
+  return validateFootprintPinNets(footprint, pinNets, new Set(doc.nets.map((net) => net.id)));
+}
+
+export function validateFootprintPinNets(
+  footprint: EmbeddedFootprint,
+  pinNets: ComponentInstance["pinNets"],
+  validNets?: Set<string>,
+): PinNetValidationIssue[] {
   const validPins = new Set(footprintPinNumbers(footprint));
-  const validNets = new Set(doc.nets.map((net) => net.id));
   const pinHint = `Available pins: ${[...validPins].join(", ")}`;
   const entryIssues = Object.entries(pinNets).flatMap(([pin, netId]) => {
     const issue = pinNetEntryIssue(footprint, validPins, validNets, pinHint, pin, netId);

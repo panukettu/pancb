@@ -77,10 +77,12 @@ test("mask dams use the actual opening sides and margins even when pads share a 
   expect((await runner.run(doc))?.errors).toBe(0);
   b.maskExpandMm = 0;
   b.number = a.number;
-  expect(errors(doc)).toEqual(["mask-sliver"]);
+  expect(errors(doc)).toEqual(["unknown-pin", "mask-sliver"]);
+  component.pinNets = { 1: "A" };
   b.y = a.y;
   expect(errors(doc)).toEqual([]);
   b.number = "2";
+  component.pinNets = { 1: "A", 2: "A" };
   expect(errors(doc)).toEqual(["mask-sliver"]);
   component.pinNets = {};
   expect(errors(doc)).toContain("clearance");
