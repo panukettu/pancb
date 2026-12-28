@@ -29,7 +29,12 @@ import {
 } from "../src/mainview/studio/silkscreen-marks.ts";
 import { StudioShell } from "../src/mainview/studio/StudioShell.tsx";
 import type { PartCategory, SelectionTarget } from "../src/mainview/studio/types.ts";
-import { barPosition, emptyDrc, footprintThumbnail } from "../src/mainview/studio/view-model.ts";
+import {
+  barPosition,
+  emptyDrc,
+  footprintThumbnail,
+  resolveTarget,
+} from "../src/mainview/studio/view-model.ts";
 import { PartCard } from "../src/mainview/studio/VisualPartsDock.tsx";
 import type { UnifiedViewportProps } from "../src/mainview/viewport/types.ts";
 import { compileAllArt } from "../src/shared/art/index.ts";
@@ -127,6 +132,29 @@ test("finish presets update the stackup as one undoable edit", () => {
   } finally {
     studio.update(saved);
   }
+});
+
+test("a retained edge target hides radius controls after a custom outline proposal", () => {
+  const store = createStudioStore();
+  store.update({ target: { kind: "edge" } });
+  const start = { x: 0, y: 0 };
+  const points = [
+    { x: 60, y: 0 },
+    { x: 60, y: 20 },
+    { x: 30, y: 20 },
+    { x: 30, y: 40 },
+    { x: 0, y: 40 },
+    start,
+  ];
+  const outline = { start, edges: points.map((to) => ({ kind: "line" as const, to })) };
+  store.propose(
+    computeProposalDiff(store.doc, { baseRevision: 0, ops: [{ op: "set-outline", outline }] }),
+  );
+  store.acceptProposal();
+  const { selection, target } = store.getState();
+  const actions = contextActions(store.doc, resolveTarget(store.doc, selection, target));
+  expect(actions.map((a) => a.label)).toContain("Add Slot");
+  expect(actions.some((a) => /^R\d/u.test(a.label))).toBeFalse();
 });
 
 test("context actions edit components, holes, art and the board edge", () => {

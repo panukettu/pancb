@@ -8,7 +8,7 @@ import {
   padMatchesPin,
   padPinNumbers,
 } from "../../shared/footprints/index.ts";
-import { contourBBox, rectContour, roundedRectContour } from "../../shared/model/index.ts";
+import { contourBBox, rectContour } from "../../shared/model/index.ts";
 import { createComponent, nextRef } from "../../shared/model/placement.ts";
 import {
   deviceCatalog,
@@ -29,6 +29,7 @@ import type {
   MountingHole,
   Point2D,
 } from "../../types.ts";
+import { extractBoardMetrics, filletBoardOutline } from "../viewport/hit-test.ts";
 import {
   defaultMarkForPart,
   detachArtOps,
@@ -339,26 +340,14 @@ export function hangerOps(doc: BoardDocument): BoardOp[] {
   });
 }
 
-export function filletRadius(doc: BoardDocument) {
-  const { outline } = doc.board;
-  const b = contourBBox(outline);
-  return outline.edges.some((e) => e.kind === "arc") ? outline.start.x - b.minX : 0;
-}
-
-function filletOps(doc: BoardDocument, radius: number): BoardOp[] {
-  const b = contourBBox(doc.board.outline);
-  const origin = { x: b.minX, y: b.minY };
-  const outline = roundedRectContour(b.maxX - b.minX, b.maxY - b.minY, radius, origin);
-  return [{ op: "set-outline", outline }];
-}
-
 function boardActions(doc: BoardDocument): ContextAction[] {
-  const radius = filletRadius(doc);
+  const { corners, radiusMm } = extractBoardMetrics(doc);
+  const radii = corners.length ? FILLETS : [];
   return [
-    ...FILLETS.map((r) => ({
+    ...radii.map((r) => ({
       label: `R${r}`,
-      pressed: Math.abs(radius - r) < 0.01,
-      ops: () => filletOps(doc, r),
+      pressed: Math.abs(radiusMm - r) < 0.01,
+      ops: () => filletBoardOutline(doc, r),
     })),
     { label: "Add Cutout", ops: () => cutoutOps(doc) },
     { label: "Add Slot", ops: () => slotOps(doc) },
