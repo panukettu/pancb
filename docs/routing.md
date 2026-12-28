@@ -44,6 +44,8 @@ The pour cut around foreign copper includes a 102 nm allowance for polygon appro
 
 ENIG Gold and Raised Mask artwork reserve copper on their own face. A pour clears isolated artwork and foreign nets, including any larger net clearance. Non-isolated artwork on the same net can meet the pour. Refilling leaves the zone outlines and priority settings unchanged.
 
+Connectivity and DRC apply artwork to stored pour polygons in Gerber order before finding copper islands. Matte Substrate cuts the selected face and Light Window cuts both outer faces. A cut that separates connected pads creates an airwire. Cuts across tracks, vias or pads remain DRC errors.
+
 ## Specctra interchange
 
 DSN export reserves mounting holes, panel perforations and slots on every copper layer. A mounting hole reserves the drill diameter and any larger plated land. Each mouse bite gets a separate circular keepout. PanCB adds the difference between copper-to-edge and router clearance on each side when positive. Slot polygons also account for this difference, the rounded ends and any plated land.

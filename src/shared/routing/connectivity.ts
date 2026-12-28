@@ -31,7 +31,19 @@ import type {
   TrackSegment,
   Via,
 } from "../../types.ts";
+import { pourArtStamp, copperCuts } from "../art/recipes.ts";
 import { resolvePadNetId } from "../footprints/pads.ts";
+import {
+  createHasher,
+  hashFootprintOnce,
+  hashPinNets,
+  hashPointOpt,
+  hashPoints,
+  mixInt,
+  mixNum,
+  mixStr,
+  type Hasher,
+} from "../model/geometry-hash.ts";
 import { boardDrills, holeDiameter, SLOT_RING_MM } from "../model/geometry.ts";
 
 export const MM_TO_NM = 1_000_000;
@@ -40,9 +52,6 @@ export const TOUCH_MM = 2e-6;
 export const TOUCH_NM = 4;
 export const ANALYTICAL_SAFETY_MM = 0.002;
 export const GAP_BOX_PAD_NM = 2;
-const HASH_PRIME_1 = 16_777_619;
-const HASH_PRIME_2 = 1_597_334_677;
-
 export interface Box64 {
   left: number;
   top: number;
@@ -57,12 +66,6 @@ export interface BoardCopperCache {
   copper: Copper[];
   groups: Groups;
   connectivity: ConnectivityReport;
-}
-
-export interface Hasher {
-  h1: number;
-  h2: number;
-  n: number;
 }
 
 const unitCircleCache = new Map<number, { cos: Float64Array; sin: Float64Array }>();
@@ -370,9 +373,15 @@ function islands(node: PolyPath64): Paths64[] {
   const rings = [node.polygon, ...holes.map((h) => h.polygon)].filter((p) => p !== null);
   return [rings, ...holes.flatMap((h) => children(h).flatMap(islands))];
 }
-export function splitIslands(paths: Paths64) {
+export function splitIslands(paths: Paths64, cuts?: Paths64) {
   const tree = new PolyTree64();
-  booleanOpWithPolyTree(ClipType.Union, paths, null, tree, rule);
+  booleanOpWithPolyTree(
+    cuts ? ClipType.Difference : ClipType.Union,
+    paths,
+    cuts ?? null,
+    tree,
+    rule,
+  );
   return children(tree).flatMap(islands);
 }
 
@@ -595,9 +604,13 @@ export function routeCopper(doc: BoardDocument): Copper[] {
   return [...pads, ...trackAndViaCopper(doc), ...holes, ...slots];
 }
 
-export function zoneCopper(doc: BoardDocument) {
+function zoneCopper(doc: BoardDocument) {
+  const cuts = copperCuts(doc);
   return doc.routes.zones.flatMap((z) =>
-    splitIslands((z.filledPolygons ?? []).map((path) => path.map(toNm))).map((paths): Copper => ({
+    splitIslands(
+      (z.filledPolygons ?? []).map((path) => path.map(toNm)),
+      cuts.get(z.layer),
+    ).map((paths): Copper => ({
       kind: "zone",
       id: z.id,
       netId: z.netId,
@@ -936,82 +949,6 @@ export function connectivityReport(
   return { airwires, brokenNets, unroutedCount: airwires.length, connectedPadsByNet };
 }
 
-export function createHasher(): Hasher {
-  return { h1: 17, h2: 31, n: 0 };
-}
-
-export function mixInt(h: Hasher, value: number) {
-  h.h1 = Math.imul(h.h1 + value, HASH_PRIME_1);
-  h.h2 = Math.imul(h.h2 + value, HASH_PRIME_2);
-  h.n += 1;
-}
-
-export function mixNum(h: Hasher, value: number) {
-  mixInt(h, Math.round(value * MM_TO_NM));
-}
-
-function mixNumOpt(h: Hasher, value?: number) {
-  if (value === undefined) {
-    mixInt(h, 0);
-    return;
-  }
-  mixInt(h, 1);
-  mixNum(h, value);
-}
-
-export function mixStr(h: Hasher, value = "\0") {
-  let { h1, h2 } = h;
-  const len = value.length;
-  h1 = Math.imul(h1 + len, HASH_PRIME_1);
-  h2 = Math.imul(h2 + len, HASH_PRIME_2);
-  for (let i = 0; i < len; i += 1) {
-    const code = value.charCodeAt(i);
-    h1 = Math.imul(h1 + code, HASH_PRIME_1);
-    h2 = Math.imul(h2 + code, HASH_PRIME_2);
-  }
-  h.h1 = h1;
-  h.h2 = h2;
-  h.n += len + 1;
-}
-
-export function hashPoints(h: Hasher, pts: Point2D[]) {
-  mixInt(h, pts.length);
-  for (const pt of pts) {
-    mixNum(h, pt.x);
-    mixNum(h, pt.y);
-  }
-}
-
-function hashPadExtras(h: Hasher, pad: Pad) {
-  mixNumOpt(h, pad.drillMm);
-  mixNumOpt(h, pad.slotLengthMm);
-  mixNumOpt(h, pad.maskExpandMm);
-  mixNumOpt(h, pad.roundRectRatio);
-  mixNumOpt(h, pad.trapezoidDeltaMm);
-  hashPoints(h, pad.polygon ?? []);
-  hashLayers(h, pad.layers);
-}
-
-export function hashPad(h: Hasher, pad: Pad) {
-  mixStr(h, pad.number);
-  hashLayers(h, pad.pinNumbers ?? []);
-  mixNum(h, pad.x);
-  mixNum(h, pad.y);
-  mixNum(h, pad.widthMm);
-  mixNum(h, pad.heightMm);
-  mixNum(h, pad.rotDeg);
-  mixStr(h, pad.shape);
-  mixStr(h, pad.mount);
-  hashPadExtras(h, pad);
-}
-
-function hashLayers(h: Hasher, layers: string[]) {
-  mixInt(h, layers.length);
-  for (const layer of layers) {
-    mixStr(h, layer);
-  }
-}
-
 function hashComponents(h: Hasher, doc: BoardDocument) {
   const seen = new Set<string>();
   mixInt(h, doc.components.length);
@@ -1026,37 +963,6 @@ function hashComponents(h: Hasher, doc: BoardDocument) {
     hashPinNets(h, c.pinNets);
     hashFootprintOnce(h, doc, c.footprintId, seen);
   }
-}
-
-export function hashPinNets(h: Hasher, pinNets: Record<string, string>) {
-  for (const pin in pinNets) {
-    if (Object.hasOwn(pinNets, pin)) {
-      mixStr(h, pin);
-      mixStr(h, pinNets[pin] ?? "");
-    }
-  }
-}
-
-export function hashFootprintOnce(h: Hasher, doc: BoardDocument, fpId: string, seen: Set<string>) {
-  if (seen.has(fpId)) {
-    return;
-  }
-  seen.add(fpId);
-  const pads = doc.footprints[fpId]?.pads ?? [];
-  mixInt(h, pads.length);
-  for (const pad of pads) {
-    hashPad(h, pad);
-  }
-}
-
-export function hashPointOpt(h: Hasher, pt?: Point2D) {
-  if (!pt) {
-    mixInt(h, 0);
-    return;
-  }
-  mixInt(h, 1);
-  mixNum(h, pt.x);
-  mixNum(h, pt.y);
 }
 
 function hashTracks(h: Hasher, tracks: TrackSegment[]) {
@@ -1146,6 +1052,7 @@ function copperStamp(doc: BoardDocument): string {
   hashMountingHoles(h, boardDrills(doc.board));
   hashSlots(h, doc.board.slots);
   hashZones(h, doc);
+  mixStr(h, pourArtStamp(doc));
   return `${h.h1}:${h.h2}:${h.n}`;
 }
 

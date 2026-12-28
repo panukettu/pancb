@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 
 import { FAB_PROFILES, getFabProfile, runDrc, createDrcRunner } from "../src/shared/drc/index.ts";
+import { buildFabPackage } from "../src/shared/export/index.ts";
 import { generateFootprint } from "../src/shared/footprints/index.ts";
 import {
   applyBoardPatch,
@@ -210,6 +211,55 @@ test("angle constraints, curves, obstacle guidance and tapered junctions", () =>
   const taper = generateTeardropPolygon(p(0, 0), 0.5, p(0, 4), 0.2);
   expect(taper.length).toBeGreaterThanOrEqual(4);
   expect(Math.max(...taper.map((pt) => pt.y))).toBeGreaterThan(0.5);
+});
+
+test("clear artwork splits stored and refilled pours only on the plotted faces", () => {
+  const doc = board();
+  doc.routes.zones = [zone({ filledPolygons: [rect(1, 1, 18, 18)] })];
+  doc.art.push({
+    id: "window",
+    side: "bottom",
+    finishRecipe: "matte-substrate",
+    geometry: { kind: "polygon", points: rect(8, -1, 2, 22) },
+  });
+  const window = doc.art[0]!;
+  expect(runDrc(doc).errors).toBe(0);
+  window.side = "top";
+  expect(computeConnectivity(doc).airwires).toHaveLength(1);
+  window.geometry = { kind: "polygon", points: rect(8, 3, 2, 5) };
+  expect(runDrc(doc).errors).toBe(0);
+  window.side = "bottom";
+  window.finishRecipe = "light-window";
+  window.geometry = { kind: "polyline", points: [p(8, -1), p(8, 21)], widthMm: 2 };
+  const filled = fillAllZones(doc);
+  const report = runDrc(filled);
+  expect(report.unroutedCount).toBe(1);
+  expect(() => buildFabPackage(filled, { target: "generic", drcErrors: report.errors })).toThrow(
+    /DRC blocked/,
+  );
+});
+
+test("a later same-net copper stroke can restore a bridge across a cleared pour", () => {
+  const doc = board();
+  doc.routes.zones = [zone({ filledPolygons: [rect(1, 1, 18, 18)] })];
+  doc.art = [
+    {
+      id: "window",
+      side: "top",
+      finishRecipe: "matte-substrate",
+      geometry: { kind: "polygon", points: rect(8, -1, 2, 22) },
+    },
+    {
+      id: "bridge",
+      side: "top",
+      finishRecipe: "raised-mask",
+      netId: "a",
+      geometry: { kind: "polygon", points: rect(7, 4, 4, 2) },
+    },
+  ];
+  expect(runDrc(doc).errors).toBe(0);
+  doc.art.reverse();
+  expect(codes(doc)).toEqual(["unconnected"]);
 });
 
 test("pour clears edges, foreign copper and higher priority zones including holes", () => {

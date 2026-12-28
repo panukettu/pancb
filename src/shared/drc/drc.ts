@@ -17,6 +17,7 @@ import { artCopper, artShapePaths, compileAllArt } from "../art/recipes.ts";
 import { deviceSourcingIssue } from "../footprints/devices.ts";
 import { copperGraphicIssue } from "../footprints/editor.ts";
 import { findPadNetConflicts } from "../footprints/pads.ts";
+import { createHasher, mixInt, mixStr, type Hasher } from "../model/geometry-hash.ts";
 import { SLOT_RING_MM } from "../model/geometry.ts";
 import { INNER_LAYER_ERROR, stackupConflict } from "../model/stackup.ts";
 import { boardAreaIndex, isInsideBoardArea, type BoardAreaIndex } from "../routing/board-area.ts";
@@ -32,9 +33,6 @@ import {
   commonLayer,
   copperLayers,
   copperBounds,
-  createHasher,
-  mixInt,
-  mixStr,
   drillPaths,
   segmentToSegmentDist,
   getBoardCopper,
@@ -60,7 +58,6 @@ import {
   type Box64,
   type ComponentPose,
   type Copper,
-  type Hasher,
   type Drill,
 } from "../routing/connectivity.ts";
 import { mechanicalRules } from "./profiles.ts";

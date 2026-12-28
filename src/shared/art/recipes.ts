@@ -17,7 +17,6 @@ import type {
   TrackSegment,
 } from "../../types.ts";
 import { resolvePadNetId } from "../footprints/pads.ts";
-import { boardDrills, holeDiameter } from "../model/geometry.ts";
 import {
   createHasher,
   hashFootprintOnce,
@@ -28,9 +27,10 @@ import {
   mixNum,
   mixStr,
   type Hasher,
-  type Copper,
-  toMm,
-} from "../routing/connectivity.ts";
+} from "../model/geometry-hash.ts";
+import { boardDrills, holeDiameter } from "../model/geometry.ts";
+import { nmToPoint } from "../model/units.ts";
+import type { Copper } from "../routing/connectivity.ts";
 import {
   arcPoints,
   arcThroughPoints,
@@ -162,6 +162,36 @@ export function artShapePaths(art: ArtItem): Paths64 {
   return artShape(art).paths;
 }
 
+function hasPourCuts(doc: BoardDocument) {
+  return (
+    doc.routes.zones.length &&
+    doc.art.some((a) =>
+      RECIPE_OUTPUTS[a.finishRecipe].some((o) => o.role === "copper" && o.polarity === "clear"),
+    )
+  );
+}
+
+export function pourArtStamp(doc: BoardDocument) {
+  return hasPourCuts(doc) ? artStamp(doc) : "";
+}
+
+export function copperCuts(doc: BoardDocument) {
+  const cuts = new Map<BoardLayer, Paths64>();
+  if (!hasPourCuts(doc)) {
+    return cuts;
+  }
+  const layers = compileAllArt(doc).layers.filter((l) => l.layer.endsWith(".Cu"));
+  for (const { layer, polarity, polygons } of layers) {
+    const previous = cuts.get(layer);
+    if (polarity === "clear") {
+      cuts.set(layer, unionPaths([...(previous ?? []), ...toPaths64(polygons)]));
+    } else if (previous) {
+      cuts.set(layer, subtractPaths(previous, toPaths64(polygons)));
+    }
+  }
+  return cuts;
+}
+
 export function artCopper(doc: BoardDocument): Copper[] {
   return doc.art
     .filter((a) => COPPER_INTENT_RECIPES.has(a.finishRecipe))
@@ -174,7 +204,7 @@ export function artCopper(doc: BoardDocument): Copper[] {
         id: a.id,
         layers: [copperLayerOf(a.side)],
         paths,
-        point: toMm(paths[0]?.[0] ?? { x: 0, y: 0 }),
+        point: nmToPoint(paths[0]?.[0] ?? { x: 0, y: 0 }),
       };
     });
 }
