@@ -520,6 +520,39 @@ test("Pan preview shows the proposed 3D assembly and nets, then restores the boa
     originalPins: [true, false, true],
   });
 });
+test("Enter keeps an unchanged mil drill and converts edits at board resolution", async () => {
+  using view = new Bun.WebView({ width: 960, height: 720 });
+  await loadViewport(view);
+  const board = applied(createStarterTemplate("pico-proto"), [
+    { op: "add-mounting-hole", hole: { id: "X", x: 2, y: 25, drillMm: 0.5, plated: false } },
+  ]);
+  const result = await view.evaluate(`(() => {
+    const enter = (name, value) => {
+      const button = document.querySelector('button[data-dimension][aria-label^="' + name + ' "]');
+      flushSync(() => button.click());
+      const input = document.querySelector('input[data-dimension]');
+      if (value !== undefined) input.value = value;
+      flushSync(() => input.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter",bubbles:true})));
+    };
+    mount(null, {doc:${JSON.stringify(board)},selection:["X"],units:"mil"});
+    enter("Drill");
+    const untouched = edits.splice(0);
+    enter("Drill", "23.622047");
+    mount(null, {selection:["SW1"],units:"mil"});
+    enter("Rotation");
+    enter("Rotation","45.1234567");
+    return {untouched, edits};
+  })()`);
+  expect(result).toMatchObject({
+    untouched: [],
+    edits: [
+      { op: "update-mounting-hole", patch: { drillMm: 0.6 } },
+      { op: "update-component", patch: { rotDeg: 45.123457 } },
+    ],
+  });
+  expect(runDrc(board).errors).toBe(0);
+});
+
 test("clicking the moved switch selects its preview without starting an edit", async () => {
   using view = new Bun.WebView({ width: 960, height: 720 });
   await loadViewport(view);

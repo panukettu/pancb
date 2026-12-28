@@ -2,7 +2,14 @@ import { useId, useMemo, useState, type CSSProperties, type KeyboardEvent } from
 
 import { circlePolygon, fromPaths64, rotatePoint, strokePaths } from "../../shared/art/geometry.ts";
 import { textGeometryPolygons } from "../../shared/art/typography.ts";
-import { localToBoard } from "../../shared/model/units.ts";
+import {
+  degToUdeg,
+  localToBoard,
+  milToNm,
+  mmToNm,
+  nmToMm,
+  udegToDeg,
+} from "../../shared/model/units.ts";
 import { computeConnectivity } from "../../shared/routing/connectivity.ts";
 import type { BoardOp, DrcViolation, Point2D } from "../../types.ts";
 import { boxCorners, padPolygon, type PickItem, type AlignmentGuide } from "../canvas2d/spatial.ts";
@@ -99,21 +106,30 @@ function pillStyle(view: Drawing, p: Point2D): CSSProperties {
     fontVariantNumeric: "tabular-nums",
   };
 }
+function boardValue(value: number, { dim, view, value: displayed }: PillProps) {
+  if (value === displayed) {
+    return dim.value;
+  }
+  if (dim.degrees) {
+    return udegToDeg(degToUdeg(value));
+  }
+  return nmToMm(view.units === "mil" ? milToNm(value) : mmToNm(value));
+}
 function submit(e: KeyboardEvent<HTMLInputElement>, props: PillProps) {
-  const { dim, view } = props;
   if (e.key === "Escape") {
     e.currentTarget.blur();
   }
   if (e.key !== "Enter") {
     return;
   }
-  const value = e.currentTarget.valueAsNumber;
-  if (!Number.isFinite(value)) {
+  const { valueAsNumber } = e.currentTarget;
+  if (!Number.isFinite(valueAsNumber)) {
     return;
   }
-  const ops = dim.edit(!dim.degrees && view.units === "mil" ? value * 0.0254 : value);
+  const converted = boardValue(valueAsNumber, props);
+  const ops = converted === props.dim.value ? [] : props.dim.edit(converted);
   if (ops.length) {
-    view.onDispatch(ops, dim.key);
+    props.view.onDispatch(ops, props.dim.key);
   }
   e.currentTarget.blur();
 }
@@ -135,7 +151,9 @@ function dimensionPill(view: Drawing, dim: Dimension) {
       </span>
     );
   }
-  return <Pill key={dim.key} dim={dim} view={view} label={label} value={value} />;
+  return (
+    <Pill key={dim.key} dim={dim} view={view} label={label} value={Number(value.toFixed(6))} />
+  );
 }
 function Pill(props: PillProps) {
   const [editing, setEditing] = useState(false);
@@ -150,7 +168,7 @@ function Pill(props: PillProps) {
         aria-label={dim.key}
         ref={selectText}
         style={{ ...style, width: 92, outline: `2px solid ${blue}` }}
-        defaultValue={Number(value.toFixed(6))}
+        defaultValue={value}
         onKeyDown={(e) => submit(e, props)}
         onBlur={() => {
           if (!document.querySelector("dialog[open]")) {

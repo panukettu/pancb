@@ -29,7 +29,7 @@ Dragging across the canvas or choosing Select All on the board leaves the worksp
 
 ## Shape and place
 
-Drag a board edge or corner to change the outline. Click a dimension, type a value in the displayed units and press **Enter**. **Esc** leaves the field. The bottom strip shows the active side, grid spacing, snap, cursor coordinates and units. One mil is 0.0254 mm.
+Drag an edge or corner of a rectangular or rounded rectangular board to change its outline. Radius controls are hidden for custom outlines. Click a dimension, type a value in the displayed units and press **Enter**. An unchanged value leaves the board untouched. Length edits round to the nearest nanometre and angles to the nearest millionth of a degree. **Esc** leaves the field. The bottom strip shows the active side, grid spacing, snap, cursor coordinates and units. One mil is 0.0254 mm.
 
 In **Parts**, search across categories by part number, function or package. An exact manufacturer part number comes first. **Devices** lets you browse **Datasheets** and **Board maps** separately. A datasheet part keeps its manufacturer and order code. A board map defines a pin convention without choosing a supplier. Generic footprints remain available in the family categories.
 
