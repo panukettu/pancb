@@ -2,6 +2,7 @@ import type {
   BBox2D,
   BoardDocument,
   BoardLayer,
+  CopperLayer,
   EmbeddedFootprint,
   FootprintGraphic,
   MountType,
@@ -82,7 +83,7 @@ interface PadRule {
   broken: (pad: Pad) => boolean;
 }
 
-const isCopper = (layer: BoardLayer): boolean => layer.endsWith(".Cu");
+const isCopper = (layer: BoardLayer): layer is CopperLayer => layer.endsWith(".Cu");
 const drillOf = (pad: Pad): number => pad.drillMm ?? 0;
 
 const PAD_RULES: PadRule[] = [
@@ -210,16 +211,18 @@ function courtyardIssues(footprint: EmbeddedFootprint): FootprintIssue[] {
   );
 }
 
-export function copperGraphicIssue(fp: EmbeddedFootprint): FootprintIssue | undefined {
-  const graphic = fp.graphics.find((g) => isCopper(g.layer));
-  if (!graphic) {
-    return undefined;
+export function copperGraphicIssue(fp: EmbeddedFootprint) {
+  for (const { layer } of fp.graphics) {
+    if (isCopper(layer)) {
+      return {
+        layer,
+        code: "unsupported-copper-graphic",
+        severity: "error" as const,
+        message: `Unsupported copper graphic on ${layer} in ${fp.name}. Replace it with a pad or remove it.`,
+      };
+    }
   }
-  return {
-    code: "unsupported-copper-graphic",
-    severity: "error",
-    message: `Unsupported copper graphic on ${graphic.layer} in ${fp.name}. Replace it with a pad or remove it.`,
-  };
+  return undefined;
 }
 
 export function checkFootprintCopper(doc: BoardDocument) {

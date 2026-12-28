@@ -34,6 +34,7 @@ import {
   copperBounds,
   drillPaths,
   segmentToSegmentDist,
+  flipCopperLayer,
   getBoardCopper,
   keepoutCopper,
   netClearanceMap,
@@ -820,7 +821,14 @@ function footprintChecks(doc: BoardDocument, part: ComponentInstance): DrcViolat
   });
   const copper = copperGraphicIssue(fp);
   if (copper) {
-    errors.push(issue(copper.code, `${part.ref} ${copper.message}`, componentLocation(part)));
+    const layer = part.side === "bottom" ? flipCopperLayer(copper.layer) : copper.layer;
+    errors.push(
+      issue(copper.code, `${part.ref} ${copper.message}`, {
+        id: part.id,
+        point: part,
+        layers: [layer],
+      }),
+    );
   }
   return errors;
 }

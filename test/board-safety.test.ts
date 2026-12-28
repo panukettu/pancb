@@ -554,4 +554,10 @@ test("a placed copper graphic blocks DRC and raw fabrication outputs", () => {
   );
   expect(() => emitGerberLayers(doc)).toThrow(message);
   expect(() => emitKicadPcb(doc)).toThrow(message);
+  fp.graphics.at(-1)!.layer = "B.Cu";
+  expect(runDrc(doc).violations).toMatchObject([
+    { code: "unsupported-copper-graphic", layer: "B.Cu" },
+  ]);
+  doc.components[0]!.side = "bottom";
+  expect(runDrc(doc).violations[0]?.layer).toBe("F.Cu");
 });

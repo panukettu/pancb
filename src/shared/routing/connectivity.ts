@@ -233,7 +233,7 @@ function span(doc: BoardDocument, via: Via) {
   const to = layers.indexOf(b);
   return layers.slice(Math.min(from, to), Math.max(from, to) + 1);
 }
-function flip(layer: CopperLayer): CopperLayer {
+export function flipCopperLayer(layer: CopperLayer): CopperLayer {
   const swapped: Record<CopperLayer, CopperLayer> = {
     "F.Cu": "B.Cu",
     "B.Cu": "F.Cu",
@@ -248,7 +248,7 @@ export function padLayers(doc: BoardDocument, pad: Pad, bottom = false) {
     return layers;
   }
   const copper = layers.filter((l) => pad.layers.includes(l));
-  return bottom ? copper.map(flip) : copper;
+  return bottom ? copper.map(flipCopperLayer) : copper;
 }
 
 function padOutline(pad: Pad) {
