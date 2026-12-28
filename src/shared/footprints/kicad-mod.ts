@@ -498,6 +498,18 @@ function omitText(node: SList, ctx: ImportContext) {
   return false;
 }
 
+function unsupportedCopper(node: SList): string[] {
+  const name = headOf(node);
+  const [layer] = atoms(childOf(node, "layer"));
+  if (!name.startsWith("fp_") || !layer?.endsWith(".Cu")) {
+    return [];
+  }
+  if (name === "fp_text" && (hidden(node) || hidden(childOf(node, "effects")))) {
+    return [];
+  }
+  return [`${name} copper graphic on ${layer}. Use a pad instead.`];
+}
+
 function parseGraphic(node: SList, ctx: ImportContext): FootprintGraphic[] {
   const parse = GRAPHIC_PARSERS[headOf(node)];
   const [layer] = layersOf(atoms(childOf(node, "layer")), ctx);
@@ -675,6 +687,10 @@ export function importKicadMod(
     throw new Error(`expected a footprint or module, found ${headOf(root) || "nothing"}`);
   }
   const ctx = contextFor(root);
+  const copper = lists(root).flatMap(unsupportedCopper);
+  if (copper.length) {
+    return { ok: false, unsupportedPrimitives: copper, warnings: ctx.warnings };
+  }
   const footprint = buildFootprint(root, ctx, options);
   const unsupportedPrimitives = [...ctx.unsupported].toSorted();
   if (unsupportedPrimitives.length > 0 && options.allowLossy !== true) {

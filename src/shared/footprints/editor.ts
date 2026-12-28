@@ -1,5 +1,6 @@
 import type {
   BBox2D,
+  BoardDocument,
   BoardLayer,
   EmbeddedFootprint,
   FootprintGraphic,
@@ -209,13 +210,37 @@ function courtyardIssues(footprint: EmbeddedFootprint): FootprintIssue[] {
   );
 }
 
+export function copperGraphicIssue(fp: EmbeddedFootprint): FootprintIssue | undefined {
+  const graphic = fp.graphics.find((g) => isCopper(g.layer));
+  if (!graphic) {
+    return undefined;
+  }
+  return {
+    code: "unsupported-copper-graphic",
+    severity: "error",
+    message: `Unsupported copper graphic on ${graphic.layer} in ${fp.name}. Replace it with a pad or remove it.`,
+  };
+}
+
+export function checkFootprintCopper(doc: BoardDocument) {
+  for (const part of doc.components) {
+    const fp = doc.footprints[part.footprintId];
+    const problem = fp && copperGraphicIssue(fp);
+    if (problem) {
+      throw new Error(`${part.ref} ${problem.message}`);
+    }
+  }
+}
+
 export function validateFootprint(footprint: EmbeddedFootprint): FootprintIssue[] {
+  const copper = copperGraphicIssue(footprint);
   const empty: FootprintIssue[] =
     footprint.pads.length === 0
       ? [{ code: "no-pads", severity: "error", message: "footprint has no pads" }]
       : [];
   return [
     ...empty,
+    ...(copper ? [copper] : []),
     ...footprint.pads.flatMap((pad, index) => padIssues(pad, index)),
     ...courtyardIssues(footprint),
   ];

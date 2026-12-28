@@ -12,6 +12,7 @@ import {
   emitGerberLayers,
   emitSvg,
   emitIpc356,
+  emitKicadPcb,
   parseExcellon,
   parseGerber,
 } from "../src/shared/export/index.ts";
@@ -515,4 +516,42 @@ test("KiCad paste windows make stencil openings without adding electrical pins",
       .split("\r\n")
       .filter((line) => line.startsWith("327")),
   ).toHaveLength(1);
+});
+
+test.each(["F.Cu", "B.Cu", "In1.Cu", "*.Cu"])(
+  "KiCad rejects free copper on %s even with lossy import",
+  (layer) => {
+    const result = importKicadMod(
+      `(footprint Bridge
+    (pad 1 smd rect (at -1 0) (size 1 1) (layers F.Cu))
+    (pad 2 smd rect (at 1 0) (size 1 1) (layers F.Cu))
+    (fp_poly (pts (xy -1 -0.3) (xy 1 -0.3) (xy 1 0.3) (xy -1 0.3)) (fill solid) (layer "${layer}")))`,
+      { allowLossy: true },
+    );
+    expect(result.ok).toBeFalse();
+    expect(result.unsupportedPrimitives.join()).toContain(layer);
+  },
+);
+
+test("a placed copper graphic blocks DRC and raw fabrication outputs", () => {
+  const doc = board();
+  const fp = generateFootprint("chip");
+  fp.graphics.push({
+    kind: "line",
+    layer: "F.Cu",
+    widthMm: 0.3,
+    points: [
+      { x: -1, y: 0 },
+      { x: 1, y: 0 },
+    ],
+  });
+  doc.footprints[fp.id] = fp;
+  expect(errors(doc)).toEqual([]);
+  place(doc, fp, { id: "JP1", pinNets: { 1: "A", 2: "B" } });
+  const message = /JP1.*copper graphic.*pad/i;
+  expect(runDrc(doc).violations).toContainEqual(
+    expect.objectContaining({ severity: "error", message: expect.stringMatching(message) }),
+  );
+  expect(() => emitGerberLayers(doc)).toThrow(message);
+  expect(() => emitKicadPcb(doc)).toThrow(message);
 });

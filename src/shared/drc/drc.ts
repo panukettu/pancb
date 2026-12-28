@@ -15,6 +15,7 @@ import { edgeCuts } from "../art/edge-cuts.ts";
 import { resolveAnchoredArt } from "../art/motifs.ts";
 import { artCopper, artShapePaths, compileAllArt } from "../art/recipes.ts";
 import { deviceSourcingIssue } from "../footprints/devices.ts";
+import { copperGraphicIssue } from "../footprints/editor.ts";
 import { findPadNetConflicts } from "../footprints/pads.ts";
 import { SLOT_RING_MM } from "../model/geometry.ts";
 import { INNER_LAYER_ERROR, stackupConflict } from "../model/stackup.ts";
@@ -830,6 +831,11 @@ function componentChecks(doc: BoardDocument): DrcViolation[] {
   const refs = new Map<string, ComponentInstance>();
   return doc.components.flatMap((part) => {
     const errors = componentPadConflicts(doc, part);
+    const fp = doc.footprints[part.footprintId];
+    const copper = fp && copperGraphicIssue(fp);
+    if (copper) {
+      errors.push(issue(copper.code, `${part.ref} ${copper.message}`, componentLocation(part)));
+    }
     const ref = part.ref.toUpperCase();
     const other = refs.get(ref);
     if (other) {

@@ -12,6 +12,7 @@ import type {
 } from "../../types.ts";
 import { resolveAnchoredArt } from "../art/motifs.ts";
 import { textStrokeMm } from "../art/typography.ts";
+import { checkFootprintCopper } from "../footprints/editor.ts";
 import { resolvePadNetId } from "../footprints/pads.ts";
 import { boardDrills, platedSlotPad } from "../model/geometry.ts";
 import { mmToNm, nmToMm, nmToPoint, pointToNm } from "../model/units.ts";
@@ -249,6 +250,7 @@ function boardSlot(slot: BoardSlot) {
 }
 
 export function emitKicadPcb(doc: BoardDocument) {
+  checkFootprintCopper(doc);
   const { outline, cutouts, slots } = doc.board;
   const nets = new Map(doc.nets.map((n, i) => [n.id, i + 1]));
   return [

@@ -12,6 +12,7 @@ import type {
 import { fromPaths64, offsetPaths, polygonsWithHoles, toPaths64 } from "../art/geometry.ts";
 import { compileAllArt } from "../art/recipes.ts";
 import { textGeometryPolygons } from "../art/typography.ts";
+import { checkFootprintCopper } from "../footprints/editor.ts";
 import {
   pointInPolygon,
   pointsBBox,
@@ -678,6 +679,7 @@ export function emitGerberLayers(
   doc: BoardDocument,
   options: GerberOptions = {},
 ): Record<string, string> {
+  checkFootprintCopper(doc);
   const stack = checkedStack(doc);
   const art = options.artLayers ?? compiledLayers(doc);
   return Object.fromEntries(
