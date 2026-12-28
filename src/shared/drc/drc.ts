@@ -584,15 +584,18 @@ function clearanceViolation(scan: Scan, a: Copper, b: Copper): DrcViolation[] {
     : [];
 }
 
+function keepoutViolation(item: Copper, keepout: Copper) {
+  return !unplated(item) && overlaps(item.paths, keepout.paths)
+    ? [issue("keepout", "Copper intersects keepout", item, keepout)]
+    : [];
+}
+
 function spacing(scan: Scan, a: Copper, b: Copper): DrcViolation[] {
   const connected = (a.netId && a.netId === b.netId) || sameTerminal(a, b);
   if (connected && !a.isolated && !b.isolated) {
     return [];
   }
-  if (b.kind === "keepout") {
-    return overlaps(a.paths, b.paths) ? [issue("keepout", "Copper intersects keepout", a, b)] : [];
-  }
-  return clearanceViolation(scan, a, b);
+  return b.kind === "keepout" ? keepoutViolation(a, b) : clearanceViolation(scan, a, b);
 }
 
 function pairChecks(scan: Scan, a: Copper, b: Copper) {

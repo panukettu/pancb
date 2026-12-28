@@ -1399,3 +1399,15 @@ test("repeated SES vertices import as an applicable connected route", () => {
   expect(result.document.routes.tracks).toHaveLength(2);
   expect(runDrc(result.document)).toMatchObject({ errors: 0, unroutedCount: 0 });
 });
+
+test("copper keepouts allow bare drills and slots but block plated lands", () => {
+  const doc = board();
+  doc.keepouts.push({ id: "K", layer: "all-copper", shape: rect(1, 9, 18, 8) });
+  doc.board.mountingHoles.push({ id: "H", x: 4, y: 12, drillMm: 0.1, plated: false });
+  doc.board.slots.push({ id: "S", start: p(8, 12), end: p(12, 12), widthMm: 1, plated: false });
+  doc.routes.tracks.push(line());
+  expect(codes(doc)).toEqual(["drill-size"]);
+  Object.assign(doc.board.mountingHoles[0]!, { plated: true, drillMm: 1, padMm: 2 });
+  doc.board.slots[0]!.plated = true;
+  expect(codes(doc)).toEqual(["keepout", "keepout"]);
+});
