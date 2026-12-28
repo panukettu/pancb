@@ -518,20 +518,24 @@ test("KiCad paste windows make stencil openings without adding electrical pins",
   ).toHaveLength(1);
 });
 
-test.each(["F.Cu", "B.Cu", "In1.Cu", "*.Cu"])(
-  "KiCad rejects free copper on %s even with lossy import",
-  (layer) => {
-    const result = importKicadMod(
-      `(footprint Bridge
+test.each([
+  ["layer F.Cu", "F.Cu"],
+  ["layer B.Cu", "B.Cu"],
+  ["layer In1.Cu", "In1.Cu"],
+  ["layer *.Cu", "*.Cu"],
+  ['layers "F.Mask" "F.Cu"', "F.Cu"],
+  ['layers "B.Cu" "B.Mask"', "B.Cu"],
+])("KiCad rejects free copper on %s even with lossy import", (clause, layer) => {
+  const result = importKicadMod(
+    `(footprint Bridge
     (pad 1 smd rect (at -1 0) (size 1 1) (layers F.Cu))
     (pad 2 smd rect (at 1 0) (size 1 1) (layers F.Cu))
-    (fp_poly (pts (xy -1 -0.3) (xy 1 -0.3) (xy 1 0.3) (xy -1 0.3)) (fill solid) (layer "${layer}")))`,
-      { allowLossy: true },
-    );
-    expect(result.ok).toBeFalse();
-    expect(result.unsupportedPrimitives.join()).toContain(layer);
-  },
-);
+    (fp_poly (pts (xy -1 -0.3) (xy 1 -0.3) (xy 1 0.3) (xy -1 0.3)) (fill solid) (${clause})))`,
+    { allowLossy: true },
+  );
+  expect(result.ok).toBeFalse();
+  expect(result.unsupportedPrimitives.join()).toContain(layer);
+});
 
 test("a placed copper graphic blocks DRC and raw fabrication outputs", () => {
   const doc = board();

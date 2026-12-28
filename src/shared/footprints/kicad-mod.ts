@@ -506,8 +506,14 @@ function omitText(node: SList, ctx: ImportContext) {
 
 function unsupportedCopper(node: SList): string[] {
   const name = headOf(node);
-  const [layer] = atoms(childOf(node, "layer"));
-  if (!name.startsWith("fp_") || !layer?.endsWith(".Cu")) {
+  if (!name.startsWith("fp_")) {
+    return [];
+  }
+  const layer = lists(node)
+    .filter((child) => ["layer", "layers"].includes(headOf(child)))
+    .flatMap(atoms)
+    .find((value) => value.endsWith(".Cu"));
+  if (!layer) {
     return [];
   }
   if (name === "fp_text" && (hidden(node) || hidden(childOf(node, "effects")))) {
