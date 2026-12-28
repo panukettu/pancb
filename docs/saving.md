@@ -4,7 +4,7 @@
 
 Choose a new folder name. If the destination already exists, even as an empty directory or a symbolic link, PanCB refuses to save there. This also applies if macOS offers **Replace**. Use **File → Open** (⌘O) to select an existing project directory.
 
-The project contains `board.pancb.json`, `AGENTS.md`, `.gitignore` and the usual `assets`, `exports`, `footprints`, `models` and `scripts` directories. Subsequent edits write through to that project. Save uses the same atomic board writer without prompting. Reopen a project if its directory moves or is replaced.
+The project contains `board.pancb.json`, `AGENTS.md`, `.gitignore` and the usual `assets`, `exports`, `footprints`, `models` and `scripts` directories. Subsequent edits write through to that project. Save uses the same atomic board writer without prompting. If the board file changes externally while an edit is pending, PanCB reloads the external board and reports the rejected edit. Reopen a project if its directory moves or is replaced.
 
 ## Unsaved changes
 

@@ -119,6 +119,32 @@ function load(dir: string) {
 
 const author = (value: string): BoardOp[] => [{ op: "set-meta", meta: { author: value } }];
 
+test("a conflicting disk change keeps the external board and explains the rejected edit", async () => {
+  const { store, controller, settle } = await desktop("empty");
+  try {
+    const dir = project("reload");
+    controller.openProject(dir);
+    await settle();
+    const before = load(dir);
+    const external = {
+      ...before,
+      revision: before.revision + 1,
+      meta: { ...before.meta, author: "External" },
+    };
+    saveBoardAtomic(dir, external, before.revision);
+    expect(store.edit(author("Local"))).toBeTrue();
+    await settle();
+    expect(store.doc.meta.author).toBe("External");
+    expect(store.getState().error).toMatch(/changed on disk.*edit/i);
+    expect(store.getState().undoStack).toBeNull();
+    controller.newProject({ name: "Next", templateId: "empty" });
+    await settle();
+    expect(store.getState().error).toBe("");
+  } finally {
+    controller.close();
+  }
+});
+
 test("a save based on an older revision never replaces a newer board", () => {
   const dir = project("conflict");
   const document = load(dir);

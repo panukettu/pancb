@@ -12,12 +12,13 @@ import {
   serializeBoardDocument,
   type StarterChoice,
 } from "../shared/model/index.ts";
-import type {
-  DraftEvent,
-  DraftPreviewSnapshot,
-  DraftProjectIdentity,
-  ExportFabRequest,
-  FrozenDraftReview,
+import {
+  DISK_EDIT_CONFLICT,
+  type DraftEvent,
+  type DraftPreviewSnapshot,
+  type DraftProjectIdentity,
+  type ExportFabRequest,
+  type FrozenDraftReview,
 } from "../shared/rpc.ts";
 import { DEFAULT_SETTINGS, DEFAULT_KEYBINDINGS, mergeSettings } from "../shared/settings.ts";
 import type {
@@ -496,20 +497,21 @@ class StudioStore {
     }
   };
   readonly receiveProject = (project: ProjectStatePayload) => {
-    const current = this.state.project;
-    const same = project.conversationId
-      ? project.conversationId === current.conversationId
-      : project.projectDir === current.projectDir;
-    if (same && this.isEcho(project.document)) {
+    if (!this.matchesProject(project)) {
+      this.replace(project);
       return;
     }
-    if (same && sameBoard(project.document, this.doc)) {
+    if (this.isEcho(project.document)) {
+      return;
+    }
+    if (sameBoard(project.document, this.doc)) {
       this.update({ project: { ...project, document: this.doc } });
       return;
     }
-    this.replace(project);
+    const conflict = this.acknowledged || this.state.error === DISK_EDIT_CONFLICT;
+    this.replace(project, project.projectDir && conflict ? DISK_EDIT_CONFLICT : "");
   };
-  readonly replace = (project: ProjectStatePayload) => {
+  readonly replace = (project: ProjectStatePayload, error = "") => {
     this.resetQueue();
     this.closedDraftIds.clear();
     this.update({
@@ -526,7 +528,7 @@ class StudioStore {
       focus: null,
       target: null,
       viewMode: "2d",
-      error: "",
+      error,
     });
   };
   private isEcho(document: BoardDocument) {
@@ -577,7 +579,7 @@ class StudioStore {
   };
   readonly showPanel = (activePanel: Panel) => this.update({ activePanel, collapsed: false });
   readonly profile = (fabProfileId: FabProfileId) => this.edit(fabProfileOps(fabProfileId));
-  private matchesDraftProject(project: DraftProjectIdentity) {
+  private matchesProject(project: DraftProjectIdentity) {
     const current = this.state.project;
     return project.conversationId
       ? project.conversationId === current.conversationId
@@ -586,7 +588,7 @@ class StudioStore {
   private acceptDraftPreview(preview: DraftPreviewSnapshot) {
     if (
       this.closedDraftIds.has(preview.draftId) ||
-      !this.matchesDraftProject(preview.project) ||
+      !this.matchesProject(preview.project) ||
       preview.baseRevision !== this.doc.revision ||
       isStaleDraftPreview(this.state, preview)
     ) {
@@ -612,7 +614,7 @@ class StudioStore {
   private acceptReboundDraft(event: Extract<DraftEvent, { kind: "rebound" }>) {
     if (
       this.closedDraftIds.has(event.preview.draftId) ||
-      !this.matchesDraftProject(event.preview.project) ||
+      !this.matchesProject(event.preview.project) ||
       isStaleRebound(this.state, this.doc.revision, event)
     ) {
       return;
@@ -655,7 +657,7 @@ class StudioStore {
   readonly receiveDraftReview = (review: FrozenDraftReview, preview?: DraftPreviewSnapshot) => {
     if (
       this.closedDraftIds.has(review.draftId) ||
-      !this.matchesDraftProject(review.project) ||
+      !this.matchesProject(review.project) ||
       review.proposal.patch.baseRevision !== this.doc.revision
     ) {
       return;

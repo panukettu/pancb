@@ -316,12 +316,22 @@ test("watcher replacement invalidates a frozen review with fresh DRC and close s
   expect(closedReports).toEqual([]);
 });
 
-test("a pending watcher event cannot let a stale patch overwrite an external revision", () => {
-  const { document } = app.newProject({ name: "Local", dir });
-  const external = { ...document, revision: 3 };
+test("a delayed reload preserves the stale edit error and the external revision", async () => {
+  const current = app.newProject({ name: "Local", dir });
+  const store = createStudioStore(current, async ({ patch }) => {
+    const result = app.applyPatch(patch);
+    expect(result).toMatchObject({ ok: false, code: "stale-revision" });
+    return result;
+  });
+  const external = { ...current.document, revision: 3 };
   writeFileSync(join(dir, "board.pancb.json"), JSON.stringify(external));
-  expect(app.applyPatch(rename)).toMatchObject({ ok: false, code: "stale-revision" });
+  store.edit(rename.ops);
+  await store.flush();
   expect(loadProject(dir).document).toEqual(external);
+  expect(store.getState().error).toContain("changed on disk");
+  store.receiveProject(changes.at(-1)!);
+  expect(store.doc).toEqual(external);
+  expect(store.getState().error).toMatch(/changed on disk.*edit/i);
 });
 
 test("a local edit is refused during active draft and an external disk edit invalidates frozen review", async () => {

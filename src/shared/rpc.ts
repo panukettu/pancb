@@ -20,6 +20,8 @@ import type {
 } from "../types.ts";
 import type { StarterChoice } from "./model/templates.ts";
 
+export const DISK_EDIT_CONFLICT = "Board changed on disk. Pending edits were rejected.";
+
 export interface PanTranscriptChunk {
   sessionId: string;
   text: string;

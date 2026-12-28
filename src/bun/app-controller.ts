@@ -20,15 +20,16 @@ import {
   sameBoardContent,
   type StarterChoice,
 } from "../shared/model/index.ts";
-import type {
-  AppRPC,
-  DraftEvent,
-  DraftPreviewSnapshot,
-  ExportFabRequest,
-  ExportStepRequest,
-  FrozenDraftReview,
-  PanConversationRequest,
-  PanExchange,
+import {
+  DISK_EDIT_CONFLICT,
+  type AppRPC,
+  type DraftEvent,
+  type DraftPreviewSnapshot,
+  type ExportFabRequest,
+  type ExportStepRequest,
+  type FrozenDraftReview,
+  type PanConversationRequest,
+  type PanExchange,
 } from "../shared/rpc.ts";
 import type {
   AppSettings,
@@ -331,7 +332,7 @@ function readBoard(projectDir: string): ProjectStatePayload {
 const staleBoard: PatchResult = {
   ok: false,
   code: "stale-revision",
-  error: "Board changed on disk",
+  error: DISK_EDIT_CONFLICT,
 };
 
 function exportPath(dir: string | null, file = "") {
