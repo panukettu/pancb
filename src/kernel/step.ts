@@ -474,12 +474,13 @@ export async function exportBoardStep(
   doc: BoardDocument,
   options: StepExportOptions,
   readModel?: ModelReader,
+  flag: "w" | "wx" = "w",
 ): Promise<StepExportReport> {
   const { text, source, placeholders, warnings } = await buildStep(doc, options, readModel);
   const check = await verify(text, source);
   const output = options.outputPath;
   await mkdir(path.dirname(output), { recursive: true });
-  await writeFile(output, text);
+  await writeFile(output, text, { flag });
   return {
     path: output,
     mode: options.mode,

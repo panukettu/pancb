@@ -794,6 +794,9 @@ class AppController {
     this.syncFromDisk();
     const { projectDir, document } = this.project;
     const outputPath = request.outputPath ?? exportPath(projectDir, `${boardName(document)}.step`);
+    if (!projectDir) {
+      checkExportDestination(path.dirname(outputPath), [path.basename(outputPath)]);
+    }
     const options = { ...request, outputPath, projectDir: projectDir ?? undefined };
     const task = runStep(this.stepEntry, { document, options }, this.stepRunner, this.stepPending);
     this.stepPending = task;

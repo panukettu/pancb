@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import {
   chmodSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -381,13 +382,40 @@ test("a Pan proposal for a project replaced at the same revision is never offere
   expect(result.review).toBeUndefined();
 });
 
+test.each(["existing", "during build", "dangling symlink"])(
+  "unsaved desktop STEP refuses a collision (%s)",
+  async (collision) => {
+    app.newProject({ name: "Untitled", templateId: "empty" });
+    const outputPath = join(dir, "Untitled.step");
+    const target = join(dir, "missing.step");
+    if (collision === "dangling symlink") {
+      symlinkSync(target, outputPath);
+    } else if (collision === "existing") {
+      writeFileSync(outputPath, "original");
+    }
+    const pending = app.exportStep({ mode: "board-only", outputPath });
+    if (collision === "during build") {
+      writeFileSync(outputPath, "original");
+    }
+    await expect(pending).rejects.toThrow(/already exists/i);
+    if (collision === "dangling symlink") {
+      expect(existsSync(target)).toBeFalse();
+    } else {
+      expect(readFileSync(outputPath, "utf8")).toBe("original");
+    }
+  },
+  15000,
+);
+
 test("board-only Dial export writes a round-trippable STEP", async () => {
   createProject(dir, createDialReferenceBoard());
   app.openProject(dir);
-  const outputPath = join(dir, "dial.step");
-  const report = await app.exportStep({ mode: "board-only", outputPath });
+  const report = await app.exportStep({ mode: "board-only" });
   expect(report.roundtripOk).toBe(true);
-  expect(readFileSync(outputPath, "utf8")).toContain("Board_FR4");
+  writeFileSync(report.path, "previous export");
+  const repeat = await app.exportStep({ mode: "board-only" });
+  expect(repeat.path).toBe(report.path);
+  expect(readFileSync(report.path, "utf8")).toContain("Board_FR4");
 }, 15_000);
 
 test("live DRC locates case-insensitive duplicate references and clears after repair on reopen", async () => {

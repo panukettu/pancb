@@ -24,9 +24,11 @@ test("timed OCCT initialization is shared", async () => {
 });
 
 test("analytic R4 Dial AP214 roundtrip including the two holes and stadium", async () => {
+  const outputPath = join(dir, "dial.step");
+  await Bun.write(outputPath, "previous export");
   const report = await exportBoardStep(dial(), {
     mode: "board-only",
-    outputPath: join(dir, "dial.step"),
+    outputPath,
   });
   expect(report.roundtripOk).toBe(true);
   expect(report.solidCount).toBe(1);
@@ -191,10 +193,11 @@ test("desktop STEP exports keep the OCCT heap out of the parent process", async 
   const script = `
     import { createAppController } from "./src/bun/app-controller.ts";
     const app = createAppController({ stepEntry: ${JSON.stringify(join(dir, "index.js"))} });
-    const outputPath = ${JSON.stringify(join(dir, "desktop.step"))};
+    const prefix = ${JSON.stringify(join(dir, "desktop-"))};
     Bun.gc(true);
     const start = process.memoryUsage.rss();
     for (let i = 0; i < 3; i++) {
+      const outputPath = prefix + i + ".step";
       const report = await app.exportStep({ mode: "enclosure-fit", outputPath });
       if (!report.roundtripOk) {
         throw new Error(report.roundtripError);

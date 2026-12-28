@@ -18,7 +18,7 @@ async function exportStepJob() {
   const { document, options }: StepJob = JSON.parse(await Bun.stdin.text());
   const { projectDir } = options;
   const readModel = projectDir ? modelReader(projectDir) : undefined;
-  const report = await exportBoardStep(document, options, readModel);
+  const report = await exportBoardStep(document, options, readModel, projectDir ? "w" : "wx");
   await Bun.write(Bun.stdout, `\n${STEP_RESULT_PREFIX}${JSON.stringify(report)}\n`);
 }
 
