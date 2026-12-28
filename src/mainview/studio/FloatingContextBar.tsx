@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type MouseEvent, type ToggleEvent } from "react";
 
-import { resolveLogicalPinNetId } from "../../shared/footprints/index.ts";
+import { footprintPinNumbers, resolveLogicalPinNetId } from "../../shared/footprints/index.ts";
 import type {
   ArtGeometry,
   ArtItem,
@@ -287,6 +287,29 @@ function ArtSpecs({ doc, art }: DocProps & ArtProps) {
     </details>
   );
 }
+function ClearStalePins({ part, doc }: PartProps & DocProps) {
+  const readOnly = useStudioStore((s) => s.project.readOnly);
+  const fp = doc.footprints[part.footprintId];
+  if (!fp) {
+    return null;
+  }
+  const pins = new Set(footprintPinNumbers(fp));
+  const assignments = Object.entries(part.pinNets);
+  const valid = assignments.filter(([pin]) => pins.has(pin));
+  if (valid.length === assignments.length) {
+    return null;
+  }
+  return (
+    <button
+      type="button"
+      disabled={readOnly}
+      onClick={() => patch(part, { pinNets: Object.fromEntries(valid) })}
+    >
+      Clear stale pins
+    </button>
+  );
+}
+
 function Specs({ part, doc }: PartProps & DocProps) {
   const sourcing = part.sourcing ?? {};
   return (
@@ -312,6 +335,7 @@ function Specs({ part, doc }: PartProps & DocProps) {
           change={(lcsc) => patch(part, { sourcing: { ...sourcing, lcsc } })}
         />
         <MpnField part={part} />
+        <ClearStalePins part={part} doc={doc} />
       </fieldset>
     </details>
   );

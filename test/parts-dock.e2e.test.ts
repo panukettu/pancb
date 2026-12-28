@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -10,6 +10,7 @@ import { createAppController } from "../src/bun/app-controller.ts";
 import { saveNewProject } from "../src/bun/project.ts";
 import { NetlistPanel } from "../src/mainview/panels/NetlistPanel.tsx";
 import { studio } from "../src/mainview/store.ts";
+import { createBoardBuilder } from "../src/sdk/index.ts";
 import { emitGerberLayers } from "../src/shared/export/index.ts";
 import { generateDeviceFootprint, generateFootprint } from "../src/shared/footprints/index.ts";
 import type { BoardPatch } from "../src/types.ts";
@@ -616,6 +617,72 @@ test("Specs rejects a different order code but accepts a description on a fixed 
     value: "LED driver",
     sourcing: { mpn: "SN74HC595DR" },
   });
+});
+
+async function openStalePins(readOnly = false) {
+  const fp = generateFootprint("chip", { size: "0603" });
+  fp.pads[0]!.pinNumbers = ["1", "alias"];
+  const doc = createBoardBuilder()
+    .roundedOutline(40, 30, 0)
+    .net("GND")
+    .net("SIG")
+    .net("OTHER")
+    .apply({ op: "upsert-footprint", footprint: fp })
+    .place("R1", "1k", fp.id, {
+      x: 10,
+      y: 10,
+      locked: !readOnly,
+      pinNets: { 1: "GND", alias: "GND", 2: "SIG", A: "OTHER", K: "GND" },
+    })
+    .place("R2", "2k", fp.id, { x: 20, y: 10, pinNets: { 2: "OTHER" } })
+    .build();
+  const dir = join(root, readOnly ? "ReadOnly" : "Stale");
+  saveNewProject(dir, doc);
+  if (readOnly) {
+    writeFileSync(join(dir, "board.pancb.json"), JSON.stringify({ ...doc, schemaVersion: 99 }));
+  }
+  app.openProject(dir);
+  await view.navigate(server.url.href);
+  await open("Items");
+  await view.evaluate(`document.querySelector('[title^="Focus R1 ·"]').click()`);
+  await open("Close Items");
+  await view.click(".specs summary");
+  return doc.components.map((part) => part.pinNets);
+}
+
+test("Specs disables stale pin repair on read-only boards", async () => {
+  await openStalePins(true);
+  expect(app.getProject().readOnly).toBeTrue();
+  expect(await text(".specs")).toContain("Clear stale pins");
+  expect(
+    await view.evaluate('document.querySelector(".specs button").matches(":disabled")'),
+  ).toBeTrue();
+});
+
+test("Specs clears only stale pins after unlock and undo restores the fabrication block", async () => {
+  const original = await openStalePins();
+  expect(app.getProject().document.components.map((part) => part.pinNets)).toEqual(original);
+  await expect(app.exportFab({ target: "generic" })).rejects.toThrow("DRC blocked");
+  expect(await text(".specs")).toContain("Clear stale pins");
+  expect(
+    await view.evaluate('document.querySelector(".specs button").matches(":disabled")'),
+  ).toBeTrue();
+  await view.evaluate(
+    '[...document.querySelectorAll(".context button")].find(b=>b.textContent.includes("Lock")).click()',
+  );
+  await flushDrop();
+  await view.click(".specs button", { timeout: 1500 });
+  await flushDrop();
+  expect(await text(".specs")).not.toContain("Clear stale pins");
+  expect(app.getProject().document.components.map((part) => part.pinNets)).toEqual([
+    { 1: "GND", alias: "GND", 2: "SIG" },
+    { 2: "OTHER" },
+  ]);
+  expect((await app.exportFab({ target: "generic" })).drcErrors).toBe(0);
+  await open("Undo");
+  await flushDrop();
+  expect(app.getProject().document.components.map((part) => part.pinNets)).toEqual(original);
+  await expect(app.exportFab({ target: "generic" })).rejects.toThrow("DRC blocked");
 });
 
 test("Specs repairs conflicting saved sourcing without losing the LCSC selection", async () => {

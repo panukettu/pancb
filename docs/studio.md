@@ -72,6 +72,8 @@ A finish preset changes the board’s appearance. The artwork recipe determines 
 
 ## Connect and inspect
 
+If DRC reports unknown pins, select the component and choose **Specs → Clear stale pins** to remove only assignments missing from its current footprint. Valid pins and shared aliases stay connected. You can undo the repair.
+
 Pick a pad from its copper face. For a top-mounted hot-swap switch, pick the socket lands from the bottom. CSV and KiCad netlist imports assign all aliases of a shared land together. Conflicting assignments within one import reject the entire batch.
 
 1. Select a pad. The net picker and schematic show the pin name when available. Choose **Net** or enter a new net name and press **Enter**. Assign the other pads that should connect to the same net.
