@@ -20,7 +20,7 @@ permissions:
 
 jobs:
   release-macos-arm64:
-    runs-on: macos-15
+    runs-on: avrea-macos-26-8-vcpu
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
     steps:
@@ -39,6 +39,17 @@ jobs:
         run: |
           curl -fsSL https://hutch.blackboard.sh/hutch/install.sh | sh -s -- --no-modify-path
           echo "$HOME/.hutch/bin" >> "$GITHUB_PATH"
+
+      - name: Cache Hutch downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.hutch/cache
+            ~/.hutch/toolchains
+            ~/.hutch/releases/electrobun
+          key: hutch-macos-arm64-${{ hashFiles('hutch.lock', 'hutch.config.ts') }}
+          restore-keys: |
+            hutch-macos-arm64-
 
       - name: Install dependencies
         run: |
